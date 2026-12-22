@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class CustomFoodCreateTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class CustomFoodCreateTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 24)
     private let generation: UInt64 = 42
     private let accountID = "account-a"
@@ -41,7 +43,7 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.assistantClient = FoodAssistant.Client(
                 status: { AssistantStatus(enabled: true, supportsImages: false) },
                 requestDraft: { _, _, _ in
-                    XCTFail("assistant network must not run in this suite")
+                    Issue.record("assistant network must not run in this suite")
                     throw AssistantServiceError.disabled
                 },
             )
@@ -159,7 +161,7 @@ final class CustomFoodCreateTests: XCTestCase {
         }
     }
 
-    func testAcceptedAssistantCustomFoodDraftOpensReviewEditorWithPreservedServingsAndFinishes() async throws {
+    @Test func acceptedAssistantCustomFoodDraftOpensReviewEditorWithPreservedServingsAndFinishes() async throws {
         let reviewed = try draft(servings: [
             .init(unit: "portion", gramsPerUnit: "12.345"),
             .init(unit: "cup", gramsPerUnit: "50.00"),
@@ -186,15 +188,15 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.isReviewPresented = true
         }.finish()
 
-        XCTAssertNotNil(store.state.editor)
-        XCTAssertEqual(store.state.editor?.titleKey, "library.editor.review.title")
-        XCTAssertTrue(store.state.isReviewPresented)
-        XCTAssertEqual(store.state.acceptedDraft, reviewed)
+        #expect(store.state.editor != nil)
+        #expect(store.state.editor?.titleKey == "library.editor.review.title")
+        #expect(store.state.isReviewPresented)
+        #expect(store.state.acceptedDraft == reviewed)
 
         await loadEditor(store)
-        XCTAssertEqual(store.state.editor?.servings.map(\.unit), ["portion", "cup"])
-        XCTAssertEqual(store.state.editor?.servings.map(\.gramsPerUnit), ["12.345", "50"])
-        XCTAssertEqual(store.state.editor?.isDirty, true)
+        #expect(store.state.editor?.servings.map(\.unit) == ["portion", "cup"])
+        #expect(store.state.editor?.servings.map(\.gramsPerUnit) == ["12.345", "50"])
+        #expect(store.state.editor?.isDirty == true)
 
         await store.send(.editor(.delegate(.saved(
             id: "food-1", generation: generation,
@@ -209,7 +211,7 @@ final class CustomFoodCreateTests: XCTestCase {
         )))
     }
 
-    func testBarcodeManualEntryLogOnlyLogsAdHocWithoutCatalogCreate() async throws {
+    @Test func barcodeManualEntryLogOnlyLogsAdHocWithoutCatalogCreate() async throws {
         var state = try initialState(entry: .adHocLog)
         state.adHoc?.loadPhase = .loaded
         let date = date
@@ -223,19 +225,19 @@ final class CustomFoodCreateTests: XCTestCase {
         )
         let submissions = LockIsolated<[LogSubmissionDraft]>([])
         let store = makeStore(state: state)
-        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
-        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
+        #expect(try #require(store.state.adHoc).allowsSavingFood)
+        #expect(store.state.adHoc?.mode == .logOnly)
         store.dependencies.customFoodEditorClient.create = { _, _ in
-            XCTFail("Cannot save a barcode recovery to the catalog")
+            Issue.record("Cannot save a barcode recovery to the catalog")
             return "unexpected"
         }
         store.dependencies.adHocLogClient = FoodLogCreateAdHoc.Client(
             definitions: { _ in [] }, units: { _ in [] },
-            create: { _, _ in XCTFail("Barcode recovery must remain one-off"); return "unexpected" },
+            create: { _, _ in Issue.record("Barcode recovery must remain one-off"); return "unexpected" },
             log: LibraryLogClient(
                 submit: { drafts, account, actualGeneration, completion in
-                    XCTAssertEqual(account, accountID)
-                    XCTAssertEqual(actualGeneration, generation)
+                    #expect(account == accountID)
+                    #expect(actualGeneration == generation)
                     submissions.withValue { $0 += drafts }
                     completion(.success([log]))
                 },
@@ -243,14 +245,14 @@ final class CustomFoodCreateTests: XCTestCase {
             ),
             timeZoneIdentifier: { "UTC" }, makeID: { "intent-1" },
         )
-        XCTAssertNil(store.state.assistant)
-        XCTAssertNil(store.state.editor)
-        XCTAssertFalse(store.state.isSheetDismissalLocked)
+        #expect(store.state.assistant == nil)
+        #expect(store.state.editor == nil)
+        #expect(!store.state.isSheetDismissalLocked)
         await store.send(.adHoc(.nameChanged("Millet"))) {
             $0.adHoc?.name = "Millet"
             $0.adHoc?.isDirty = true
         }
-        XCTAssertTrue(store.state.isSheetDismissalLocked, "The manual root must confirm discard when dirty.")
+        #expect(store.state.isSheetDismissalLocked, "The manual root must confirm discard when dirty.")
         for (code, amount) in [
             (NutrientCodes.energyKcal, "350"), (NutrientCodes.proteinG, "10"),
             (NutrientCodes.carbsG, "70"), (NutrientCodes.fatG, "3"),
@@ -259,7 +261,7 @@ final class CustomFoodCreateTests: XCTestCase {
                 $0.adHoc?.nutrientEditor.setAmount(amount, for: code)
             }
         }
-        let context = try XCTUnwrap(store.state.adHoc).requestContext
+        let context = try #require(store.state.adHoc).requestContext
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Millet", brand: nil), date: date, mealSlot: .lunch,
             amount: "100", unit: "g", notes: nil, timeZone: "UTC",
@@ -282,7 +284,7 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.adHoc?.pendingReview = review
             $0.adHoc?.isReviewAlertPresented = true
         }
-        XCTAssertTrue(submissions.value.isEmpty)
+        #expect(submissions.value.isEmpty)
         await store.send(.adHoc(.reviewConfirmed(review: review, context: context))) {
             $0.adHoc?.pendingReview = nil
             $0.adHoc?.isReviewAlertPresented = false
@@ -307,10 +309,10 @@ final class CustomFoodCreateTests: XCTestCase {
         await store.receive(.adHoc(.delegate(.logged(event: event))))
         await store.receive(.delegate(.logged(event: event)))
         await store.receive(.delegate(.finished(generation: generation, presentationID: state.presentationID)))
-        XCTAssertEqual(submissions.value, [draft])
+        #expect(submissions.value == [draft])
     }
 
-    func testBarcodeAIUsesAdHocPurposeAndEnablesSavingAfterAccept() async throws {
+    @Test func barcodeAIUsesAdHocPurposeAndEnablesSavingAfterAccept() async throws {
         var state = try initialState(entry: .assistant(purpose: .adHocLog))
         state.assistant?.assistant.status = .enabled(
             AssistantStatus(enabled: true, supportsImages: false),
@@ -333,15 +335,16 @@ final class CustomFoodCreateTests: XCTestCase {
         let prompts = LockIsolated<[String]>([])
         let store = makeStore(state: state)
         store.dependencies.assistantClient.requestDraft = { purpose, conversation, photos in
-            XCTAssertEqual(photos, [])
+            #expect(photos == [])
             purposeCalls.withValue { $0.append(purpose) }
             prompts.withValue { $0.append(contentsOf: conversation.turns.map(\.text)) }
             return turn
         }
-        store.dependencies.customFoodEditorClient.create = { _, _ in XCTFail("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.create = { _, _ in XCTFail("Must not save food"); return "unused" }
+        store.dependencies.customFoodEditorClient
+            .create = { _, _ in Issue.record("Must not save food"); return "unused" }
+        store.dependencies.adHocLogClient.create = { _, _ in Issue.record("Must not save food"); return "unused" }
         store.dependencies.adHocLogClient.log.submit = { _, _, _, completion in
-            XCTFail("Accepting an assistant draft must not write a log")
+            Issue.record("Accepting an assistant draft must not write a log")
             completion(.failure(.failed("unexpected")))
         }
 
@@ -380,23 +383,24 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.acceptedDraft = reviewed
             $0.isReviewPresented = true
         }
-        XCTAssertEqual(purposeCalls.value, [.adHocLog])
-        XCTAssertEqual(prompts.value, [prompt])
-        XCTAssertNil(store.state.editor)
-        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
-        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
+        #expect(purposeCalls.value == [.adHocLog])
+        #expect(prompts.value == [prompt])
+        #expect(store.state.editor == nil)
+        #expect(try #require(store.state.adHoc).allowsSavingFood)
+        #expect(store.state.adHoc?.mode == .logOnly)
     }
 
-    func testAssistantAdHocDraftRoutesToAdHocWithSavingEnabled() async throws {
+    @Test func assistantAdHocDraftRoutesToAdHocWithSavingEnabled() async throws {
         let reviewed = try draft(purpose: .adHocLog)
         var state = try initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed)
         state.assistant?.assistant.draft = .ready(reviewed, accepted: false)
         state.assistant?.assistant.status = .enabled(AssistantStatus(enabled: true, supportsImages: false))
         let store = makeStore(state: state)
-        store.dependencies.customFoodEditorClient.create = { _, _ in XCTFail("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.create = { _, _ in XCTFail("Must not save food"); return "unused" }
+        store.dependencies.customFoodEditorClient
+            .create = { _, _ in Issue.record("Must not save food"); return "unused" }
+        store.dependencies.adHocLogClient.create = { _, _ in Issue.record("Must not save food"); return "unused" }
         store.dependencies.adHocLogClient.log.submit = { _, _, _, completion in
-            XCTFail("Accepting an assistant draft must not write a log")
+            Issue.record("Accepting an assistant draft must not write a log")
             completion(.failure(.failed("unexpected")))
         }
 
@@ -417,12 +421,12 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.acceptedDraft = reviewed
             $0.isReviewPresented = true
         }
-        XCTAssertNil(store.state.editor)
-        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
-        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
+        #expect(store.state.editor == nil)
+        #expect(try #require(store.state.adHoc).allowsSavingFood)
+        #expect(store.state.adHoc?.mode == .logOnly)
     }
 
-    func testDiscardedAssistantReviewCanBeReacceptedFreshWithoutKeepingEdits() async throws {
+    @Test func discardedAssistantReviewCanBeReacceptedFreshWithoutKeepingEdits() async throws {
         let reviewed = try draft()
         let store = try makeStore(state: initialState(
             entry: .assistant(purpose: .customFood), accepted: reviewed,
@@ -456,13 +460,13 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.acceptedDraft = nil
             $0.isReviewPresented = false
         }
-        XCTAssertEqual(store.state.assistant?.assistant.reviewedDraft, reviewed)
+        #expect(store.state.assistant?.assistant.reviewedDraft == reviewed)
 
         await acceptAgain(store, reviewed: reviewed)
         await loadEditor(store, requestID: UUID(1))
-        XCTAssertTrue(store.state.isReviewPresented)
-        XCTAssertEqual(store.state.editor?.name, reviewed.name)
-        XCTAssertEqual(store.state.editor?.titleKey, "library.editor.review.title")
+        #expect(store.state.isReviewPresented)
+        #expect(store.state.editor?.name == reviewed.name)
+        #expect(store.state.editor?.titleKey == "library.editor.review.title")
 
         await store.send(.editor(.discardTapped))
         await store.receive(.editor(.delegate(.discarded))) {
@@ -473,7 +477,7 @@ final class CustomFoodCreateTests: XCTestCase {
         await store.finish()
     }
 
-    func testAdHocReviewRefusesDismissalUntilDelivered() async throws {
+    @Test func adHocReviewRefusesDismissalUntilDelivered() async throws {
         let generation = generation
         let accountID = accountID
         let reviewed = try draft(purpose: .adHocLog)
@@ -513,7 +517,7 @@ final class CustomFoodCreateTests: XCTestCase {
         let (gate, release) = AsyncStream<Void>.makeStream()
         defer { release.finish() }
         let store = makeStore(state: state)
-        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
+        #expect(try #require(store.state.adHoc).allowsSavingFood)
         store.dependencies.adHocLogClient.log = LibraryLogClient(
             submit: { _, _, _, completion in
                 Task { @MainActor in
@@ -526,7 +530,7 @@ final class CustomFoodCreateTests: XCTestCase {
             isCurrentOwner: { _, _ in true },
         )
 
-        XCTAssertFalse(store.state.isSheetDismissalLocked)
+        #expect(!store.state.isSheetDismissalLocked)
         await store.send(.adHoc(.reviewConfirmed(review: review, context: context))) {
             $0.adHoc?.pendingReview = nil
             $0.adHoc?.isReviewAlertPresented = false
@@ -536,10 +540,10 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.adHoc?.activeWriteAccountID = accountID
             $0.adHoc?.submissionState = .submitting
         }
-        XCTAssertTrue(store.state.isSheetDismissalLocked)
+        #expect(store.state.isSheetDismissalLocked)
         await store.send(.adHoc(.discardTapped))
         await store.send(.reviewPresentedChanged(false))
-        XCTAssertTrue(store.state.isReviewPresented, "Back must not close the review during the write.")
+        #expect(store.state.isReviewPresented, "Back must not close the review during the write.")
 
         release.yield(())
         await store.receive(.adHoc(.adHocCompleted(
@@ -550,13 +554,13 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.adHoc?.isDirty = false
             $0.adHoc?.submissionState = .completed(logID: log.id)
         }
-        XCTAssertTrue(store.state.isSheetDismissalLocked, "Completion is not yet delivery to the host.")
+        #expect(store.state.isSheetDismissalLocked, "Completion is not yet delivery to the host.")
         await store.receive(.adHoc(.delegate(.logged(event: event))))
         await store.receive(.delegate(.logged(event: event)))
         await store.receive(.delegate(.finished(generation: generation, presentationID: state.presentationID)))
     }
 
-    func testDirtyAssistantAdHocRequiresConfirmedDiscardBeforeSameDraftReentry() async throws {
+    @Test func dirtyAssistantAdHocRequiresConfirmedDiscardBeforeSameDraftReentry() async throws {
         let reviewed = try draft(purpose: .adHocLog, servings: [
             .init(unit: "portion", gramsPerUnit: "100"),
         ])
@@ -576,7 +580,7 @@ final class CustomFoodCreateTests: XCTestCase {
             await acceptAgain(store, reviewed: reviewed)
             await store.send(.adHoc(.load)) { $0.adHoc?.loadRequestID = requestID }
             try await store.receive(.adHoc(.loadCompleted(
-                requestID: requestID, context: XCTUnwrap(store.state.adHoc?.requestContext),
+                requestID: requestID, context: #require(store.state.adHoc?.requestContext),
                 result: .success(.init(
                     definitions: LibraryTestFixtures.definitions,
                     units: [.init(code: "cup", name: "Cup", kind: "unit")],
@@ -614,15 +618,15 @@ final class CustomFoodCreateTests: XCTestCase {
                     ))!,
                 )
             }
-            XCTAssertEqual(store.state.adHoc?.name, reviewed.name)
-            XCTAssertEqual(store.state.adHoc?.amount, "300")
-            XCTAssertEqual(store.state.adHoc?.units.map(\.code), ["g", "cup", "portion"])
-            XCTAssertEqual(store.state.adHoc?.servings.map(\.unit), ["portion"])
-            XCTAssertEqual(store.state.adHoc?.servings.map(\.gramsPerUnit), ["100"])
-            XCTAssertEqual(store.state.adHoc?.categoriesText, "")
-            XCTAssertEqual(store.state.adHoc?.assistantServingGrams, ["portion": 100])
-            XCTAssertEqual(store.state.adHoc?.nutrientEditor.amount(for: "ENERGY_KCAL"), "1050")
-            XCTAssertEqual(writes.value, 0)
+            #expect(store.state.adHoc?.name == reviewed.name)
+            #expect(store.state.adHoc?.amount == "300")
+            #expect(store.state.adHoc?.units.map(\.code) == ["g", "cup", "portion"])
+            #expect(store.state.adHoc?.servings.map(\.unit) == ["portion"])
+            #expect(store.state.adHoc?.servings.map(\.gramsPerUnit) == ["100"])
+            #expect(store.state.adHoc?.categoriesText == "")
+            #expect(store.state.adHoc?.assistantServingGrams == ["portion": 100])
+            #expect(store.state.adHoc?.nutrientEditor.amount(for: "ENERGY_KCAL") == "1050")
+            #expect(writes.value == 0)
             if requestID == UUID(0) {
                 await store.send(.adHoc(.nameChanged("Discarded edit"))) { $0.adHoc?.name = "Discarded edit" }
                 await store.send(.adHoc(.nutrientAmountChanged(code: "ENERGY_KCAL", amount: "999"))) {
@@ -630,29 +634,29 @@ final class CustomFoodCreateTests: XCTestCase {
                 }
                 let edited = store.state.adHoc
                 await store.send(.reviewPresentedChanged(false))
-                XCTAssertEqual(store.state.adHoc, edited)
-                XCTAssertTrue(store.state.isReviewPresented)
-                XCTAssertEqual(store.state.acceptedDraft, reviewed)
+                #expect(store.state.adHoc == edited)
+                #expect(store.state.isReviewPresented)
+                #expect(store.state.acceptedDraft == reviewed)
                 await store.send(.adHoc(.discardTapped))
                 await store.receive(.adHoc(.delegate(.discarded))) {
                     $0.adHoc = nil
                     $0.acceptedDraft = nil
                     $0.isReviewPresented = false
                 }
-                XCTAssertEqual(store.state.assistant?.assistant.reviewedDraft, reviewed)
-                XCTAssertEqual(writes.value, 0)
+                #expect(store.state.assistant?.assistant.reviewedDraft == reviewed)
+                #expect(writes.value == 0)
             }
         }
         await store.finish()
-        XCTAssertEqual(writes.value, 0)
+        #expect(writes.value == 0)
     }
 
-    func testCleanAssistantAdHocReviewPopClearsDraftForReentry() async throws {
+    @Test func cleanAssistantAdHocReviewPopClearsDraftForReentry() async throws {
         let reviewed = try draft(purpose: .adHocLog)
         let store = try makeStore(state: initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed))
         await acceptAgain(store, reviewed: reviewed)
-        XCTAssertNotNil(store.state.adHoc)
-        XCTAssertFalse(try XCTUnwrap(store.state.adHoc).hasUnsavedChanges)
+        #expect(store.state.adHoc != nil)
+        #expect(try !(#require(store.state.adHoc).hasUnsavedChanges))
 
         await store.send(.reviewPresentedChanged(false)) {
             $0.adHoc = nil
@@ -660,12 +664,12 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.isReviewPresented = false
         }
         await acceptAgain(store, reviewed: reviewed)
-        XCTAssertTrue(store.state.isReviewPresented)
-        XCTAssertNotNil(store.state.adHoc)
+        #expect(store.state.isReviewPresented)
+        #expect(store.state.adHoc != nil)
         await store.finish()
     }
 
-    func testStaleGenerationAcceptCannotOpenAReview() async throws {
+    @Test func staleGenerationAcceptCannotOpenAReview() async throws {
         let reviewed = try draft()
         let store = try makeStore(state: initialState(
             entry: .assistant(purpose: .customFood), accepted: reviewed,
@@ -675,11 +679,11 @@ final class CustomFoodCreateTests: XCTestCase {
             sessionGeneration: generation + 1,
             draft: reviewed,
         )))).finish()
-        XCTAssertNil(store.state.editor)
-        XCTAssertFalse(store.state.isReviewPresented)
+        #expect(store.state.editor == nil)
+        #expect(!store.state.isReviewPresented)
     }
 
-    func testBarcodeManualEntrySaveAndLogRoutesLoggedAndFinished() async throws {
+    @Test func barcodeManualEntrySaveAndLogRoutesLoggedAndFinished() async throws {
         let definitions = LibraryTestFixtures.definitions
         let log = FoodLog(
             id: "saved-food-log", logDate: date, mealSlot: .lunch,
@@ -732,7 +736,7 @@ final class CustomFoodCreateTests: XCTestCase {
             timeZoneIdentifier: { "Asia/Kolkata" },
             makeID: { "review-1" },
         )
-        let context = try XCTUnwrap(store.state.adHoc).requestContext
+        let context = try #require(store.state.adHoc).requestContext
         let expectedCustomFood = CustomFoodWriteRequest(
             name: "Millet",
             brand: nil,
@@ -824,8 +828,8 @@ final class CustomFoodCreateTests: XCTestCase {
         await store.receive(.delegate(.finished(
             generation: generation, presentationID: state.presentationID,
         )))
-        XCTAssertEqual(createRequests.value, [expectedCustomFood])
-        XCTAssertEqual(logSubmissions.value, [[productDraft]])
+        #expect(createRequests.value == [expectedCustomFood])
+        #expect(logSubmissions.value == [[productDraft]])
         await store.finish()
     }
 
@@ -841,12 +845,12 @@ final class CustomFoodCreateTests: XCTestCase {
         }
     }
 
-    func testManualEditorDiscardFinishesTheTask() async throws {
+    @Test func manualEditorDiscardFinishesTheTask() async throws {
         let store = try makeStore(state: initialState(entry: .editor))
         await loadEditor(store)
-        XCTAssertEqual(store.state.editor?.titleKey, "library.editor.create.title")
+        #expect(store.state.editor?.titleKey == "library.editor.create.title")
         await fillManualEditor(store)
-        XCTAssertTrue(store.state.isSheetDismissalLocked)
+        #expect(store.state.isSheetDismissalLocked)
         await store.send(.editor(.discardTapped))
         await store.receive(.editor(.delegate(.discarded)))
         await store.receive(.delegate(.finished(
@@ -854,7 +858,7 @@ final class CustomFoodCreateTests: XCTestCase {
         )))
     }
 
-    func testSavingAssistantEditorCannotPopReviewBeforeCompletion() async throws {
+    @Test func savingAssistantEditorCannotPopReviewBeforeCompletion() async throws {
         let reviewed = try draft()
         let setup = try makeStore(state: initialState(entry: .assistant(purpose: .customFood), accepted: reviewed))
         await acceptAgain(setup, reviewed: reviewed)
@@ -887,12 +891,12 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.editor?.isSaving = true
             $0.editor?.saveRequestID = UUID(0)
         }
-        XCTAssertTrue(store.state.isSheetDismissalLocked)
+        #expect(store.state.isSheetDismissalLocked)
         await store.send(.feature(.reviewPresentedChanged(false)))
         await store.send(.feature(.editor(.discardTapped)))
         release.finish()
         try await store.receive(\.feature, .editor(.saveCompleted(
-            requestID: UUID(0), context: XCTUnwrap(state.editor?.requestContext),
+            requestID: UUID(0), context: #require(state.editor?.requestContext),
             generation: generation, result: .success("food-1"),
         ))) {
             $0.editor?.saveRequestID = nil
@@ -901,7 +905,7 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.editor?.isDirty = false
         }
         await store.receive(\.mailbox)
-        XCTAssertTrue(try XCTUnwrap(store.state.editor?.isLeaveGuarded))
+        #expect(store.state.editor?.isLeaveGuarded == true)
         await store.send(.feature(.reviewPresentedChanged(false)))
         await store.send(.feature(.editor(.discardTapped)))
         await store.send(.feature(.editor(.nameChanged("late"))))
@@ -913,15 +917,15 @@ final class CustomFoodCreateTests: XCTestCase {
         await store.receive(\.feature, .delegate(.finished(
             generation: generation, presentationID: state.presentationID,
         )))
-        XCTAssertEqual(writes.value, 1)
+        #expect(writes.value == 1)
     }
 
-    func testHasUnsavedWorkTracksAssistantAndDirtyReviewEditor() throws {
+    @Test func hasUnsavedWorkTracksAssistantAndDirtyReviewEditor() throws {
         var state = try initialState(entry: .assistant(purpose: .customFood))
-        XCTAssertFalse(state.hasUnsavedWork, "A fresh assistant has nothing to lose.")
+        #expect(!state.hasUnsavedWork, "A fresh assistant has nothing to lose.")
 
         state.assistant?.assistant.composerText = "any brand?"
-        XCTAssertTrue(state.hasUnsavedWork, "Typed composer text is unsaved work.")
+        #expect(state.hasUnsavedWork, "Typed composer text is unsaved work.")
 
         state.assistant?.assistant.composerText = ""
         let conversation = try AssistantConversation(turns: [.init(role: .user, text: "any brand?")])
@@ -929,7 +933,7 @@ final class CustomFoodCreateTests: XCTestCase {
             requestID: UUID(), conversation: conversation,
             pendingUserMessageID: 0, pendingComposerText: "any brand?",
         )
-        XCTAssertTrue(state.hasUnsavedWork, "A sending request is unsaved work.")
+        #expect(state.hasUnsavedWork, "A sending request is unsaved work.")
 
         state.assistant?.assistant.request = .idle
         let reviewed = try draft()
@@ -939,10 +943,10 @@ final class CustomFoodCreateTests: XCTestCase {
             isAssistantReview: true,
         )
         state.editor?.isDirty = true
-        XCTAssertTrue(state.hasUnsavedWork, "A dirty review editor is unsaved work.")
+        #expect(state.hasUnsavedWork, "A dirty review editor is unsaved work.")
     }
 
-    func testIsLeaveLockedWhileReviewEditorIsSaving() throws {
+    @Test func isLeaveLockedWhileReviewEditorIsSaving() throws {
         var state = try initialState(entry: .assistant(purpose: .customFood))
         let reviewed = try draft()
         state.editor = FoodEditor.State(
@@ -950,8 +954,8 @@ final class CustomFoodCreateTests: XCTestCase {
             presentationID: state.presentationID, assistantDraft: reviewed,
             isAssistantReview: true,
         )
-        XCTAssertFalse(state.isLeaveLocked)
+        #expect(!state.isLeaveLocked)
         state.editor?.isSaving = true
-        XCTAssertTrue(state.isLeaveLocked, "Never leave while a save is running.")
+        #expect(state.isLeaveLocked, "Never leave while a save is running.")
     }
 }

@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodLogCreateAdHocTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodLogCreateAdHocTests {
     private let accountID = "adhoc-account"
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let generation: UInt64 = 42
@@ -201,7 +203,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         ]
     }
 
-    func testModeChangedToSaveAndLogAcceptedWhenAllowedAndIgnoredWhenDisallowed() async {
+    @Test func modeChangedToSaveAndLogAcceptedWhenAllowedAndIgnoredWhenDisallowed() async {
         var allowed = loadedState(allowsSavingFood: true, mode: .logOnly)
         allowed.isDirty = false
         allowed.formError = "Previous error"
@@ -231,12 +233,12 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         )
         let before = disallowedStore.state
         await disallowedStore.send(.modeChanged(.saveAndLog))
-        XCTAssertEqual(disallowedStore.state, before)
-        XCTAssertEqual(disallowedStore.state.mode, .logOnly)
+        #expect(disallowedStore.state == before)
+        #expect(disallowedStore.state.mode == .logOnly)
         await disallowedStore.finish()
     }
 
-    func testTogglingSaveOffAndOnPreservesCategoriesAndServings() async {
+    @Test func togglingSaveOffAndOnPreservesCategoriesAndServings() async {
         let row = ServingEditorRow(id: "row-1", unit: "slice", gramsPerUnit: "25")
         let state = loadedState(
             allowsSavingFood: true,
@@ -254,14 +256,14 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.categoriesText, "Breakfast, Grain")
-        XCTAssertEqual(store.state.servings, [row])
+        #expect(store.state.categoriesText == "Breakfast, Grain")
+        #expect(store.state.servings == [row])
 
         await store.send(.modeChanged(.saveAndLog)) {
             $0.mode = .saveAndLog
         }
-        XCTAssertEqual(store.state.categoriesText, "Breakfast, Grain")
-        XCTAssertEqual(store.state.servings, [row])
+        #expect(store.state.categoriesText == "Breakfast, Grain")
+        #expect(store.state.servings == [row])
 
         await store.send(.categoriesChanged("Dinner")) {
             $0.categoriesText = "Dinner"
@@ -278,12 +280,12 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.categoriesText, "Dinner")
-        XCTAssertEqual(store.state.servings, [row])
+        #expect(store.state.categoriesText == "Dinner")
+        #expect(store.state.servings == [row])
         await store.finish()
     }
 
-    func testCategoriesChangedMarksDirtyClearsErrorAndStoresRawText() async {
+    @Test func categoriesChangedMarksDirtyClearsErrorAndStoresRawText() async {
         var state = loadedState(categoriesText: "old")
         state.isDirty = false
         state.formError = "Previous error"
@@ -297,13 +299,13 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.categoriesText, " Breakfast, Grain ")
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.categoriesText == " Breakfast, Grain ")
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testServingAddedAppendsRowWithUUIDAndMarksDirty() async {
+    @Test func servingAddedAppendsRowWithUUIDAndMarksDirty() async {
         var state = loadedState(servings: [])
         state.isDirty = false
         state.formError = "Previous error"
@@ -317,12 +319,12 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.servings.first?.unit, "")
-        XCTAssertEqual(store.state.servings.first?.gramsPerUnit, "")
+        #expect(store.state.servings.first?.unit == "")
+        #expect(store.state.servings.first?.gramsPerUnit == "")
         await store.finish()
     }
 
-    func testServingUpdatedAppliesUnitAndSanitizedGramsAndMarksDirty() async {
+    @Test func servingUpdatedAppliesUnitAndSanitizedGramsAndMarksDirty() async {
         let emptyRow = ServingEditorRow(id: "row-1", unit: "", gramsPerUnit: "")
         do {
             var state = loadedState(servings: [emptyRow])
@@ -354,7 +356,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 $0.isDirty = true
                 $0.formError = nil
             }
-            XCTAssertEqual(store.state.servings[0].gramsPerUnit, "50,125")
+            #expect(store.state.servings[0].gramsPerUnit == "50,125")
             await store.finish()
         }
         do {
@@ -371,7 +373,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 $0.isDirty = true
                 $0.formError = nil
             }
-            XCTAssertEqual(store.state.servings[0].gramsPerUnit, "50,123456")
+            #expect(store.state.servings[0].gramsPerUnit == "50,123456")
             await store.finish()
         }
         do {
@@ -386,12 +388,12 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 logSubmissions: LockIsolated([]),
             )
             await store.send(.servingUpdated(id: "row-1", unit: "cup", gramsPerUnit: "50"))
-            XCTAssertEqual(store.state, state)
+            #expect(store.state == state)
             await store.finish()
         }
     }
 
-    func testServingRemovedDeletesMatchingRowAndMarksDirty() async {
+    @Test func servingRemovedDeletesMatchingRowAndMarksDirty() async {
         let rowA = ServingEditorRow(id: "row-a", unit: "slice", gramsPerUnit: "25")
         let rowB = ServingEditorRow(id: "row-b", unit: "cup", gramsPerUnit: "240")
         var state = loadedState(servings: [rowA, rowB])
@@ -407,11 +409,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.servings, [rowB])
+        #expect(store.state.servings == [rowB])
         await store.finish()
     }
 
-    func testCategoriesAndServingActionsIgnoredWhenCannotReview() async {
+    @Test func categoriesAndServingActionsIgnoredWhenCannotReview() async {
         let row = ServingEditorRow(id: "row-1", unit: "slice", gramsPerUnit: "25")
         var states: [FoodLogCreateAdHoc.State] = []
         var loading = loadedState(
@@ -451,14 +453,14 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             await store.send(.servingAdded)
             await store.send(.servingUpdated(id: "row-1", unit: "cup", gramsPerUnit: "99"))
             await store.send(.servingRemoved(id: "row-1"))
-            XCTAssertEqual(store.state, before)
-            XCTAssertTrue(createRequests.value.isEmpty)
-            XCTAssertTrue(logSubmissions.value.isEmpty)
+            #expect(store.state == before)
+            #expect(createRequests.value.isEmpty)
+            #expect(logSubmissions.value.isEmpty)
             await store.finish()
         }
     }
 
-    func testServingUpdatedIgnoresUnchangedInvalidAndUnknownRows() async {
+    @Test func servingUpdatedIgnoresUnchangedInvalidAndUnknownRows() async {
         var state = loadedState(
             servings: [ServingEditorRow(id: "row-1", unit: "cup", gramsPerUnit: "50")],
         )
@@ -475,13 +477,13 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: invalid))
         }
         await store.send(.servingUpdated(id: "missing", unit: "cup", gramsPerUnit: "10"))
-        XCTAssertEqual(store.state, before)
-        XCTAssertEqual(store.state.formError, "Keep me")
-        XCTAssertFalse(store.state.isDirty)
+        #expect(store.state == before)
+        #expect(store.state.formError == "Keep me")
+        #expect(!store.state.isDirty)
         await store.finish()
     }
 
-    func testReviewSaveAndLogNoSuppliedServingsGramUnitBuildsRequestWithCategoriesOnly() async {
+    @Test func reviewSaveAndLogNoSuppliedServingsGramUnitBuildsRequestWithCategoriesOnly() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "g",
@@ -514,14 +516,14 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview, expectedReview)
-        XCTAssertTrue(store.state.isReviewAlertPresented)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview == expectedReview)
+        #expect(store.state.isReviewAlertPresented)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testReviewSaveAndLogNoSuppliedServingsNonGramUnitDerivesServing() async {
+    @Test func reviewSaveAndLogNoSuppliedServingsNonGramUnitDerivesServing() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "cup",
@@ -571,14 +573,14 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview, expectedReview)
-        XCTAssertEqual(store.state.pendingReview?.customFood?.servings.count, 1)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview == expectedReview)
+        #expect(store.state.pendingReview?.customFood?.servings.count == 1)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testReviewSaveAndLogSuppliedServingsWithGramUnitSkipsBlankRows() async {
+    @Test func reviewSaveAndLogSuppliedServingsWithGramUnitSkipsBlankRows() async {
         let servings = [
             ServingEditorRow(id: "row-1", unit: " slice ", gramsPerUnit: "25.1234564"),
             ServingEditorRow(id: "row-2", unit: " ", gramsPerUnit: " "),
@@ -622,19 +624,19 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(
-            store.state.pendingReview?.customFood?.servings.map(\.unit),
-            ["slice", "cup"],
+        #expect(
+            store.state.pendingReview?.customFood?.servings.map(\.unit) ==
+                ["slice", "cup"],
         )
-        XCTAssertEqual(
-            store.state.pendingReview?.customFood?.servings.map(\.gramsPerUnit),
-            [dec("25.123456"), 240],
+        #expect(
+            store.state.pendingReview?.customFood?.servings.map(\.gramsPerUnit) ==
+                [dec("25.123456"), 240],
         )
-        XCTAssertEqual(store.state.pendingReview?.customFood?.categories, [])
+        #expect(store.state.pendingReview?.customFood?.categories == [])
         await store.finish()
     }
 
-    func testReviewSaveAndLogSuppliedServingsWithoutLoggedUnitAppendsDerivedServing() async {
+    @Test func reviewSaveAndLogSuppliedServingsWithoutLoggedUnitAppendsDerivedServing() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "cup",
@@ -685,17 +687,17 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(
-            store.state.pendingReview?.customFood?.servings,
-            [
-                CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
-                CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150),
-            ],
+        #expect(
+            store.state.pendingReview?.customFood?.servings ==
+                [
+                    CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
+                    CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150),
+                ],
         )
         await store.finish()
     }
 
-    func testReviewSaveAndLogSuppliedServingWithLoggedUnitWinsWithoutDuplicate() async {
+    @Test func reviewSaveAndLogSuppliedServingWithLoggedUnitWinsWithoutDuplicate() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "cup",
@@ -743,13 +745,13 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        let customFood = try? XCTUnwrap(store.state.pendingReview?.customFood)
-        XCTAssertEqual(customFood?.servings.count, 1)
-        XCTAssertEqual(customFood?.servings.first?.gramsPerUnit, 120)
+        let customFood = try? #require(store.state.pendingReview?.customFood)
+        #expect(customFood?.servings.count == 1)
+        #expect(customFood?.servings.first?.gramsPerUnit == 120)
         await store.finish()
     }
 
-    func testReviewSaveAndLogServingValidationErrors() async {
+    @Test func reviewSaveAndLogServingValidationErrors() async {
         let cases: [([ServingEditorRow], AdHocLogFormError, String)] = [
             (
                 [ServingEditorRow(id: "row-1", unit: " ", gramsPerUnit: "50")],
@@ -800,17 +802,17 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 ),
             ),
         ]
-        XCTAssertEqual(
-            String(localized: "library.editor.error.servingUnit"),
-            "Choose a serving unit.",
+        #expect(
+            String(localized: "library.editor.error.servingUnit") ==
+                "Choose a serving unit.",
         )
-        XCTAssertEqual(
-            String(format: String(localized: "library.editor.error.servingDuplicate"), "cup"),
-            "The serving unit \"cup\" is already in use.",
+        #expect(
+            String(format: String(localized: "library.editor.error.servingDuplicate"), "cup") ==
+                "The serving unit \"cup\" is already in use.",
         )
-        XCTAssertEqual(
-            String(format: String(localized: "library.editor.error.servingGrams"), "slice"),
-            "Enter a valid gram weight for slice.",
+        #expect(
+            String(format: String(localized: "library.editor.error.servingGrams"), "slice") ==
+                "Enter a valid gram weight for slice.",
         )
 
         for (servings, expectedError, expectedMessage) in cases {
@@ -838,15 +840,15 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 $0.pendingReview = nil
                 $0.isReviewAlertPresented = false
             }
-            XCTAssertEqual(store.state.pendingReview, nil)
-            XCTAssertEqual(store.state.latestIssuedReviewID, nil)
-            XCTAssertFalse(store.state.isReviewAlertPresented)
-            XCTAssertEqual(store.state.formError, expectedMessage)
-            XCTAssertTrue(createRequests.value.isEmpty)
-            XCTAssertTrue(logSubmissions.value.isEmpty)
+            #expect(store.state.pendingReview == nil)
+            #expect(store.state.latestIssuedReviewID == nil)
+            #expect(!store.state.isReviewAlertPresented)
+            #expect(store.state.formError == expectedMessage)
+            #expect(createRequests.value.isEmpty)
+            #expect(logSubmissions.value.isEmpty)
             // The expected error is exercised by the message assertion above;
             // ensure the case remains the exact case under test.
-            XCTAssertEqual(expectedError.message(definitions: definitions), expectedMessage)
+            #expect(expectedError.message(definitions: definitions) == expectedMessage)
             await store.finish()
         }
 
@@ -873,15 +875,15 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.pendingReview = nil
             $0.isReviewAlertPresented = false
         }
-        XCTAssertEqual(
-            missingStore.state.formError,
-            String(localized: "library.adHoc.error.portionWeightRequired"),
+        #expect(
+            missingStore.state.formError ==
+                String(localized: "library.adHoc.error.portionWeightRequired"),
         )
-        XCTAssertNil(missingStore.state.pendingReview)
+        #expect(missingStore.state.pendingReview == nil)
         await missingStore.finish()
     }
 
-    func testLogOnlyReviewIgnoresCategoriesAndServingsAndWireDraftIsUnchanged() async {
+    @Test func logOnlyReviewIgnoresCategoriesAndServingsAndWireDraftIsUnchanged() async {
         var state = loadedState(
             allowsSavingFood: true,
             mode: .logOnly,
@@ -914,19 +916,19 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview, expectedReview)
-        XCTAssertEqual(store.state.pendingReview?.mode, .logOnly)
-        XCTAssertNil(store.state.pendingReview?.customFood)
-        XCTAssertNil(store.state.pendingReview?.logIntent)
-        XCTAssertEqual(store.state.pendingReview?.draft, expectedReview.draft)
-        XCTAssertTrue(store.state.isReviewAlertPresented)
-        XCTAssertNil(store.state.formError)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview == expectedReview)
+        #expect(store.state.pendingReview?.mode == .logOnly)
+        #expect(store.state.pendingReview?.customFood == nil)
+        #expect(store.state.pendingReview?.logIntent == nil)
+        #expect(store.state.pendingReview?.draft == expectedReview.draft)
+        #expect(store.state.isReviewAlertPresented)
+        #expect(store.state.formError == nil)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testDisallowedSavingForcesLogOnlyReviewEvenIfModeWasSaveAndLog() async {
+    @Test func disallowedSavingForcesLogOnlyReviewEvenIfModeWasSaveAndLog() async {
         var state = loadedState(
             allowsSavingFood: false,
             mode: .saveAndLog,
@@ -959,16 +961,16 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview?.mode, .logOnly)
-        XCTAssertNil(store.state.pendingReview?.customFood)
-        XCTAssertNil(store.state.pendingReview?.logIntent)
-        XCTAssertEqual(store.state.pendingReview?.draft, expectedReview.draft)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview?.mode == .logOnly)
+        #expect(store.state.pendingReview?.customFood == nil)
+        #expect(store.state.pendingReview?.logIntent == nil)
+        #expect(store.state.pendingReview?.draft == expectedReview.draft)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testSaveAndLogSuccessFlowCreatesFoodLogsProductAndEmitsLogged() async throws {
+    @Test func saveAndLogSuccessFlowCreatesFoodLogsProductAndEmitsLogged() async throws {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "g",
@@ -1016,13 +1018,13 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview, expectedReview)
-        XCTAssertTrue(store.state.isReviewAlertPresented)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview == expectedReview)
+        #expect(store.state.isReviewAlertPresented)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
 
-        let review = try XCTUnwrap(store.state.pendingReview)
-        let reviewContext = try XCTUnwrap(store.state.latestIssuedReviewContext)
+        let review = try #require(store.state.pendingReview)
+        let reviewContext = try #require(store.state.latestIssuedReviewContext)
         await store.send(.reviewConfirmed(review: review, context: reviewContext)) {
             $0.pendingReview = nil
             $0.isReviewAlertPresented = false
@@ -1066,18 +1068,18 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             presentationID: presentationID,
         )
         await store.receive(.delegate(.logged(event: event)))
-        XCTAssertEqual(createRequests.value, [expectedCustomFood])
-        XCTAssertEqual(logSubmissions.value, [[productDraft]])
-        XCTAssertEqual(store.state.submissionState, .completed(logID: "server-log"))
-        XCTAssertEqual(store.state.savedFoodLogState, .logged(logID: "server-log"))
-        XCTAssertEqual(store.state.savedFoodName, "Millet")
-        XCTAssertEqual(store.state.savedFoodID, "food-1")
-        XCTAssertEqual(store.state.savedFoodIntentID, "review-1")
-        XCTAssertFalse(store.state.hasUnsavedChanges)
+        #expect(createRequests.value == [expectedCustomFood])
+        #expect(logSubmissions.value == [[productDraft]])
+        #expect(store.state.submissionState == .completed(logID: "server-log"))
+        #expect(store.state.savedFoodLogState == .logged(logID: "server-log"))
+        #expect(store.state.savedFoodName == "Millet")
+        #expect(store.state.savedFoodID == "food-1")
+        #expect(store.state.savedFoodIntentID == "review-1")
+        #expect(!store.state.hasUnsavedChanges)
         await store.finish()
     }
 
-    func testLogFailureAfterFoodCreatedRetriesExistingFoodWithoutSecondCreate() async {
+    @Test func logFailureAfterFoodCreatedRetriesExistingFoodWithoutSecondCreate() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "g",
@@ -1160,11 +1162,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.activeWriteRequestID = nil
             $0.savedFoodLogState = .failed(message: "Offline")
         }
-        XCTAssertEqual(store.state.savedFoodID, "food-1")
-        XCTAssertEqual(createRequests.value.count, 1)
-        XCTAssertEqual(store.state.savedFoodLogState, .failed(message: "Offline"))
+        #expect(store.state.savedFoodID == "food-1")
+        #expect(createRequests.value.count == 1)
+        #expect(store.state.savedFoodLogState == .failed(message: "Offline"))
         await waitForLogSubmissions(logSubmissions, count: 1)
-        XCTAssertEqual(logSubmissions.value.count, 1)
+        #expect(logSubmissions.value.count == 1)
 
         store.dependencies.adHocLogClient.log.submit = { drafts, _, _, completion in
             logSubmissions.withValue { $0.append(drafts) }
@@ -1176,7 +1178,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.activeWriteGeneration = self.generation
             $0.activeWriteAccountID = self.accountID
         }
-        XCTAssertEqual(createRequests.value.count, 1)
+        #expect(createRequests.value.count == 1)
         await store.receive(.savedLogCompleted(
             requestID: UUID(2), context: context, generation: generation,
             intentID: "review-1", intent: expectedIntent, drafts: [productDraft],
@@ -1193,8 +1195,8 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             presentationID: presentationID,
         )
         await store.receive(.delegate(.logged(event: event)))
-        XCTAssertEqual(createRequests.value.count, 1)
-        XCTAssertEqual(logSubmissions.value, [[productDraft], [productDraft]])
+        #expect(createRequests.value.count == 1)
+        #expect(logSubmissions.value == [[productDraft], [productDraft]])
         await store.finish()
     }
 
@@ -1207,7 +1209,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         }
     }
 
-    func testFoodCreatedFailedShowsFailureMessageAndKeepsFormReviewable() async {
+    @Test func foodCreatedFailedShowsFailureMessageAndKeepsFormReviewable() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "g",
@@ -1266,16 +1268,16 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isSavingFood = false
             $0.formError = "Offline"
         }
-        XCTAssertNil(store.state.savedFoodID)
-        XCTAssertEqual(store.state.savedFoodLogState, .none)
-        XCTAssertEqual(store.state.submissionState, .idle)
-        XCTAssertTrue(store.state.canReview)
-        XCTAssertEqual(createRequests.value.count, 1)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.savedFoodID == nil)
+        #expect(store.state.savedFoodLogState == .none)
+        #expect(store.state.submissionState == .idle)
+        #expect(store.state.canReview)
+        #expect(createRequests.value.count == 1)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testFoodCreatedUncertainShowsUncertainMessage() async {
+    @Test func foodCreatedUncertainShowsUncertainMessage() async {
         var state = loadedState(
             mode: .saveAndLog,
             unit: "g",
@@ -1338,17 +1340,17 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isSavingFood = false
             $0.formError = uncertainMessage
         }
-        XCTAssertEqual(
-            store.state.formError,
-            "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
+        #expect(
+            store.state.formError ==
+                "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
         )
-        XCTAssertNil(store.state.savedFoodID)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
-        XCTAssertEqual(createRequests.value.count, 1)
+        #expect(store.state.savedFoodID == nil)
+        #expect(logSubmissions.value.isEmpty)
+        #expect(createRequests.value.count == 1)
         await store.finish()
     }
 
-    func testSaveAndLogConfirmWithoutCustomFoodSetsSaveSetupError() async {
+    @Test func saveAndLogConfirmWithoutCustomFoodSetsSaveSetupError() async {
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Millet", brand: nil),
             date: date,
@@ -1385,17 +1387,17 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         await store.send(.reviewConfirmed(review: review, context: context)) {
             $0.formError = String(localized: "library.adHoc.error.saveSetup")
         }
-        XCTAssertEqual(store.state.formError, "The saved food setup is incomplete.")
-        XCTAssertEqual(store.state.pendingReview, review)
-        XCTAssertNil(store.state.confirmedReviewID)
-        XCTAssertFalse(store.state.isSavingFood)
-        XCTAssertEqual(store.state.submissionState, .idle)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.formError == "The saved food setup is incomplete.")
+        #expect(store.state.pendingReview == review)
+        #expect(store.state.confirmedReviewID == nil)
+        #expect(!store.state.isSavingFood)
+        #expect(store.state.submissionState == .idle)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testStaleWriteCompletionsAreIgnored() async throws {
+    @Test func staleWriteCompletionsAreIgnored() async throws {
         let expectedCustomFood = expectedCustomFood(
             categories: ["grain"],
             servings: [CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25)],
@@ -1476,10 +1478,10 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         ]
         for action in staleFoodCreated {
             await store.send(action)
-            XCTAssertEqual(store.state, before)
+            #expect(store.state == before)
         }
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
 
         await store.send(.foodCreated(
             requestID: UUID(0), context: context, generation: generation,
@@ -1531,11 +1533,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         ]
         for action in staleCompleted {
             await store.send(action)
-            XCTAssertEqual(store.state, loggingState)
+            #expect(store.state == loggingState)
         }
-        XCTAssertEqual(logSubmissions.value.count, 1)
+        #expect(logSubmissions.value.count == 1)
 
-        let completion = try XCTUnwrap(pendingCompletions.value.first)
+        let completion = try #require(pendingCompletions.value.first)
         completion(.success([log]))
         await store.receive(.savedLogCompleted(
             requestID: UUID(0), context: context, generation: generation,
@@ -1561,7 +1563,7 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         await store.finish()
     }
 
-    func testAssistantDraftPrefillsCategoriesAndServingRows() async throws {
+    @Test func assistantDraftPrefillsCategoriesAndServingRows() async throws {
         let draft = try AssistantReviewedDraft(
             purpose: .adHocLog,
             assistantMessage: "Review",
@@ -1652,16 +1654,16 @@ final class FoodLogCreateAdHocTests: XCTestCase {
                 NutrientAmountValue(code: "FAT_G", amount: "9", unit: "g"),
             ])
         }
-        XCTAssertEqual(store.state.categoriesText, "breakfast, grain")
-        XCTAssertEqual(store.state.servings.map(\.unit), ["portion", "cup"])
-        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["100", "50.5"])
-        XCTAssertEqual(
-            store.state.servings.map(\.id),
-            [UUID(1).uuidString.lowercased(), UUID(2).uuidString.lowercased()],
+        #expect(store.state.categoriesText == "breakfast, grain")
+        #expect(store.state.servings.map(\.unit) == ["portion", "cup"])
+        #expect(store.state.servings.map(\.gramsPerUnit) == ["100", "50.5"])
+        #expect(
+            store.state.servings.map(\.id) ==
+                [UUID(1).uuidString.lowercased(), UUID(2).uuidString.lowercased()],
         )
-        XCTAssertEqual(
-            store.state.assistantServingGrams,
-            ["portion": 100, "cup": dec("50.5")],
+        #expect(
+            store.state.assistantServingGrams ==
+                ["portion": 100, "cup": dec("50.5")],
         )
 
         await store.send(.modeChanged(.saveAndLog)) {
@@ -1708,16 +1710,16 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview?.customFood, expectedCustomFood)
-        XCTAssertEqual(
-            store.state.pendingReview?.customFood?.servings.map(\.unit),
-            ["portion", "cup"],
+        #expect(store.state.pendingReview?.customFood == expectedCustomFood)
+        #expect(
+            store.state.pendingReview?.customFood?.servings.map(\.unit) ==
+                ["portion", "cup"],
         )
-        XCTAssertEqual(store.state.pendingReview?.customFood?.servings.count, 2)
+        #expect(store.state.pendingReview?.customFood?.servings.count == 2)
         await store.finish()
     }
 
-    func testAssistantServingRowEditUpdatesPortionWeightAndSaveAndLogReview() async throws {
+    @Test func assistantServingRowEditUpdatesPortionWeightAndSaveAndLogReview() async throws {
         let draft = try AssistantReviewedDraft(
             purpose: .adHocLog,
             assistantMessage: "Review",
@@ -1813,9 +1815,9 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.portionWeightText, "50")
-        XCTAssertEqual(store.state.amount, "1")
-        XCTAssertEqual(store.state.unit, "bowl")
+        #expect(store.state.portionWeightText == "50")
+        #expect(store.state.amount == "1")
+        #expect(store.state.unit == "bowl")
 
         let expectedCustomFood = CustomFoodWriteRequest(
             name: "Millet",
@@ -1857,14 +1859,14 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        XCTAssertEqual(store.state.pendingReview?.customFood, expectedCustomFood)
-        XCTAssertEqual(store.state.pendingReview?.logIntent, expectedIntent)
-        XCTAssertTrue(createRequests.value.isEmpty)
-        XCTAssertTrue(logSubmissions.value.isEmpty)
+        #expect(store.state.pendingReview?.customFood == expectedCustomFood)
+        #expect(store.state.pendingReview?.logIntent == expectedIntent)
+        #expect(createRequests.value.isEmpty)
+        #expect(logSubmissions.value.isEmpty)
         await store.finish()
     }
 
-    func testAssistantServingRowRenameRebuildsUnitsAndFallsBackToGrams() async {
+    @Test func assistantServingRowRenameRebuildsUnitsAndFallsBackToGrams() async {
         var state = loadedState(
             allowsSavingFood: true,
             mode: .saveAndLog,
@@ -1893,15 +1895,15 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.units.map(\.code), ["g", "cup"])
-        XCTAssertFalse(store.state.units.contains(where: { $0.code == "bowl" }))
-        XCTAssertEqual(store.state.unit, "g")
-        XCTAssertEqual(store.state.amount, "40")
-        XCTAssertFalse(store.state.assistantQuantityNeedsReview)
+        #expect(store.state.units.map(\.code) == ["g", "cup"])
+        #expect(!store.state.units.contains(where: { $0.code == "bowl" }))
+        #expect(store.state.unit == "g")
+        #expect(store.state.amount == "40")
+        #expect(!store.state.assistantQuantityNeedsReview)
         await store.finish()
     }
 
-    func testAssistantServingRowRemovalFallsBackToGramsOrRequiresReview() async {
+    @Test func assistantServingRowRemovalFallsBackToGramsOrRequiresReview() async {
         let withWeight = loadedState(
             allowsSavingFood: true,
             mode: .saveAndLog,
@@ -1928,9 +1930,9 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(weightedStore.state.unit, "g")
-        XCTAssertEqual(weightedStore.state.amount, "40")
-        XCTAssertFalse(weightedStore.state.assistantQuantityNeedsReview)
+        #expect(weightedStore.state.unit == "g")
+        #expect(weightedStore.state.amount == "40")
+        #expect(!weightedStore.state.assistantQuantityNeedsReview)
         await weightedStore.finish()
 
         var withoutWeight = withWeight
@@ -1951,13 +1953,13 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.formError = conversionError
             $0.isDirty = true
         }
-        XCTAssertEqual(unweightedStore.state.amount, "1", "Amount stays without a known portion weight.")
-        XCTAssertTrue(unweightedStore.state.assistantQuantityNeedsReview)
-        XCTAssertEqual(unweightedStore.state.formError, conversionError)
+        #expect(unweightedStore.state.amount == "1", "Amount stays without a known portion weight.")
+        #expect(unweightedStore.state.assistantQuantityNeedsReview)
+        #expect(unweightedStore.state.formError == conversionError)
         await unweightedStore.finish()
     }
 
-    func testReviewMessageTextIncludesSaveNoteOnlyInSaveAndLogMode() {
+    @Test func reviewMessageTextIncludesSaveNoteOnlyInSaveAndLogMode() {
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Millet", brand: nil),
             date: date,
@@ -1980,40 +1982,40 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             "Millet", DisplayNumberFormat.decimal("350"), "g",
         )
         let saveNote = String(localized: "library.adHoc.review.saveNote")
-        XCTAssertEqual(FoodLogCreateAdHoc.Content.reviewMessageText(for: logOnlyReview), base)
-        XCTAssertFalse(
-            FoodLogCreateAdHoc.Content.reviewMessageText(for: logOnlyReview).contains(saveNote),
+        #expect(FoodLogCreateAdHoc.Content.reviewMessageText(for: logOnlyReview) == base)
+        #expect(
+            !FoodLogCreateAdHoc.Content.reviewMessageText(for: logOnlyReview).contains(saveNote),
         )
-        XCTAssertEqual(
-            FoodLogCreateAdHoc.Content.reviewMessageText(for: saveReview),
-            base + "\n" + saveNote,
+        #expect(
+            FoodLogCreateAdHoc.Content.reviewMessageText(for: saveReview) ==
+                (base + "\n" + saveNote),
         )
-        XCTAssertEqual(saveNote, "Also saves it to My Foods.")
+        #expect(saveNote == "Also saves it to My Foods.")
     }
 
-    func testSavedFoodTextUsesFoodNameNotID() {
+    @Test func savedFoodTextUsesFoodNameNotID() {
         var state = loadedState()
         state.savedFoodID = "food-123"
         state.savedFoodName = "Millet"
         let text = FoodLogCreateAdHoc.Content.savedFoodText(for: state)
-        XCTAssertEqual(
-            text,
-            String(format: String(localized: "library.adHoc.savedFood"), "Millet"),
+        #expect(
+            text ==
+                String(format: String(localized: "library.adHoc.savedFood"), "Millet"),
         )
-        XCTAssertEqual(text, "Saved “Millet” to My Foods")
-        XCTAssertTrue(text.contains("Millet"))
-        XCTAssertFalse(text.contains("food-123"))
+        #expect(text == "Saved “Millet” to My Foods")
+        #expect(text.contains("Millet"))
+        #expect(!text.contains("food-123"))
 
         state.savedFoodName = nil
         let emptyText = FoodLogCreateAdHoc.Content.savedFoodText(for: state)
-        XCTAssertEqual(
-            emptyText,
-            String(format: String(localized: "library.adHoc.savedFood"), ""),
+        #expect(
+            emptyText ==
+                String(format: String(localized: "library.adHoc.savedFood"), ""),
         )
-        XCTAssertFalse(emptyText.contains("food-123"))
+        #expect(!emptyText.contains("food-123"))
     }
 
-    func testDirtyCategoriesOrServingsBlockSheetDismissal() async {
+    @Test func dirtyCategoriesOrServingsBlockSheetDismissal() async {
         var sheetState = CustomFoodCreate.State(
             entry: .adHocLog,
             accountID: accountID,
@@ -2024,8 +2026,8 @@ final class FoodLogCreateAdHocTests: XCTestCase {
         )
         let baseAdHoc = loadedState(allowsSavingFood: true, mode: .saveAndLog)
         sheetState.adHoc = baseAdHoc
-        XCTAssertFalse(sheetState.hasUnsavedWork)
-        XCTAssertFalse(sheetState.isSheetDismissalLocked)
+        #expect(!sheetState.hasUnsavedWork)
+        #expect(!sheetState.isSheetDismissalLocked)
 
         let categoryStore = makeStore(
             state: baseAdHoc,
@@ -2037,11 +2039,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertTrue(categoryStore.state.hasUnsavedChanges)
+        #expect(categoryStore.state.hasUnsavedChanges)
         var categorySheet = sheetState
         categorySheet.adHoc = categoryStore.state
-        XCTAssertTrue(categorySheet.hasUnsavedWork)
-        XCTAssertTrue(categorySheet.isSheetDismissalLocked)
+        #expect(categorySheet.hasUnsavedWork)
+        #expect(categorySheet.isSheetDismissalLocked)
         await categoryStore.finish()
 
         let addedBase = loadedState(allowsSavingFood: true, mode: .saveAndLog)
@@ -2055,11 +2057,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertTrue(addedStore.state.hasUnsavedChanges)
+        #expect(addedStore.state.hasUnsavedChanges)
         var addedSheet = sheetState
         addedSheet.adHoc = addedStore.state
-        XCTAssertTrue(addedSheet.hasUnsavedWork)
-        XCTAssertTrue(addedSheet.isSheetDismissalLocked)
+        #expect(addedSheet.hasUnsavedWork)
+        #expect(addedSheet.isSheetDismissalLocked)
         await addedStore.finish()
 
         let removedBase = loadedState(
@@ -2077,11 +2079,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertTrue(removedStore.state.hasUnsavedChanges)
+        #expect(removedStore.state.hasUnsavedChanges)
         var removedSheet = sheetState
         removedSheet.adHoc = removedStore.state
-        XCTAssertTrue(removedSheet.hasUnsavedWork)
-        XCTAssertTrue(removedSheet.isSheetDismissalLocked)
+        #expect(removedSheet.hasUnsavedWork)
+        #expect(removedSheet.isSheetDismissalLocked)
         await removedStore.finish()
 
         let updatedBase = loadedState(
@@ -2100,11 +2102,11 @@ final class FoodLogCreateAdHocTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertTrue(updatedStore.state.hasUnsavedChanges)
+        #expect(updatedStore.state.hasUnsavedChanges)
         var updatedSheet = sheetState
         updatedSheet.adHoc = updatedStore.state
-        XCTAssertTrue(updatedSheet.hasUnsavedWork)
-        XCTAssertTrue(updatedSheet.isSheetDismissalLocked)
+        #expect(updatedSheet.hasUnsavedWork)
+        #expect(updatedSheet.isSheetDismissalLocked)
         await updatedStore.finish()
     }
 }

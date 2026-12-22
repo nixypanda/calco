@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodSearchRoutingTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodSearchRoutingTests {
     private func makeStore(
         _ state: FoodSearch.State,
         search: @escaping @Sendable (String, SearchScopeOption, Int) async throws -> LogItemSearchPage
@@ -38,13 +40,13 @@ final class FoodSearchRoutingTests: XCTestCase {
         return state
     }
 
-    func testMealSelectionEmitsSelectedMealWithNilQuantityAndName() async {
+    @Test func mealSelectionEmitsSelectedMealWithNilQuantityAndName() async {
         let store = makeStore(loadedState())
 
         await store.send(.selectSearchResult(mealItem)) {
             $0.catalog.selectedResultID = "meal:meal-1"
         }
-        XCTAssertEqual(store.state.catalog.selectedResultID, "meal:meal-1")
+        #expect(store.state.catalog.selectedResultID == "meal:meal-1")
         await store.receive { action in
             guard case let .delegate(.selectedMeal(id, name, date, mealSlot, quantity, generation)) = action
             else {
@@ -60,7 +62,7 @@ final class FoodSearchRoutingTests: XCTestCase {
         await store.finish()
     }
 
-    func testProductSelectionStillUsesRawProductID() async {
+    @Test func productSelectionStillUsesRawProductID() async {
         let store = makeStore(loadedState())
 
         await store.send(.selectSearchResult(productItem)) {
@@ -90,7 +92,7 @@ final class FoodSearchRoutingTests: XCTestCase {
         await store.finish()
     }
 
-    func testMealRecentSelectionEmitsSelectedMealWithNameAndLastQuantity() async {
+    @Test func mealRecentSelectionEmitsSelectedMealWithNameAndLastQuantity() async {
         let quantity = NutritionQuantity(amount: "1", unit: "bowl")
         let recent = RecentLogItem(
             item: .meal(MealLogItemSnapshot(id: "meal-1", name: "Chicken Rice Bowl")),
@@ -130,7 +132,7 @@ final class FoodSearchRoutingTests: XCTestCase {
         await store.finish()
     }
 
-    func testAppearedInMyFoodsLoadsBrowsePageInsteadOfRecents() async {
+    @Test func appearedInMyFoodsLoadsBrowsePageInsteadOfRecents() async {
         let recentCalls = LockIsolated(0)
         let searchCalls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem, productItem])
@@ -179,14 +181,14 @@ final class FoodSearchRoutingTests: XCTestCase {
                 results: [mealItem, productItem],
             )
         }
-        XCTAssertEqual(searchCalls.value.map(\.0), [""])
-        XCTAssertEqual(searchCalls.value.map(\.1), [.myFoods])
-        XCTAssertEqual(searchCalls.value.map(\.2), [0])
-        XCTAssertEqual(recentCalls.value, 0)
+        #expect(searchCalls.value.map(\.0) == [""])
+        #expect(searchCalls.value.map(\.1) == [.myFoods])
+        #expect(searchCalls.value.map(\.2) == [0])
+        #expect(recentCalls.value == 0)
         await store.finish()
     }
 
-    func testAppearedInAllLoadsRecentsOnly() async {
+    @Test func appearedInAllLoadsRecentsOnly() async {
         let searchCalls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         var state = FoodSearch.State(date: searchDate, mealSlot: .dinner, generation: 42)
         state.catalog.phase = .idle(query: "", scope: .all, results: [])
@@ -224,11 +226,11 @@ final class FoodSearchRoutingTests: XCTestCase {
                 items: [],
             )
         }
-        XCTAssertTrue(searchCalls.value.isEmpty)
+        #expect(searchCalls.value.isEmpty)
         await store.finish()
     }
 
-    func testCategoryChipInAllStillSearches() async {
+    @Test func categoryChipInAllStillSearches() async {
         let searchCalls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         var state = FoodSearch.State(date: searchDate, mealSlot: .dinner, generation: 42)
         state.catalog.phase = .idle(query: "", scope: .all, results: [])
@@ -274,9 +276,9 @@ final class FoodSearchRoutingTests: XCTestCase {
                 results: [productItem],
             )
         }
-        XCTAssertEqual(searchCalls.value.map(\.0), ["category:Grains"])
-        XCTAssertEqual(searchCalls.value.map(\.1), [.all])
-        XCTAssertEqual(searchCalls.value.map(\.2), [0])
+        #expect(searchCalls.value.map(\.0) == ["category:Grains"])
+        #expect(searchCalls.value.map(\.1) == [.all])
+        #expect(searchCalls.value.map(\.2) == [0])
         await store.finish()
     }
 }

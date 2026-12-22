@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class LibraryTabTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class LibraryTabTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
 
     private func makeStore(
@@ -23,13 +25,13 @@ final class LibraryTabTests: XCTestCase {
             $0.uuid = .incrementing
             $0.libraryClient = Library.Client(
                 list: { _ in [] },
-                customFood: { _, _ in XCTFail("unexpected food request"); throw CancellationError() },
+                customFood: { _, _ in Issue.record("unexpected food request"); throw CancellationError() },
                 delete: { _, _ in },
             )
         }
     }
 
-    func testSegmentSwitchPreservesLibraryAndMealsState() async {
+    @Test func segmentSwitchPreservesLibraryAndMealsState() async {
         var state = LibraryTab.State(
             sessionGeneration: 7,
             accountID: "acct-1",
@@ -49,20 +51,20 @@ final class LibraryTabTests: XCTestCase {
         await store.send(.segmentChanged(.meals)) {
             $0.segment = .meals
         }
-        XCTAssertEqual(store.state.library.foods, [food])
-        XCTAssertEqual(store.state.meals.list.searchText, "porridge")
-        XCTAssertEqual(store.state.meals.path.count, 1)
+        #expect(store.state.library.foods == [food])
+        #expect(store.state.meals.list.searchText == "porridge")
+        #expect(store.state.meals.path.count == 1)
         let mealDetail = store.state.meals.path[0]
         await store.send(.segmentChanged(.foods)) {
             $0.segment = .foods
         }
-        XCTAssertEqual(store.state.library.foods, [food])
-        XCTAssertEqual(store.state.library.searchText, "oats")
-        XCTAssertEqual(store.state.meals.list.searchText, "porridge")
-        XCTAssertEqual(store.state.meals.path[0], mealDetail)
+        #expect(store.state.library.foods == [food])
+        #expect(store.state.library.searchText == "oats")
+        #expect(store.state.meals.list.searchText == "porridge")
+        #expect(store.state.meals.path[0] == mealDetail)
     }
 
-    func testMealsLoggingDeliversDiaryMutation() async {
+    @Test func mealsLoggingDeliversDiaryMutation() async {
         let store = makeStore()
         let payload = MealsLoggedPayload(
             requestID: UUID(3),
@@ -98,7 +100,7 @@ final class LibraryTabTests: XCTestCase {
         )
     }
 
-    func testDetailEditAndManualCreateUsePathPages() async throws {
+    @Test func detailEditAndManualCreateUsePathPages() async throws {
         let store = makeStore()
         let food = LibraryTestFixtures.food(id: "food-1")
         store.dependencies.libraryClient = .init(
@@ -106,8 +108,8 @@ final class LibraryTabTests: XCTestCase {
         )
         store.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
-            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
+            update: { _, _, _ in Issue.record("No update"); return "wrong" },
         )
         await store.send(.library(.openDetail(id: "food-1"))) {
             $0.library.path[id: 0] = .detail(CustomFoodShow.State(
@@ -132,13 +134,13 @@ final class LibraryTabTests: XCTestCase {
                 mode: .edit(id: "food-1"), accountID: "acct-1", generation: 7, presentationID: UUID(2),
             ))
         }
-        XCTAssertEqual(store.state.library.path.count, 2)
+        #expect(store.state.library.path.count == 2)
         await store.send(.library(.path(.element(id: 1, action: .editor(.load))))) {
             $0.library.path[id: 1, case: \.editor]?.loadRequestID = UUID(3)
         }
         try await store.receive(\.library, .path(.element(id: 1, action: .editor(.loadCompleted(
             requestID: UUID(3),
-            context: XCTUnwrap(store.state.library.path[id: 1, case: \.editor]?.requestContext),
+            context: #require(store.state.library.path[id: 1, case: \.editor]?.requestContext),
             result: .success(.init(definitions: LibraryTestFixtures.definitions, food: food)),
         ))))) {
             $0.library.path[id: 1, case: \.editor]?.loadRequestID = nil
@@ -160,7 +162,7 @@ final class LibraryTabTests: XCTestCase {
         ))) {
             $0.library.path[id: 1] = nil
         }
-        XCTAssertEqual(store.state.library.path[id: 0, case: \.detail]?.foodID, "food-1")
+        #expect(store.state.library.path[id: 0, case: \.detail]?.foodID == "food-1")
         await store.send(.library(.openCreation(entry: .editor))) {
             $0.library.path[id: 0] = nil
             $0.library.path[id: 2] = .creation(CustomFoodCreate.State(
@@ -168,7 +170,7 @@ final class LibraryTabTests: XCTestCase {
                 logContext: LibraryLogContext(date: self.date), presentationID: UUID(4),
             ))
         }
-        XCTAssertEqual(store.state.library.path.count, 1)
-        XCTAssertNotNil(store.state.library.path[id: 2, case: \.creation])
+        #expect(store.state.library.path.count == 1)
+        #expect(store.state.library.path[id: 2, case: \.creation] != nil)
     }
 }

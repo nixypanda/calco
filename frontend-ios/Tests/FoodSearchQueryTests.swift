@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodSearchQueryTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodSearchQueryTests {
     private let requestID = UUID()
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let nextDate = LocalDiaryDate(year: 2026, month: 11, day: 18)
@@ -70,7 +72,7 @@ final class FoodSearchQueryTests: XCTestCase {
         )
     }
 
-    func testDebouncePreservesRawQuerySendsOnlyLatestTrimmedRequestAndClearsToIdle() async {
+    @Test func debouncePreservesRawQuerySendsOnlyLatestTrimmedRequestAndClearsToIdle() async {
         let result = result
         let clock = TestClock()
         let queries = LockIsolated<[(String, SearchScopeOption, Int)]>([])
@@ -116,9 +118,9 @@ final class FoodSearchQueryTests: XCTestCase {
                 results: [result],
             )
         }
-        XCTAssertEqual(queries.value.map(\.0), ["oat m"])
-        XCTAssertEqual(queries.value.map(\.2), [0])
-        XCTAssertEqual(store.state.query, "oat m ")
+        #expect(queries.value.map(\.0) == ["oat m"])
+        #expect(queries.value.map(\.2) == [0])
+        #expect(store.state.query == "oat m ")
 
         await store.send(.queryChanged("oat m")) {
             $0.phase = .debouncing(
@@ -128,7 +130,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 previousResults: [result],
             )
         }
-        XCTAssertEqual(store.state.results, [result])
+        #expect(store.state.results == [result])
         await clock.advance(by: .milliseconds(300))
         await store.receive(\.searchDebounced) {
             $0.phase = .loading(
@@ -146,7 +148,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 results: [result],
             )
         }
-        XCTAssertEqual(queries.value.map(\.0), ["oat m", "oat m"])
+        #expect(queries.value.map(\.0) == ["oat m", "oat m"])
 
         await store.send(.queryChanged("")) {
             $0.phase = .idle(query: "", scope: .all, results: [])
@@ -165,7 +167,7 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testUnauthorizedSearchEmitsCapturedGeneration() async {
+    @Test func unauthorizedSearchEmitsCapturedGeneration() async {
         let requestID = requestID
         let clock = TestClock()
         let store = makeStore(
@@ -199,7 +201,7 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testStaleResponseIsIgnored() async {
+    @Test func staleResponseIsIgnored() async {
         let result = result
         let clock = TestClock()
         let store = makeStore(
@@ -252,7 +254,7 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testSelectionEmitsCapturedContextAndContextChangeClearsOnlySelection() async {
+    @Test func selectionEmitsCapturedContextAndContextChangeClearsOnlySelection() async {
         let store = makeStore(loadedState(), clock: TestClock()) { _, _, _ in
             LogItemSearchPage(items: [], nextOffset: nil)
         }
@@ -271,11 +273,11 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.originMealSlot = .dinner
             $0.selectedResultID = nil
         }
-        XCTAssertEqual(store.state.results, [result])
+        #expect(store.state.results == [result])
         await store.finish()
     }
 
-    func testScannerPresentationAndScopeSwitchKeepCatalogQuery() async {
+    @Test func scannerPresentationAndScopeSwitchKeepCatalogQuery() async {
         let date = date
         let generation = generation
         let clock = TestClock()
@@ -324,8 +326,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 sessionGeneration: generation,
             )
         }
-        XCTAssertEqual(store.state.catalog.query, "oats")
-        XCTAssertTrue(catalogCalls.value.isEmpty)
+        #expect(store.state.catalog.query == "oats")
+        #expect(catalogCalls.value.isEmpty)
 
         await store.send(.barcode(.lookupSubmitted)) {
             $0.barcode = BarcodeScan.State(
@@ -347,8 +349,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 sessionGeneration: generation,
             )
         }
-        XCTAssertEqual(barcodeCalls.value, ["0012345"])
-        XCTAssertTrue(catalogCalls.value.isEmpty)
+        #expect(barcodeCalls.value == ["0012345"])
+        #expect(catalogCalls.value.isEmpty)
 
         await store.send(.scannerCloseRequested) {
             $0.isScannerPresented = false
@@ -406,15 +408,15 @@ final class FoodSearchQueryTests: XCTestCase {
                 suggestions: [],
             )
         }
-        XCTAssertEqual(catalogCalls.value.map(\.0), ["oats"])
-        XCTAssertEqual(catalogCalls.value.map(\.1), [.history])
+        #expect(catalogCalls.value.map(\.0) == ["oats"])
+        #expect(catalogCalls.value.map(\.1) == [.history])
 
-        XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
-        XCTAssertEqual(barcodeCalls.value, ["0012345"])
+        #expect(store.state.barcode.barcodeInput == "0012345")
+        #expect(barcodeCalls.value == ["0012345"])
         await store.finish()
     }
 
-    func testHistoryScopeReloadsRecentsAndKeepsCategorySuggestionsWhileTyping() async {
+    @Test func historyScopeReloadsRecentsAndKeepsCategorySuggestionsWhileTyping() async {
         let date = date
         let suggestion = CategorySuggestion(value: "fruit", count: 3)
         let recentRequests = LockIsolated<[LocalDiaryDate]>([])
@@ -435,9 +437,9 @@ final class FoodSearchQueryTests: XCTestCase {
             })
             $0.searchHistoryClient = SearchHistoryClient(
                 recentItems: { from, through, slot in
-                    XCTAssertEqual(from, date.addingDays(-30))
-                    XCTAssertEqual(through, date)
-                    XCTAssertEqual(slot, .dinner)
+                    #expect(from == date.addingDays(-30))
+                    #expect(through == date)
+                    #expect(slot == .dinner)
                     recentRequests.withValue { $0.append(through) }
                     return []
                 },
@@ -461,7 +463,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 visibleSuggestions: [suggestion],
             )
         }
-        XCTAssertTrue(store.state.catalog.isSearching)
+        #expect(store.state.catalog.isSearching)
         await store.send(.queryChanged("oat")) {
             $0.catalog.phase = .debouncing(
                 requestID: UUID(2),
@@ -485,8 +487,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 priorItems: [],
             )
         }
-        XCTAssertFalse(store.state.catalog.isSearching)
-        XCTAssertTrue(store.state.history.recents.isLoading)
+        #expect(!store.state.catalog.isSearching)
+        #expect(store.state.history.recents.isLoading)
         await store.receive(\.history.recentsResponse) {
             $0.history.recents = .loaded(
                 requestID: UUID(4),
@@ -495,7 +497,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 items: [],
             )
         }
-        XCTAssertFalse(store.state.history.recents.isLoading)
+        #expect(!store.state.history.recents.isLoading)
         await store.send(.appeared)
         await store.send(.queryChanged("oat")) {
             $0.catalog.phase = .debouncing(
@@ -515,11 +517,11 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.categoryLookup = .idle
         }
         await store.finish()
-        XCTAssertEqual(store.state.history.recents.visibleItems, [])
-        XCTAssertEqual(recentRequests.value, [date])
+        #expect(store.state.history.recents.visibleItems == [])
+        #expect(recentRequests.value == [date])
     }
 
-    func testMyMealsDoesNotRequestCategorySuggestions() async {
+    @Test func myMealsDoesNotRequestCategorySuggestions() async {
         let categoryCalls = LockIsolated<[String]>([])
         var initial = FoodSearch.State(date: date, mealSlot: .dinner, generation: generation)
         initial.catalog.phase = .loaded(requestID: UUID(90), query: "oat", scope: .myMeals, results: [])
@@ -564,13 +566,13 @@ final class FoodSearchQueryTests: XCTestCase {
                 results: [mealItem],
             )
         }
-        XCTAssertTrue(categoryCalls.value.isEmpty)
+        #expect(categoryCalls.value.isEmpty)
         await store.finish()
     }
 
     // MARK: - Browse rule
 
-    func testQueryChangedToEmptyInMyFoodsLoadsBrowsePageZero() async {
+    @Test func queryChangedToEmptyInMyFoodsLoadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem, productItem], nextOffset: 25)
         let store = makeStore(
@@ -600,14 +602,14 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myFoods, results: [mealItem, productItem])
             $0.nextOffset = 25
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myFoods])
-        XCTAssertEqual(calls.value.map(\.2), [0])
-        XCTAssertEqual(store.state.nextOffset, 25)
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myFoods])
+        #expect(calls.value.map(\.2) == [0])
+        #expect(store.state.nextOffset == 25)
         await store.finish()
     }
 
-    func testSearchSubmittedWithEmptyQueryInMyMealsLoadsBrowsePageZero() async {
+    @Test func searchSubmittedWithEmptyQueryInMyMealsLoadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem], nextOffset: nil)
         let store = makeStore(
@@ -635,13 +637,13 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "  ", scope: .myMeals, results: [mealItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myMeals])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myMeals])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
-    func testScopeChangedToMyFoodsWithEmptyQueryLoadsBrowsePageZero() async {
+    @Test func scopeChangedToMyFoodsWithEmptyQueryLoadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([productItem], nextOffset: nil)
         let store = makeStore(
@@ -669,13 +671,13 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myFoods, results: [productItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myFoods])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myFoods])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
-    func testScopeChangedToMyMealsWithNonEmptyQuerySearchesNormally() async {
+    @Test func scopeChangedToMyMealsWithNonEmptyQuerySearchesNormally() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem], nextOffset: nil)
         let store = makeStore(
@@ -703,13 +705,13 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "oats", scope: .myMeals, results: [mealItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), ["oats"])
-        XCTAssertEqual(calls.value.map(\.1), [.myMeals])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == ["oats"])
+        #expect(calls.value.map(\.1) == [.myMeals])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
-    func testAppearedInMyMealsLoadsBrowsePageZero() async {
+    @Test func appearedInMyMealsLoadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem], nextOffset: nil)
         let store = makeStore(
@@ -737,13 +739,13 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myMeals, results: [mealItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myMeals])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myMeals])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
-    func testUpdateContextInMyFoodsWithEmptyQueryReloadsBrowsePageZero() async {
+    @Test func updateContextInMyFoodsWithEmptyQueryReloadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem], nextOffset: nil)
         let store = makeStore(
@@ -773,13 +775,13 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myFoods, results: [mealItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myFoods])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myFoods])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
-    func testUpdateContextWithNoChangeDoesNotReload() async {
+    @Test func updateContextWithNoChangeDoesNotReload() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let store = makeStore(
             FoodSearchQuery.State(
@@ -796,11 +798,11 @@ final class FoodSearchQueryTests: XCTestCase {
         )
 
         await store.send(.updateContext(date: searchDate, mealSlot: nil))
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testUnauthorizedResetInMyFoodsGoesIdleAndEmitsSessionExpired() async {
+    @Test func unauthorizedResetInMyFoodsGoesIdleAndEmitsSessionExpired() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let store = makeStore(
             FoodSearchQuery.State(
@@ -829,11 +831,11 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.phase = .idle(query: "", scope: .myFoods, results: [])
         }
         await store.receive(\.delegate, .sessionExpired(generation: 42))
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testRetryFromFailedInMyMealsLoadsBrowsePageZero() async {
+    @Test func retryFromFailedInMyMealsLoadsBrowsePageZero() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let page = searchPage([mealItem, productItem], nextOffset: nil)
         let store = makeStore(
@@ -866,15 +868,15 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myMeals, results: [mealItem, productItem])
         }
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myMeals])
-        XCTAssertEqual(calls.value.map(\.2), [0])
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myMeals])
+        #expect(calls.value.map(\.2) == [0])
         await store.finish()
     }
 
     // MARK: - Load more
 
-    func testDuplicateLoadMoreWhileInFlightIsIgnored() async {
+    @Test func duplicateLoadMoreWhileInFlightIsIgnored() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let store = makeStore(
             loadedPagingState(loadMore: .loading(requestID: UUID(1))),
@@ -887,11 +889,11 @@ final class FoodSearchQueryTests: XCTestCase {
 
         await store.send(.loadMoreRequested)
         await store.send(.loadMoreRequested)
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testLoadMoreWithoutNextOffsetIsIgnored() async {
+    @Test func loadMoreWithoutNextOffsetIsIgnored() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let store = makeStore(
             loadedPagingState(nextOffset: nil),
@@ -903,11 +905,11 @@ final class FoodSearchQueryTests: XCTestCase {
         )
 
         await store.send(.loadMoreRequested)
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testLoadMoreStaleRequestIDIsIgnored() async {
+    @Test func loadMoreStaleRequestIDIsIgnored() async {
         let store = makeStore(
             loadedPagingState(loadMore: .loading(requestID: UUID(1))),
             clock: TestClock(),
@@ -938,7 +940,7 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testLoadMoreAppendsDedupesByListID() async {
+    @Test func loadMoreAppendsDedupesByListID() async {
         let soupItem = LogItemSearchResult.meal(
             MealSearchResult(id: "meal-2", name: "Soup", componentCount: 2),
             lastUsed: nil,
@@ -975,18 +977,18 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.loadMore = .idle
         }
 
-        XCTAssertEqual(store.state.results.count, 3)
-        XCTAssertEqual(store.state.results.map(\.listID), ["product:food-1", "meal:meal-1", "meal:meal-2"])
-        XCTAssertNil(store.state.results.first?.lastUsed)
-        XCTAssertEqual(store.state.nextOffset, 50)
-        XCTAssertEqual(store.state.loadMore, .idle)
-        XCTAssertEqual(calls.value.map(\.0), [""])
-        XCTAssertEqual(calls.value.map(\.1), [.myMeals])
-        XCTAssertEqual(calls.value.map(\.2), [25])
+        #expect(store.state.results.count == 3)
+        #expect(store.state.results.map(\.listID) == ["product:food-1", "meal:meal-1", "meal:meal-2"])
+        #expect(store.state.results.first?.lastUsed == nil)
+        #expect(store.state.nextOffset == 50)
+        #expect(store.state.loadMore == .idle)
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myMeals])
+        #expect(calls.value.map(\.2) == [25])
         await store.finish()
     }
 
-    func testFirstPageRequestsOffsetZeroAndLoadMoreRequestsNextOffset() async {
+    @Test func firstPageRequestsOffsetZeroAndLoadMoreRequestsNextOffset() async {
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let firstPage = searchPage([productItem], nextOffset: 25)
         let secondPage = searchPage([mealItem], nextOffset: 50)
@@ -1027,12 +1029,12 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.loadMore = .idle
         }
 
-        XCTAssertEqual(calls.value.map(\.0), ["oats", "oats"])
-        XCTAssertEqual(calls.value.map(\.2), [0, 25])
+        #expect(calls.value.map(\.0) == ["oats", "oats"])
+        #expect(calls.value.map(\.2) == [0, 25])
         await store.finish()
     }
 
-    func testFailedLoadMoreKeepsRowsAndAllowsRetry() async {
+    @Test func failedLoadMoreKeepsRowsAndAllowsRetry() async {
         let attempts = LockIsolated(0)
         let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
         let store = makeStore(
@@ -1060,8 +1062,8 @@ final class FoodSearchQueryTests: XCTestCase {
         )) {
             $0.loadMore = .failed(message: "offline")
         }
-        XCTAssertEqual(store.state.results, [productItem])
-        XCTAssertEqual(store.state.nextOffset, 25)
+        #expect(store.state.results == [productItem])
+        #expect(store.state.nextOffset == 25)
 
         await store.send(.loadMoreRequested) {
             $0.loadMore = .loading(requestID: UUID(1))
@@ -1079,13 +1081,13 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.nextOffset = 50
             $0.loadMore = .idle
         }
-        XCTAssertEqual(calls.value.map(\.0), ["oats", "oats"])
-        XCTAssertEqual(calls.value.map(\.1), [.myFoods, .myFoods])
-        XCTAssertEqual(calls.value.map(\.2), [25, 25])
+        #expect(calls.value.map(\.0) == ["oats", "oats"])
+        #expect(calls.value.map(\.1) == [.myFoods, .myFoods])
+        #expect(calls.value.map(\.2) == [25, 25])
         await store.finish()
     }
 
-    func testQueryChangeCancelsLoadMoreAndIgnoresLateResult() async {
+    @Test func queryChangeCancelsLoadMoreAndIgnoresLateResult() async {
         let clock = TestClock()
         let store = makeStore(
             loadedPagingState(loadMore: .loading(requestID: UUID(1))),
@@ -1123,7 +1125,7 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testScopeChangeCancelsLoadMoreAndIgnoresLateResult() async {
+    @Test func scopeChangeCancelsLoadMoreAndIgnoresLateResult() async {
         let store = makeStore(
             loadedPagingState(loadMore: .loading(requestID: UUID(1))),
             clock: TestClock(),

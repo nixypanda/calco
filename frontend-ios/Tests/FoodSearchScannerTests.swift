@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodSearchScannerTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodSearchScannerTests {
     private let code = "0123456789012"
     private let generation: UInt64 = 42
 
@@ -43,7 +45,7 @@ final class FoodSearchScannerTests: XCTestCase {
         return state
     }
 
-    func testScanTappedPresentsScannerAndStartsCamera() async {
+    @Test func scanTappedPresentsScannerAndStartsCamera() async {
         let store = makeStore()
 
         await store.send(.scanTapped) {
@@ -56,7 +58,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerHitIsEmittedExactlyOnceAfterDismiss() async throws {
+    @Test func scannerHitIsEmittedExactlyOnceAfterDismiss() async throws {
         let hit = try barcodeLookupFixture()
         let store = makeStore(
             init: presentedState(barcode: .init(
@@ -91,7 +93,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerNotFoundManualEntryEmitsAdHocDelegateOnlyAfterDismiss() async {
+    @Test func scannerNotFoundManualEntryEmitsAdHocDelegateOnlyAfterDismiss() async {
         let store = makeStore(
             init: presentedState(barcode: .init(
                 barcodeInput: code,
@@ -114,7 +116,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerNotFoundCreateWithAIEmitsDelegateOnlyAfterDismiss() async {
+    @Test func scannerNotFoundCreateWithAIEmitsDelegateOnlyAfterDismiss() async {
         let store = makeStore(
             init: presentedState(barcode: .init(
                 barcodeInput: code,
@@ -137,7 +139,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerCancelStopsWorkAndEmitsNothing() async {
+    @Test func scannerCancelStopsWorkAndEmitsNothing() async {
         let store = makeStore(
             init: presentedState(barcode: .init(
                 barcodeInput: code,
@@ -155,7 +157,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerDismissedClearsPresentationWithoutCloseRequest() async {
+    @Test func scannerDismissedClearsPresentationWithoutCloseRequest() async {
         let store = makeStore(init: presentedState(barcode: .init(
             barcodeInput: code,
             sessionGeneration: generation,
@@ -168,7 +170,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScanTappedIsIgnoredWhileRouteIsPending() async {
+    @Test func scanTappedIsIgnoredWhileRouteIsPending() async {
         var state = FoodSearch.State(date: searchDate, mealSlot: .dinner, generation: generation)
         state.pendingScannerRoute = .enterAdHocManually(
             date: searchDate, mealSlot: .dinner, generation: generation,
@@ -181,7 +183,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testLateLookupResponseAfterDismissIsIgnored() async throws {
+    @Test func lateLookupResponseAfterDismissIsIgnored() async throws {
         let hit = try barcodeLookupFixture()
         let store = makeStore(
             init: presentedState(barcode: .init(
@@ -206,7 +208,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testScannerPresentationIgnoresAdHocEntryActions() async {
+    @Test func scannerPresentationIgnoresAdHocEntryActions() async {
         var state = presentedState(barcode: .init(
             barcodeInput: code,
             lookup: .notFound(barcode: code),
@@ -220,7 +222,7 @@ final class FoodSearchScannerTests: XCTestCase {
         await store.finish()
     }
 
-    func testUpdateContextWhileScannerPresentedClosesAndClearsPending() async {
+    @Test func updateContextWhileScannerPresentedClosesAndClearsPending() async {
         var state = presentedState(barcode: .init(
             barcodeInput: code,
             lookup: .notFound(barcode: code),

@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private actor LastUsedGate {
     private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
@@ -85,7 +86,8 @@ private final class LastUsedServiceFake: Sendable {
 }
 
 @MainActor
-final class FoodLogCreateLastUsedTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodLogCreateLastUsedTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let generation: UInt64 = 42
     private let accountID = "account-a"
@@ -226,7 +228,7 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         }
     }
 
-    func testLastUsedPrefillsAfterFoodLoadsUnlessInitialQuantity() async throws {
+    @Test func lastUsedPrefillsAfterFoodLoadsUnlessInitialQuantity() async throws {
         let units = [unit("g"), unit("serving")]
         let service = makeService()
         service.result = .success(recent(amount: "250", unit: "g"))
@@ -240,13 +242,13 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
             $0.unit = "g"
         }
 
-        XCTAssertEqual(store.state.load, .loaded)
-        XCTAssertEqual(store.state.amount, "250")
-        XCTAssertEqual(store.state.unit, "g")
-        XCTAssertNil(store.state.lastUsedNotice)
-        XCTAssertEqual(service.calls.map(\.item), [.product(id: "food-1")])
-        XCTAssertEqual(service.calls.map(\.date), [date])
-        XCTAssertEqual(service.calls.map(\.mealSlot), [.lunch])
+        #expect(store.state.load == .loaded)
+        #expect(store.state.amount == "250")
+        #expect(store.state.unit == "g")
+        #expect(store.state.lastUsedNotice == nil)
+        #expect(service.calls.map(\.item) == [.product(id: "food-1")])
+        #expect(service.calls.map(\.date) == [date])
+        #expect(service.calls.map(\.mealSlot) == [.lunch])
 
         let skippedService = makeService()
         skippedService.result = .success(recent(amount: "250", unit: "g"))
@@ -264,13 +266,13 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
             skipped, allowedUnits: units, requestID: skippedRequestID,
             slot: .lunch, initialQuantity: initialQuantity,
         )
-        XCTAssertEqual(skipped.state.amount, "2")
-        XCTAssertEqual(skipped.state.unit, "serving")
-        XCTAssertTrue(skippedService.calls.isEmpty)
+        #expect(skipped.state.amount == "2")
+        #expect(skipped.state.unit == "serving")
+        #expect(skippedService.calls.isEmpty)
         await skipped.finish()
     }
 
-    func testLastUsedSideEffectFailuresNeverBlockDetailOrDefaults() async throws {
+    @Test func lastUsedSideEffectFailuresNeverBlockDetailOrDefaults() async throws {
         let unavailable = recent(amount: "2", unit: "cup")
         let network = URLError(.notConnectedToInternet)
         let cases: [(
@@ -317,15 +319,15 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
                 await store.receive(.delegate(.sessionExpired(generation: generation)))
             }
 
-            XCTAssertEqual(store.state.load, .loaded, expected.name)
-            XCTAssertEqual(store.state.amount, "100", expected.name)
-            XCTAssertEqual(store.state.unit, "g", expected.name)
-            XCTAssertEqual(store.state.lastUsedNotice, expected.notice, expected.name)
-            XCTAssertEqual(service.calls.count, 1, expected.name)
+            #expect(store.state.load == .loaded, Comment(rawValue: expected.name))
+            #expect(store.state.amount == "100", Comment(rawValue: expected.name))
+            #expect(store.state.unit == "g", Comment(rawValue: expected.name))
+            #expect(store.state.lastUsedNotice == expected.notice, Comment(rawValue: expected.name))
+            #expect(service.calls.count == 1, Comment(rawValue: expected.name))
         }
     }
 
-    func testHeldLastUsedResponseDoesNotOverwriteAnyUserEdit() async throws {
+    @Test func heldLastUsedResponseDoesNotOverwriteAnyUserEdit() async throws {
         let units = [unit("g"), unit("serving")]
         let gate = LastUsedGate()
         let service = makeService()
@@ -337,7 +339,7 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         await sendLoad(store, requestID: requestID)
         try await receiveLoad(store, allowedUnits: units, requestID: requestID)
         await gate.entered()
-        XCTAssertEqual(store.state.amount, "100")
+        #expect(store.state.amount == "100")
 
         await store.send(.amountChanged("175")) {
             $0.quantityWasEdited = true
@@ -364,10 +366,10 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         await gate.release()
         await receiveLastUsed(store, result: .success(recent(amount: "250", unit: "g")), requestID: requestID)
 
-        XCTAssertEqual(store.state.amount, "175")
-        XCTAssertEqual(store.state.unit, "serving")
-        XCTAssertEqual(store.state.mealSlot, .dinner)
-        XCTAssertEqual(store.state.notes, "extra sauce")
-        XCTAssertNil(store.state.lastUsedNotice)
+        #expect(store.state.amount == "175")
+        #expect(store.state.unit == "serving")
+        #expect(store.state.mealSlot == .dinner)
+        #expect(store.state.notes == "extra sauce")
+        #expect(store.state.lastUsedNotice == nil)
     }
 }

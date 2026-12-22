@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class AdversarialLibrarySafetyReviewTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class AdversarialLibrarySafetyReviewTests {
     private let accountID = "review-account"
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let generation: UInt64 = 42
@@ -150,10 +152,10 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         )
     }
 
-    func testAssistantServingUnitIsSelectableAndReviewKeepsCatalogShape() async throws {
+    @Test func assistantServingUnitIsSelectableAndReviewKeepsCatalogShape() async throws {
         let store = try makeStore(draft: draft())
 
-        XCTAssertTrue(
+        #expect(
             store.state.units.contains { $0.code == "plate" },
             "the unit picker must represent the assistant's serving unit",
         )
@@ -165,7 +167,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "350")
+        #expect(store.state.nutrientEditor.amount(for: "ENERGY_KCAL") == "350")
 
         await store.send(.modeChanged(.saveAndLog)) {
             $0.mode = .saveAndLog

@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class SafetyRepairRegressionTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class SafetyRepairRegressionTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let generation: UInt64 = 42
     private let accountID = "safety-account"
@@ -31,7 +33,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
         )
     }
 
-    func testAssistantAmountAndUnitChangesPreservePer100gTruth() async throws {
+    @Test func assistantAmountAndUnitChangesPreservePer100gTruth() async throws {
         let definitions = LibraryTestFixtures.definitions
         let draft = try reviewedDraft()
         var state = FoodLogCreateAdHoc.State(
@@ -99,7 +101,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "700")
+        #expect(store.state.nutrientEditor.amount(for: "ENERGY_KCAL") == "700")
 
         await store.send(.unitChanged("plate")) {
             $0.unit = "plate"
@@ -110,7 +112,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
         }
     }
 
-    func testAssistantDraftAndDerivedRecomputesPreserveSixDecimalAmounts() async throws {
+    @Test func assistantDraftAndDerivedRecomputesPreserveSixDecimalAmounts() async throws {
         let definitions = LibraryTestFixtures.definitions
         let payload = AssistantFoodDraftPayload(
             name: "Precise Curry",
@@ -135,7 +137,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
             definitions.map { ($0.code, $0.unit) },
             uniquingKeysWith: { first, _ in first },
         )
-        let scaled = try XCTUnwrap(draft.scaledNutrientsForSuggestedLog(unitsByCode: unitsByCode))
+        let scaled = try #require(draft.scaledNutrientsForSuggestedLog(unitsByCode: unitsByCode))
         let gram = ProductUnit(code: "g", name: "Gram", kind: "mass")
         let state = FoodLogCreateAdHoc.State(
             accountID: accountID,
@@ -193,18 +195,16 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 gramsPerUnit: "3",
             )]
             $0.assistantServingGrams = ["plate": Decimal(3)]
-            $0.assistantPortionWeightGrams = try XCTUnwrap(
-                Decimal(string: "33.333333", locale: Locale(identifier: "en_US_POSIX")),
-            )
+            $0.assistantPortionWeightGrams = Decimal(string: "33.333333", locale: Locale(identifier: "en_US_POSIX"))
             $0.assistantQuantityNeedsReview = false
             $0.isDirty = true
             $0.loadPhase = .loaded
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.amount, "33.333333")
-        XCTAssertEqual(store.state.servings.map(\.unit), ["plate"])
-        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["3"])
-        XCTAssertEqual(store.state.categoriesText, "")
+        #expect(store.state.amount == "33.333333")
+        #expect(store.state.servings.map(\.unit) == ["plate"])
+        #expect(store.state.servings.map(\.gramsPerUnit) == ["3"])
+        #expect(store.state.categoriesText == "")
 
         await store.send(.unitChanged("plate")) {
             $0.unit = "plate"
@@ -217,9 +217,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
         await store.send(.portionWeightChanged("99.999999")) {
             $0.portionWeightText = "99.999999"
             $0.amount = "33.333333"
-            $0.assistantPortionWeightGrams = try XCTUnwrap(
-                Decimal(string: "99.999999", locale: Locale(identifier: "en_US_POSIX")),
-            )
+            $0.assistantPortionWeightGrams = Decimal(string: "99.999999", locale: Locale(identifier: "en_US_POSIX"))
             $0.nutrientEditor.setAmount("99.999999", for: "ENERGY_KCAL")
             $0.nutrientEditor.setAmount("3.999999", for: "PROTEIN_G")
             $0.nutrientEditor.setAmount("9.999999", for: "CARBS_G")
@@ -264,10 +262,10 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.confirmedReviewID = nil
             $0.cancelledReviewID = nil
         }
-        let review = try XCTUnwrap(store.state.pendingReview)
-        XCTAssertEqual(review.amount, "33.333333")
+        let review = try #require(store.state.pendingReview)
+        #expect(review.amount == "33.333333")
         let message = FoodLogCreateAdHoc.Content.reviewMessageText(for: review)
-        XCTAssertTrue(message.contains("33.33"), message)
-        XCTAssertFalse(message.contains("33.333333"), message)
+        #expect(message.contains("33.33"), Comment(rawValue: message))
+        #expect(!message.contains("33.333333"), Comment(rawValue: message))
     }
 }

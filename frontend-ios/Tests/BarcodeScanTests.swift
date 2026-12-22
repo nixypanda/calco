@@ -1,12 +1,14 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class BarcodeScanTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class BarcodeScanTests {
     private let code = "0123456789012"
 
-    func testConfirmedDetectionFillsExactCodeAndLooksUpOnce() async throws {
+    @Test func confirmedDetectionFillsExactCodeAndLooksUpOnce() async throws {
         let code = code
         let hit = try barcodeLookupFixture()
         let calls = LockIsolated<[String]>([])
@@ -35,10 +37,10 @@ final class BarcodeScanTests: XCTestCase {
         }
         await store.send(.detected(code, sessionID: UUID(0)))
         await store.send(.lookupSubmitted)
-        XCTAssertEqual(calls.value, [code])
+        #expect(calls.value == [code])
     }
 
-    func testScanStopsAndMalformedInputNeverLooksUp() async {
+    @Test func scanStopsAndMalformedInputNeverLooksUp() async {
         let code = code
         for action: BarcodeScan.Action in [.cancelScan, .disappeared, .backgrounded, .contextChanged] {
             let store = TestStore(initialState: BarcodeScan.State(barcodeInput: code, sessionGeneration: 7)) {
@@ -74,7 +76,7 @@ final class BarcodeScanTests: XCTestCase {
         }
     }
 
-    func testDeniedCameraStillAllowsTypedLookupAndExplicitRetry() async {
+    @Test func deniedCameraStillAllowsTypedLookupAndExplicitRetry() async {
         let code = code
         let calls = LockIsolated(0)
         let store = TestStore(initialState: BarcodeScan.State(barcodeInput: code, sessionGeneration: 7)) {
@@ -83,7 +85,7 @@ final class BarcodeScanTests: XCTestCase {
             $0.uuid = .incrementing
             $0.barcodeCameraClient = BarcodeCameraClient { .denied }
             $0.barcodeClient = BarcodeClient { barcode in
-                XCTAssertEqual(barcode, code)
+                #expect(barcode == code)
                 let count = calls.withValue { value in value += 1; return value }
                 throw count == 1 ? BarcodeServiceError.networkUnavailable : .unauthorized
             }
@@ -111,7 +113,7 @@ final class BarcodeScanTests: XCTestCase {
             }
         }
         await store.receive(\.delegate, .sessionExpired(reason: .expired, generation: 7))
-        XCTAssertEqual(calls.value, 2)
+        #expect(calls.value == 2)
     }
 }
 

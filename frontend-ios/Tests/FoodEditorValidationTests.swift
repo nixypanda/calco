@@ -1,8 +1,9 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodEditorValidationTests: XCTestCase {
+final class FoodEditorValidationTests {
     private let definitions = LibraryTestFixtures.definitions
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
@@ -62,7 +63,7 @@ final class FoodEditorValidationTests: XCTestCase {
         )
     }
 
-    func testServingValidatorSkipsBlankRowsTrimsUnitsAndRoundsGrams() throws {
+    @Test func servingValidatorSkipsBlankRowsTrimsUnitsAndRoundsGrams() throws {
         let inputs = [
             serving(" ", " "),
             serving("", ""),
@@ -73,90 +74,90 @@ final class FoodEditorValidationTests: XCTestCase {
         let expected = try [
             CustomFoodServingWrite(
                 unit: "slice",
-                gramsPerUnit: XCTUnwrap(Decimal(string: "25.123456", locale: locale)),
+                gramsPerUnit: #require(Decimal(string: "25.123456", locale: locale)),
             ),
             CustomFoodServingWrite(
                 unit: "cup",
-                gramsPerUnit: XCTUnwrap(Decimal(string: "50.125", locale: locale)),
+                gramsPerUnit: #require(Decimal(string: "50.125", locale: locale)),
             ),
         ]
         let result = CustomFoodServingValidator.validate(inputs)
-        XCTAssertEqual(result, .success(expected))
+        #expect(result == .success(expected))
         guard case let .success(writes) = result else {
-            XCTFail("Expected serving validation to succeed.")
+            Issue.record("Expected serving validation to succeed.")
             return
         }
-        XCTAssertEqual(writes.map(\.unit), ["slice", "cup"])
-        XCTAssertEqual(
-            writes.map(\.gramsPerUnit),
-            try [
-                XCTUnwrap(Decimal(string: "25.123456", locale: locale)),
-                XCTUnwrap(Decimal(string: "50.125", locale: locale)),
-            ],
+        #expect(writes.map(\.unit) == ["slice", "cup"])
+        #expect(
+            try writes.map(\.gramsPerUnit) ==
+                [
+                    #require(Decimal(string: "25.123456", locale: locale)),
+                    #require(Decimal(string: "50.125", locale: locale)),
+                ],
         )
     }
 
-    func testServingValidatorRequiresUnitWhenGramsArePresent() {
-        XCTAssertEqual(
-            CustomFoodServingValidator.validate([serving(" ", "50")]),
-            .failure(.unitRequired),
+    @Test func servingValidatorRequiresUnitWhenGramsArePresent() {
+        #expect(
+            CustomFoodServingValidator.validate([serving(" ", "50")]) ==
+                .failure(.unitRequired),
         )
-        XCTAssertEqual(
-            CustomFoodServingValidator.validate([serving("", " 0.5 ")]),
-            .failure(.unitRequired),
-        )
-    }
-
-    func testServingValidatorRejectsDuplicateUnitsAfterTrimming() {
-        XCTAssertEqual(
-            CustomFoodServingValidator.validate([serving("cup", "50"), serving(" cup ", "60")]),
-            .failure(.unitDuplicate(unit: "cup")),
+        #expect(
+            CustomFoodServingValidator.validate([serving("", " 0.5 ")]) ==
+                .failure(.unitRequired),
         )
     }
 
-    func testServingValidatorRejectsInvalidAndNonPositiveGrams() {
+    @Test func servingValidatorRejectsDuplicateUnitsAfterTrimming() {
+        #expect(
+            CustomFoodServingValidator.validate([serving("cup", "50"), serving(" cup ", "60")]) ==
+                .failure(.unitDuplicate(unit: "cup")),
+        )
+    }
+
+    @Test func servingValidatorRejectsInvalidAndNonPositiveGrams() {
         for grams in ["abc", "", "0", "0.0", "-1", "1.2.3"] {
-            XCTAssertEqual(
-                CustomFoodServingValidator.validate([serving("slice", grams)]),
-                .failure(.gramsInvalid(unit: "slice")),
+            #expect(
+                CustomFoodServingValidator.validate([serving("slice", grams)]) ==
+                    .failure(.gramsInvalid(unit: "slice")),
                 "Expected invalid grams for \(grams)",
             )
         }
     }
 
-    func testServingValidatorAcceptsEmptyAndAllBlankRows() {
-        XCTAssertEqual(CustomFoodServingValidator.validate([]), .success([]))
-        XCTAssertEqual(
-            CustomFoodServingValidator.validate([serving("", ""), serving(" ", " ")]),
-            .success([]),
+    @Test func servingValidatorAcceptsEmptyAndAllBlankRows() {
+        #expect(CustomFoodServingValidator.validate([]) == .success([]))
+        #expect(
+            CustomFoodServingValidator.validate([serving("", ""), serving(" ", " ")]) ==
+                .success([]),
         )
     }
 
-    func testCustomFoodFormValuesValidateMapsSharedServingErrors() {
+    @Test func customFoodFormValuesValidateMapsSharedServingErrors() {
         let duplicate = customFoodValues(servings: [serving("cup", "50"), serving(" cup ", "60")])
         let duplicateResult = duplicate.validate()
-        XCTAssertEqual(duplicateResult, .failure(.servingUnitDuplicate(unit: "cup")))
-        XCTAssertEqual(
-            duplicate.errorMessage(.servingUnitDuplicate(unit: "cup"), definitions: definitions),
-            "The serving unit \"cup\" is already in use.",
+        #expect(duplicateResult == .failure(.servingUnitDuplicate(unit: "cup")))
+        #expect(
+            duplicate.errorMessage(.servingUnitDuplicate(unit: "cup"), definitions: definitions) ==
+                "The serving unit \"cup\" is already in use.",
         )
 
         let blankUnit = customFoodValues(servings: [serving(" ", "50")])
-        XCTAssertEqual(blankUnit.validate(), .failure(.servingUnitRequired))
-        XCTAssertEqual(
-            blankUnit.errorMessage(.servingUnitRequired, definitions: definitions),
-            "Choose a serving unit.",
+        #expect(blankUnit.validate() == .failure(.servingUnitRequired))
+        #expect(
+            blankUnit.errorMessage(.servingUnitRequired, definitions: definitions) ==
+                "Choose a serving unit.",
         )
 
         let invalidGrams = customFoodValues(servings: [serving("slice", "abc")])
-        XCTAssertEqual(invalidGrams.validate(), .failure(.servingGramsInvalid(unit: "slice")))
-        XCTAssertEqual(
-            invalidGrams.errorMessage(.servingGramsInvalid(unit: "slice"), definitions: definitions),
-            "Enter a valid gram weight for slice.",
+        #expect(invalidGrams.validate() == .failure(.servingGramsInvalid(unit: "slice")))
+        #expect(
+            invalidGrams.errorMessage(.servingGramsInvalid(unit: "slice"), definitions: definitions) ==
+                "Enter a valid gram weight for slice.",
         )
     }
 
-    func testAdHocLogFormValuesMakeCustomFoodWriteRequestCategoriesAndServings() {
+    @Test func adHocLogFormValuesMakeCustomFoodWriteRequestCategoriesAndServings() {
         // 1. Gram unit with categories, no supplied servings.
         let categories = formValues(name: " Millet ", brand: " ")
         let categoriesResult = categories.makeCustomFoodWriteRequest(
@@ -164,22 +165,22 @@ final class FoodEditorValidationTests: XCTestCase {
             categoriesText: " Grain, grain, ,Dairy , GRAIN ",
             servings: [],
         )
-        XCTAssertEqual(
-            categoriesResult,
-            .success(CustomFoodWriteRequest(
-                name: "Millet",
-                brand: nil,
-                categories: ["grain", "dairy"],
-                defaultQuantity: 100,
-                defaultUnit: "g",
-                nutrients: [
-                    CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
-                    CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
-                    CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
-                    CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
-                ],
-                servings: [],
-            )),
+        #expect(
+            categoriesResult ==
+                .success(CustomFoodWriteRequest(
+                    name: "Millet",
+                    brand: nil,
+                    categories: ["grain", "dairy"],
+                    defaultQuantity: 100,
+                    defaultUnit: "g",
+                    nutrients: [
+                        CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
+                        CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
+                        CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
+                        CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
+                    ],
+                    servings: [],
+                )),
         )
 
         // 2. Non-gram unit with no supplied servings derives one serving.
@@ -191,22 +192,22 @@ final class FoodEditorValidationTests: XCTestCase {
             categoriesText: "",
             servings: [],
         )
-        XCTAssertEqual(
-            derivedResult,
-            .success(CustomFoodWriteRequest(
-                name: "Millet",
-                brand: nil,
-                categories: [],
-                defaultQuantity: 2,
-                defaultUnit: "cup",
-                nutrients: [
-                    CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 100),
-                    CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
-                    CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 20),
-                    CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 2),
-                ],
-                servings: [CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150)],
-            )),
+        #expect(
+            derivedResult ==
+                .success(CustomFoodWriteRequest(
+                    name: "Millet",
+                    brand: nil,
+                    categories: [],
+                    defaultQuantity: 2,
+                    defaultUnit: "cup",
+                    nutrients: [
+                        CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 100),
+                        CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
+                        CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 20),
+                        CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 2),
+                    ],
+                    servings: [CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150)],
+                )),
         )
 
         // 3. Supplied servings skip blank rows on a gram log.
@@ -217,27 +218,27 @@ final class FoodEditorValidationTests: XCTestCase {
             servings: [serving("slice", "25"), serving("", ""), serving("cup", "240")],
         )
         guard case let .success(suppliedRequest) = suppliedResult else {
-            XCTFail("Expected supplied servings to validate: \(suppliedResult)")
+            Issue.record("Expected supplied servings to validate: \(suppliedResult)")
             return
         }
-        XCTAssertEqual(
-            suppliedRequest.servings,
-            [
-                CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
-                CustomFoodServingWrite(unit: "cup", gramsPerUnit: 240),
-            ],
+        #expect(
+            suppliedRequest.servings ==
+                [
+                    CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
+                    CustomFoodServingWrite(unit: "cup", gramsPerUnit: 240),
+                ],
         )
-        XCTAssertEqual(suppliedRequest.categories, [])
-        XCTAssertEqual(suppliedRequest.defaultQuantity, 100)
-        XCTAssertEqual(suppliedRequest.defaultUnit, "g")
-        XCTAssertEqual(
-            suppliedRequest.nutrients,
-            [
-                CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
-                CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
-                CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
-                CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
-            ],
+        #expect(suppliedRequest.categories == [])
+        #expect(suppliedRequest.defaultQuantity == 100)
+        #expect(suppliedRequest.defaultUnit == "g")
+        #expect(
+            suppliedRequest.nutrients ==
+                [
+                    CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
+                    CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
+                    CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
+                    CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
+                ],
         )
 
         // 4. Non-gram unit appends its derived serving after supplied ones.
@@ -250,16 +251,16 @@ final class FoodEditorValidationTests: XCTestCase {
             servings: [serving("slice", "25")],
         )
         guard case let .success(mixedRequest) = mixedResult else {
-            XCTFail("Expected mixed servings to validate: \(mixedResult)")
+            Issue.record("Expected mixed servings to validate: \(mixedResult)")
             return
         }
-        XCTAssertEqual(mixedRequest.categories, ["grain"])
-        XCTAssertEqual(
-            mixedRequest.servings,
-            [
-                CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
-                CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150),
-            ],
+        #expect(mixedRequest.categories == ["grain"])
+        #expect(
+            mixedRequest.servings ==
+                [
+                    CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25),
+                    CustomFoodServingWrite(unit: "cup", gramsPerUnit: 150),
+                ],
         )
 
         // 5. A supplied serving for the logged unit wins over the derived one.
@@ -272,12 +273,12 @@ final class FoodEditorValidationTests: XCTestCase {
             servings: [serving("cup", "120")],
         )
         guard case let .success(suppliedLoggedRequest) = suppliedLoggedResult else {
-            XCTFail("Expected supplied logged-unit serving to validate: \(suppliedLoggedResult)")
+            Issue.record("Expected supplied logged-unit serving to validate: \(suppliedLoggedResult)")
             return
         }
-        XCTAssertEqual(
-            suppliedLoggedRequest.servings,
-            [CustomFoodServingWrite(unit: "cup", gramsPerUnit: 120)],
+        #expect(
+            suppliedLoggedRequest.servings ==
+                [CustomFoodServingWrite(unit: "cup", gramsPerUnit: 120)],
         )
 
         // 6. Serving validation errors and messages.
@@ -315,10 +316,10 @@ final class FoodEditorValidationTests: XCTestCase {
                 categoriesText: "",
                 servings: inputs,
             )
-            XCTAssertEqual(result, .failure(expectedError))
-            XCTAssertEqual(
-                expectedError.message(definitions: definitions),
-                expectedMessage,
+            #expect(result == .failure(expectedError))
+            #expect(
+                expectedError.message(definitions: definitions) ==
+                    expectedMessage,
             )
         }
 
@@ -329,28 +330,28 @@ final class FoodEditorValidationTests: XCTestCase {
             categoriesText: "",
             servings: [],
         )
-        XCTAssertEqual(missingWeightResult, .failure(.portionWeightRequired))
-        XCTAssertEqual(
-            AdHocLogFormError.portionWeightRequired.message(definitions: definitions),
-            "Enter the portion weight for the amount you are saving.",
+        #expect(missingWeightResult == .failure(.portionWeightRequired))
+        #expect(
+            AdHocLogFormError.portionWeightRequired.message(definitions: definitions) ==
+                "Enter the portion weight for the amount you are saving.",
         )
 
         // 8. Existing name and unit validation precedence is preserved.
-        XCTAssertEqual(
+        #expect(
             formValues(name: " ").makeCustomFoodWriteRequest(
                 portionWeightText: "", categoriesText: "", servings: [],
-            ),
-            .failure(.nameRequired),
+            ) ==
+                .failure(.nameRequired),
         )
-        XCTAssertEqual(
+        #expect(
             formValues(unit: "").makeCustomFoodWriteRequest(
                 portionWeightText: "", categoriesText: "", servings: [],
-            ),
-            .failure(.unitRequired),
+            ) ==
+                .failure(.unitRequired),
         )
     }
 
-    func testAdHocWriteRequestRejectsQuantityThatRoundsToZeroDefault() {
+    @Test func adHocWriteRequestRejectsQuantityThatRoundsToZeroDefault() {
         // `quantity > 0` passes before rounding, but the backend rejects a
         // default quantity of zero.
         let result = formValues(amount: "0.0000001").makeCustomFoodWriteRequest(
@@ -358,10 +359,10 @@ final class FoodEditorValidationTests: XCTestCase {
             categoriesText: "",
             servings: [],
         )
-        XCTAssertEqual(result, .failure(.quantityInvalid))
+        #expect(result == .failure(.quantityInvalid))
     }
 
-    func testAdHocWriteRequestRejectsDerivedPer100gBeyondBackendRange() {
+    @Test func adHocWriteRequestRejectsDerivedPer100gBeyondBackendRange() {
         // A tiny portion weight inflates the per-100 g value past the
         // backend's `Amount::MAX_ABS`.
         let over = formValues(
@@ -373,7 +374,7 @@ final class FoodEditorValidationTests: XCTestCase {
             categoriesText: "",
             servings: [],
         )
-        XCTAssertEqual(over, .failure(.portionWeightInvalid))
+        #expect(over == .failure(.portionWeightInvalid))
 
         // The maximum itself is accepted.
         let boundary = formValues(
@@ -384,12 +385,12 @@ final class FoodEditorValidationTests: XCTestCase {
             servings: [],
         )
         guard case let .success(request) = boundary else {
-            XCTFail("The backend's maximum amount must be accepted: \(boundary)")
+            Issue.record("The backend's maximum amount must be accepted: \(boundary)")
             return
         }
-        XCTAssertEqual(
-            request.nutrients.first { $0.code == "ENERGY_KCAL" }?.amountPer100g,
-            CatalogDecimal.maximumAmountMagnitude,
+        #expect(
+            request.nutrients.first { $0.code == "ENERGY_KCAL" }?.amountPer100g ==
+                CatalogDecimal.maximumAmountMagnitude,
         )
     }
 }

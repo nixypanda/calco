@@ -1,11 +1,13 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
-final class NutritionDetailsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class NutritionDetailsTests {
     private let date = LocalDiaryDate(year: 2026, month: 12, day: 3)
 
-    func testLoadFailureRetainsTypedPose() async {
+    @Test func loadFailureRetainsTypedPose() async {
         let cases: [(NutritionDetailsServiceError, RingoFailurePose)] = [
             (.networkUnavailable, .unreachable),
             (.server("boom"), .serverError),
@@ -35,12 +37,12 @@ final class NutritionDetailsTests: XCTestCase {
                     requestID: UUID(0),
                 )
             }
-            XCTAssertEqual(store.state.failurePose, expected)
+            #expect(store.state.failurePose == expected)
             await store.finish()
         }
     }
 
-    func testUnauthorizedShowsSignedOutSessionState() async {
+    @Test func unauthorizedShowsSignedOutSessionState() async {
         let store = TestStore(
             initialState: NutritionDetails.State(date: date, today: date, sessionGeneration: 1),
         ) {
@@ -64,7 +66,7 @@ final class NutritionDetailsTests: XCTestCase {
             $0.phase = .sessionExpired(requestDate: self.date)
         }
         await store.receive(.delegate(.sessionExpired(selectedDate: date, generation: 1)))
-        XCTAssertNil(store.state.failurePose)
-        XCTAssertTrue(store.state.isSessionExpired)
+        #expect(store.state.failurePose == nil)
+        #expect(store.state.isSessionExpired)
     }
 }

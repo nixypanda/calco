@@ -1,24 +1,26 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class AssistantPhotoModelTests: XCTestCase {
-    func testAssistantPhotoLimitsAndByteCount() {
+@MainActor
+final class AssistantPhotoModelTests {
+    @Test func assistantPhotoLimitsAndByteCount() {
         let photo = AssistantPhoto(
             id: UUID(0),
             jpegData: Data(count: 1234),
             thumbnail: Data([0xFF, 0xD8, 0xFF, 0xD9]),
         )
-        XCTAssertEqual(photo.byteCount, 1234)
-        XCTAssertEqual(AssistantPhotoLimits.maxCount, 4)
-        XCTAssertEqual(AssistantPhotoLimits.maxBytesPerPhoto, 15 * 1024 * 1024)
-        XCTAssertEqual(AssistantPhotoLimits.maxTotalBytes, 40 * 1024 * 1024)
+        #expect(photo.byteCount == 1234)
+        #expect(AssistantPhotoLimits.maxCount == 4)
+        #expect(AssistantPhotoLimits.maxBytesPerPhoto == (15 * 1024 * 1024))
+        #expect(AssistantPhotoLimits.maxTotalBytes == (40 * 1024 * 1024))
 
         let same = AssistantPhoto(
             id: UUID(0),
             jpegData: Data(count: 1234),
             thumbnail: Data([0xFF, 0xD8, 0xFF, 0xD9]),
         )
-        XCTAssertEqual(photo, same)
+        #expect(photo == same)
 
         let differentID = AssistantPhoto(
             id: UUID(1),
@@ -30,41 +32,41 @@ final class AssistantPhotoModelTests: XCTestCase {
             jpegData: Data(count: 1235),
             thumbnail: Data([0xFF, 0xD8, 0xFF, 0xD9]),
         )
-        XCTAssertNotEqual(photo, differentID)
-        XCTAssertNotEqual(photo, differentBody)
+        #expect(photo != differentID)
+        #expect(photo != differentBody)
     }
 
-    func testAssistantPhotoErrorMessagesMapToCatalogStrings() {
+    @Test func assistantPhotoErrorMessagesMapToCatalogStrings() {
         let messages = [
             AssistantPhotoError.tooMany.message,
             AssistantPhotoError.unreadable.message,
             AssistantPhotoError.tooLarge.message,
             AssistantPhotoError.totalTooLarge.message,
         ]
-        XCTAssertEqual(
-            AssistantPhotoError.tooMany.message,
-            String(localized: "assistant.photos.error.tooMany"),
+        #expect(
+            AssistantPhotoError.tooMany.message ==
+                String(localized: "assistant.photos.error.tooMany"),
         )
-        XCTAssertEqual(
-            AssistantPhotoError.unreadable.message,
-            String(localized: "assistant.photos.error.unreadable"),
+        #expect(
+            AssistantPhotoError.unreadable.message ==
+                String(localized: "assistant.photos.error.unreadable"),
         )
-        XCTAssertEqual(
-            AssistantPhotoError.tooLarge.message,
-            String(localized: "assistant.photos.error.tooLarge"),
+        #expect(
+            AssistantPhotoError.tooLarge.message ==
+                String(localized: "assistant.photos.error.tooLarge"),
         )
-        XCTAssertEqual(
-            AssistantPhotoError.totalTooLarge.message,
-            String(localized: "assistant.photos.error.totalTooLarge"),
+        #expect(
+            AssistantPhotoError.totalTooLarge.message ==
+                String(localized: "assistant.photos.error.totalTooLarge"),
         )
-        XCTAssertTrue(messages.allSatisfy { !$0.isEmpty })
-        XCTAssertEqual(Set(messages).count, 4)
+        #expect(messages.allSatisfy { !$0.isEmpty })
+        #expect(Set(messages).count == 4)
     }
 
-    func testPhotosRejectedServiceErrorMessageUsesCatalogString() {
+    @Test func photosRejectedServiceErrorMessageUsesCatalogString() {
         let error = AssistantServiceError.photosRejected("server detail")
-        XCTAssertEqual(error.message, String(localized: "assistant.error.photos"))
-        XCTAssertFalse(error.message.isEmpty)
-        XCTAssertEqual(error, .photosRejected("server detail"))
+        #expect(error.message == String(localized: "assistant.error.photos"))
+        #expect(!error.message.isEmpty)
+        #expect(error == .photosRejected("server detail"))
     }
 }

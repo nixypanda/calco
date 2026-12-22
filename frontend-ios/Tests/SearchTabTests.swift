@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class SearchTabTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class SearchTabTests {
     private struct RecentRequest: Equatable, Sendable {
         let from: LocalDiaryDate
         let endDate: LocalDiaryDate
@@ -52,7 +54,7 @@ final class SearchTabTests: XCTestCase {
         )
     }
 
-    func testFoodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndOpensNextSelectionImmediately() async {
+    @Test func foodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndOpensNextSelectionImmediately() async {
         let result = LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
@@ -153,12 +155,12 @@ final class SearchTabTests: XCTestCase {
                 items: [],
             )
         }
-        XCTAssertEqual(recentRequests.value, [
+        #expect(recentRequests.value == [
             RecentRequest(from: date.addingDays(-30), endDate: date, mealSlot: .dinner),
         ])
-        XCTAssertEqual(store.state.search.catalog.query, "oats")
-        XCTAssertEqual(store.state.search.catalog.results, [result])
-        XCTAssertNil(store.state.sheet)
+        #expect(store.state.search.catalog.query == "oats")
+        #expect(store.state.search.catalog.results == [result])
+        #expect(store.state.sheet == nil)
 
         // A new selection opens immediately after the log, with no dismissal step.
         await store.send(.search(.delegate(.selectedFood(
@@ -183,7 +185,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testFoodLogSessionExpiryClosesSheetAndStaleLoggedEventIsIgnored() async {
+    @Test func foodLogSessionExpiryClosesSheetAndStaleLoggedEventIsIgnored() async {
         let store = makeStore()
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
@@ -207,7 +209,7 @@ final class SearchTabTests: XCTestCase {
             $0.sheet = nil
         }
         await store.receive(\.delegate, .sessionExpired)
-        XCTAssertNil(store.state.sheet)
+        #expect(store.state.sheet == nil)
 
         await store.send(.search(.delegate(.selectedFood(
             id: "food-current",
@@ -245,7 +247,7 @@ final class SearchTabTests: XCTestCase {
             generation: 6,
             submission: staleSubmission,
         ))))))
-        XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
+        #expect(store.state.sheet == .foodLog(FoodLogCreate.State(
             foodID: "food-current",
             date: date,
             slot: .dinner,
@@ -256,7 +258,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testSelectingSecondFoodReplacesOpenLogFormWithNewPresentationID() async {
+    @Test func selectingSecondFoodReplacesOpenLogFormWithNewPresentationID() async {
         let store = makeStore()
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
@@ -312,7 +314,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testSelectingFoodWhileLogFormIsBusyDoesNothing() async {
+    @Test func selectingFoodWhileLogFormIsBusyDoesNothing() async {
         var busyLog = FoodLogCreate.State(
             foodID: "food-1",
             date: date,
@@ -344,11 +346,11 @@ final class SearchTabTests: XCTestCase {
             shortcuts: [],
             lookupNote: nil,
         ))))
-        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        #expect(store.state.sheet == .foodLog(busyLog))
         await store.finish()
     }
 
-    func testSelectedMealReplacesNonBusyLogForm() async {
+    @Test func selectedMealReplacesNonBusyLogForm() async {
         let store = makeStore()
         let portion = NutritionQuantity(amount: "2", unit: "serving")
         await store.send(.search(.delegate(.selectedFood(
@@ -400,7 +402,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testEnterAdHocManuallyReplacesNonBusyLogForm() async {
+    @Test func enterAdHocManuallyReplacesNonBusyLogForm() async {
         let store = makeStore()
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
@@ -438,7 +440,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testEnterAdHocManuallyDoesNothingWhileLogFormIsBusy() async {
+    @Test func enterAdHocManuallyDoesNothingWhileLogFormIsBusy() async {
         var busyLog = FoodLogCreate.State(
             foodID: "food-1",
             date: date,
@@ -466,11 +468,11 @@ final class SearchTabTests: XCTestCase {
             mealSlot: .dinner,
             generation: 7,
         ))))
-        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        #expect(store.state.sheet == .foodLog(busyLog))
         await store.finish()
     }
 
-    func testCreateAdHocWithAIDoesNothingWhileLogFormIsBusy() async {
+    @Test func createAdHocWithAIDoesNothingWhileLogFormIsBusy() async {
         var busyLog = FoodLogCreate.State(
             foodID: "food-1",
             date: date,
@@ -498,11 +500,11 @@ final class SearchTabTests: XCTestCase {
             mealSlot: .dinner,
             generation: 7,
         ))))
-        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        #expect(store.state.sheet == .foodLog(busyLog))
         await store.finish()
     }
 
-    func testAdHocDelegateActionsIgnoreStaleGeneration() async {
+    @Test func adHocDelegateActionsIgnoreStaleGeneration() async {
         let store = makeStore()
         for generation in [UInt64(6), UInt64(8)] {
             await store.send(.search(.delegate(.createAdHocWithAI(
@@ -516,11 +518,11 @@ final class SearchTabTests: XCTestCase {
                 generation: generation,
             ))))
         }
-        XCTAssertNil(store.state.sheet)
+        #expect(store.state.sheet == nil)
         await store.finish()
     }
 
-    func testSelectionOpensImmediatelyAfterLogged() async {
+    @Test func selectionOpensImmediatelyAfterLogged() async {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         // A browse scope keeps this focused on reselection: it does not refresh
         // recents after a log the way All or History do.
@@ -590,7 +592,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testRecentSelectionPrefillsLastQuantityAndShortcutsWithFallback() async {
+    @Test func recentSelectionPrefillsLastQuantityAndShortcutsWithFallback() async {
         let quantity = NutritionQuantity(amount: "75", unit: "g")
         let hundredGrams = NutritionQuantity(amount: "100", unit: "g")
         let fiftyGrams = NutritionQuantity(amount: "50", unit: "g")
@@ -673,16 +675,16 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testFoundBarcodeSelectsProductAndIgnoresLateResponseAfterDismiss() async throws {
+    @Test func foundBarcodeSelectsProductAndIgnoresLateResponseAfterDismiss() async throws {
         let hit = try barcodeLookupFixture()
         let code = "0123456789012"
         let store = makeStore(search: barcodeSearch())
         store.dependencies.barcodeClient = BarcodeClient { barcode in
-            XCTAssertEqual(barcode, code)
+            #expect(barcode == code)
             return hit
         }
         store.dependencies.foodLogCreateClient.createLog = { _, _ in
-            XCTFail("Lookup and Cancel must not write a log")
+            Issue.record("Lookup and Cancel must not write a log")
             throw CancellationError()
         }
         await store.send(.search(.barcode(.barcodeChanged(code)))) {
@@ -701,7 +703,7 @@ final class SearchTabTests: XCTestCase {
             )
             $0.search.isScannerPresented = false
         }
-        XCTAssertNil(store.state.sheet)
+        #expect(store.state.sheet == nil)
         await store.send(.search(.scannerDismissed)) {
             $0.search.pendingScannerRoute = nil
         }
@@ -716,13 +718,13 @@ final class SearchTabTests: XCTestCase {
         }
         await store.send(.sheet(.dismiss)) { $0.sheet = nil }
         await store.send(.search(.barcode(.lookupResponse(requestID: UUID(0), barcode: code, .success(hit)))))
-        XCTAssertNil(store.state.sheet)
-        XCTAssertEqual(store.state.search.catalog.query, "oats")
-        XCTAssertFalse(store.state.search.isScannerPresented)
-        XCTAssertEqual(store.state.search.barcode.barcodeInput, code)
+        #expect(store.state.sheet == nil)
+        #expect(store.state.search.catalog.query == "oats")
+        #expect(!store.state.search.isScannerPresented)
+        #expect(store.state.search.barcode.barcodeInput == code)
     }
 
-    func testSelectedMealOpensSheetWithInitialPortionThenCloses() async {
+    @Test func selectedMealOpensSheetWithInitialPortionThenCloses() async {
         let store = makeStore()
         let portion = NutritionQuantity(amount: "2", unit: "serving")
         await store.send(.search(.delegate(.selectedMeal(
@@ -756,7 +758,7 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testFoodCreationSessionExpiryClosesSheetAndBubbles() async {
+    @Test func foodCreationSessionExpiryClosesSheetAndBubbles() async {
         var state = SearchTab.State(
             sessionGeneration: 7,
             accountID: "acct-1",
@@ -796,7 +798,7 @@ final class SearchTabTests: XCTestCase {
         return search
     }
 
-    func testNotFoundBarcodeOffersEntriesThenManualLogFinishes() async {
+    @Test func notFoundBarcodeOffersEntriesThenManualLogFinishes() async {
         let code = "0012345"
         let context = LibraryLogContext(date: date, mealSlot: .dinner)
 
@@ -872,7 +874,7 @@ final class SearchTabTests: XCTestCase {
             guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
             return delivery == DiaryMutationDelivery(generation: 7, drafts: [draft], logs: [log])
         }
-        XCTAssertNotNil(store.state.sheet)
+        #expect(store.state.sheet != nil)
         await store.send(.sheet(.presented(.foodCreation(.delegate(.finished(
             generation: 7,
             presentationID: UUID(0),
@@ -881,7 +883,7 @@ final class SearchTabTests: XCTestCase {
         }
     }
 
-    func testCatalogSelectionPresentsLogSheetWithCapturedContext() async {
+    @Test func catalogSelectionPresentsLogSheetWithCapturedContext() async {
         let result = LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
@@ -924,17 +926,17 @@ final class SearchTabTests: XCTestCase {
                 && generation == 7
         }
         guard case let .foodLog(foodLog)? = store.state.sheet else {
-            XCTFail("Catalog selection must present the log sheet directly: \(store.state.sheet as Any)")
+            Issue.record("Catalog selection must present the log sheet directly: \(store.state.sheet as Any)")
             return
         }
-        XCTAssertEqual(foodLog.foodID, "food-1")
-        XCTAssertEqual(foodLog.originDate, date)
-        XCTAssertEqual(foodLog.originMealSlot, .dinner)
-        XCTAssertEqual(foodLog.sessionGeneration, 7)
-        XCTAssertEqual(foodLog.accountID, "acct-1")
+        #expect(foodLog.foodID == "food-1")
+        #expect(foodLog.originDate == date)
+        #expect(foodLog.originMealSlot == .dinner)
+        #expect(foodLog.sessionGeneration == 7)
+        #expect(foodLog.accountID == "acct-1")
     }
 
-    func testAdHocEnterManuallyTappedOpensManualAdHocSheetWithSavingAllowed() async throws {
+    @Test func adHocEnterManuallyTappedOpensManualAdHocSheetWithSavingAllowed() async throws {
         let store = makeStore()
         await store.send(.search(.adHocEnterManuallyTapped))
         await store.receive { action in
@@ -952,23 +954,23 @@ final class SearchTabTests: XCTestCase {
             ))
         }
         guard case let .foodCreation(creation)? = store.state.sheet else {
-            XCTFail("Manual ad-hoc entry must open the creation sheet.")
+            Issue.record("Manual ad-hoc entry must open the creation sheet.")
             return
         }
-        XCTAssertEqual(creation.entry, .adHocLog)
-        XCTAssertEqual(creation.logContext, LibraryLogContext(date: date, mealSlot: .dinner))
-        XCTAssertEqual(creation.sessionGeneration, 7)
-        XCTAssertEqual(creation.accountID, "acct-1")
-        XCTAssertNil(creation.assistant)
-        XCTAssertNil(creation.editor)
-        let adHoc = try XCTUnwrap(creation.adHoc)
-        XCTAssertTrue(adHoc.allowsSavingFood)
-        XCTAssertEqual(adHoc.mode, .logOnly)
-        XCTAssertEqual(adHoc.loadPhase, .loading)
+        #expect(creation.entry == .adHocLog)
+        #expect(creation.logContext == LibraryLogContext(date: date, mealSlot: .dinner))
+        #expect(creation.sessionGeneration == 7)
+        #expect(creation.accountID == "acct-1")
+        #expect(creation.assistant == nil)
+        #expect(creation.editor == nil)
+        let adHoc = try #require(creation.adHoc)
+        #expect(adHoc.allowsSavingFood)
+        #expect(adHoc.mode == .logOnly)
+        #expect(adHoc.loadPhase == .loading)
         await store.finish()
     }
 
-    func testAdHocCreateWithAITappedOpensAssistantSheetAndAcceptedDraftAllowsSaving() async throws {
+    @Test func adHocCreateWithAITappedOpensAssistantSheetAndAcceptedDraftAllowsSaving() async throws {
         let store = makeStore()
         await store.send(.search(.adHocCreateWithAITapped))
         await store.receive { action in
@@ -986,13 +988,13 @@ final class SearchTabTests: XCTestCase {
             ))
         }
         guard case let .foodCreation(opened)? = store.state.sheet else {
-            XCTFail("AI ad-hoc entry must open the creation sheet.")
+            Issue.record("AI ad-hoc entry must open the creation sheet.")
             return
         }
-        XCTAssertEqual(opened.entry, .assistant(purpose: .adHocLog))
-        XCTAssertEqual(opened.assistant?.assistant.purpose, .adHocLog)
-        XCTAssertNil(opened.adHoc)
-        XCTAssertNil(opened.editor)
+        #expect(opened.entry == .assistant(purpose: .adHocLog))
+        #expect(opened.assistant?.assistant.purpose == .adHocLog)
+        #expect(opened.adHoc == nil)
+        #expect(opened.editor == nil)
         await store.finish()
 
         let reviewed = try AssistantReviewedDraft(
@@ -1050,18 +1052,18 @@ final class SearchTabTests: XCTestCase {
             $0.sheet = .foodCreation(expected)
         }
         guard case let .foodCreation(accepted)? = acceptStore.state.sheet else {
-            XCTFail("Accepting the AI ad-hoc draft must keep the creation sheet.")
+            Issue.record("Accepting the AI ad-hoc draft must keep the creation sheet.")
             return
         }
-        XCTAssertTrue(accepted.isReviewPresented)
-        let adHoc = try XCTUnwrap(accepted.adHoc)
-        XCTAssertTrue(adHoc.allowsSavingFood)
-        XCTAssertEqual(adHoc.initialAssistantDraft, reviewed)
-        XCTAssertEqual(adHoc.mode, .logOnly)
-        XCTAssertEqual(accepted.acceptedDraft, reviewed)
+        #expect(accepted.isReviewPresented)
+        let adHoc = try #require(accepted.adHoc)
+        #expect(adHoc.allowsSavingFood)
+        #expect(adHoc.initialAssistantDraft == reviewed)
+        #expect(adHoc.mode == .logOnly)
+        #expect(accepted.acceptedDraft == reviewed)
     }
 
-    func testRecentSelectionPresentsLogSheetWithCapturedQuantity() async {
+    @Test func recentSelectionPresentsLogSheetWithCapturedQuantity() async {
         let store = makeStore()
         store.exhaustivity = .off
 
@@ -1090,13 +1092,13 @@ final class SearchTabTests: XCTestCase {
                 && lookupNote == nil
         }
         guard case let .foodLog(foodLog)? = store.state.sheet else {
-            XCTFail("Recent selection must present the log sheet directly: \(store.state.sheet as Any)")
+            Issue.record("Recent selection must present the log sheet directly: \(store.state.sheet as Any)")
             return
         }
-        XCTAssertEqual(foodLog.foodID, "food-1")
-        XCTAssertEqual(foodLog.originDate, date)
-        XCTAssertEqual(foodLog.originMealSlot, .dinner)
-        XCTAssertEqual(foodLog.initialQuantity, quantity)
-        XCTAssertEqual(foodLog.shortcuts, [quantity])
+        #expect(foodLog.foodID == "food-1")
+        #expect(foodLog.originDate == date)
+        #expect(foodLog.originMealSlot == .dinner)
+        #expect(foodLog.initialQuantity == quantity)
+        #expect(foodLog.shortcuts == [quantity])
     }
 }

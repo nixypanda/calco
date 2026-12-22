@@ -1,8 +1,10 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
-final class FoodLogNutritionTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodLogNutritionTests {
     private let saved = (
         quantity: NutritionQuantity(amount: "150", unit: "g"),
         nutrients: [NutrientAmountValue(code: "ENERGY_KCAL", amount: "300", unit: "kcal")],
@@ -21,7 +23,7 @@ final class FoodLogNutritionTests: XCTestCase {
         )?.first.flatMap { Double($0.amount) }
     }
 
-    func testEditedLogNutritionFollowsTheQuantity() {
+    @Test func editedLogNutritionFollowsTheQuantity() {
         let cases: [(name: String, food: FoodDetail?, amount: String, unit: String, expected: Double?)] = [
             ("untouched keeps the saved figures", food, "150", "g", 300),
             ("changed amount uses the current food", food, "200", "g", 200),
@@ -38,15 +40,15 @@ final class FoodLogNutritionTests: XCTestCase {
         for item in cases {
             let actual = energy(food: item.food, amount: item.amount, unit: item.unit)
             if let expected = item.expected {
-                XCTAssertEqual(actual ?? -1, expected, accuracy: 0.0001, item.name)
+                #expect(abs((actual ?? -1) - expected) <= 0.0001, Comment(rawValue: item.name))
             } else {
-                XCTAssertNil(actual, item.name)
+                #expect(actual == nil, Comment(rawValue: item.name))
             }
         }
     }
 
-    @MainActor
-    func testEditorPreviewUsesTheLoadedFoodOnceTheAmountChanges() async {
+    @Test @MainActor
+    func editorPreviewUsesTheLoadedFoodOnceTheAmountChanges() async {
         let food = food
         let state = FoodLogEntry.State(
             log: DiaryLog(
@@ -67,29 +69,29 @@ final class FoodLogNutritionTests: XCTestCase {
         }
         await store.send(.task)
         await store.receive(.foodLoaded(context: state.requestContext, food: food)) { $0.food = food }
-        XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "300.0")
+        #expect(store.state.nutritionPreview?.first?.amount == "300.0")
         await store.send(.notesChanged("Late")) { $0.notes = "Late" }
-        XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "150.0")
+        #expect(store.state.nutritionPreview?.first?.amount == "150.0")
         await store.send(.notesChanged("")) { $0.notes = "" }
         await store.send(.amountChanged("50")) { $0.amount = "50" }
-        XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "50.0")
+        #expect(store.state.nutritionPreview?.first?.amount == "50.0")
         await store.send(.amountChanged("abc")) { $0.amount = "abc" }
-        XCTAssertNil(store.state.nutritionPreview)
+        #expect(store.state.nutritionPreview == nil)
     }
 
-    func testDecimalCommaIsSentAsAPoint() {
+    @Test func decimalCommaIsSentAsAPoint() {
         let request = LogCreateLineRequest(draft: LogSubmissionDraft(
             item: .product(id: "food-1"),
             date: LocalDiaryDate(year: 2026, month: 12, day: 22),
             mealSlot: .lunch, amount: "1,5", unit: "bowl", notes: nil, timeZone: "UTC",
         ))
-        XCTAssertEqual(request.quantity.amount, "1.5")
+        #expect(request.quantity.amount == "1.5")
     }
 
-    func testNutrientCodesReadAsNames() {
-        XCTAssertEqual(logNutritionLabel(for: "VITAMIN_B12_UG"), "Vitamin B12")
-        XCTAssertEqual(logNutritionLabel(for: "VITAMIN_C_MG"), "Vitamin C")
-        XCTAssertEqual(logNutritionLabel(for: "SATURATED_FAT_G"), "Saturated fat")
-        XCTAssertEqual(logNutritionLabel(for: "SODIUM_MG"), "Sodium")
+    @Test func nutrientCodesReadAsNames() {
+        #expect(logNutritionLabel(for: "VITAMIN_B12_UG") == "Vitamin B12")
+        #expect(logNutritionLabel(for: "VITAMIN_C_MG") == "Vitamin C")
+        #expect(logNutritionLabel(for: "SATURATED_FAT_G") == "Saturated fat")
+        #expect(logNutritionLabel(for: "SODIUM_MG") == "Sodium")
     }
 }

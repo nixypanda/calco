@@ -1,12 +1,14 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 /// Pins the ad-hoc review confirmation lifecycle: alert presentation and the
 /// confirm action can arrive in either order, Cancel permanently revokes the
 /// captured review, and an accepted confirmation is single-use.
 @MainActor
-final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodLogCreateAdHocConfirmationTests {
     private let accountID = "adhoc-confirm-account"
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let generation: UInt64 = 42
@@ -143,7 +145,7 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         }
     }
 
-    func testConfirmSubmitsOnceRegardlessOfAlertBindingOrder() async {
+    @Test func confirmSubmitsOnceRegardlessOfAlertBindingOrder() async {
         let review = review()
         let context = RequestContext(
             accountID: accountID,
@@ -156,10 +158,10 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         await clearedStore.send(.reviewBindingCleared) {
             $0.isReviewAlertPresented = false
         }
-        XCTAssertNotNil(clearedStore.state.pendingReview, "Hiding the alert must not revoke the review")
+        #expect(clearedStore.state.pendingReview != nil, "Hiding the alert must not revoke the review")
         await sendConfirmation(clearedStore, review: review, context: context)
         await receiveCompletion(clearedStore, review: review, context: context)
-        XCTAssertEqual(clearedFirst.value, 1)
+        #expect(clearedFirst.value == 1)
 
         // Neither a duplicate in flight nor a late duplicate after settlement
         // may create a second write. The gate keeps the first write pending so
@@ -173,10 +175,10 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         await gate.open()
         await receiveCompletion(confirmedStore, review: review, context: context)
         await confirmedStore.send(.reviewConfirmed(review: review, context: context))
-        XCTAssertEqual(confirmedFirst.value, 1)
+        #expect(confirmedFirst.value == 1)
     }
 
-    func testUnauthorizedCompletionExpiresSessionAndLocksDelivery() async {
+    @Test func unauthorizedCompletionExpiresSessionAndLocksDelivery() async {
         let submitCalls = LockIsolated(0)
         let store = makeStore(submitCalls: submitCalls, submitResult: .failure(.unauthorized))
         let review = review()
@@ -206,14 +208,14 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
             $0.isAwaitingSessionExpiryDelivery = true
         }
         await store.receive(.delegate(.sessionExpired(generation: generation)))
-        XCTAssertTrue(store.state.isAwaitingSessionExpiryDelivery)
+        #expect(store.state.isAwaitingSessionExpiryDelivery)
         let locked = store.state
         await store.send(.discardTapped)
-        XCTAssertEqual(store.state, locked, "Awaiting session-expiry delivery must lock discard.")
-        XCTAssertEqual(submitCalls.value, 1)
+        #expect(store.state == locked, "Awaiting session-expiry delivery must lock discard.")
+        #expect(submitCalls.value == 1)
     }
 
-    func testCancelRevokesReviewSoLateConfirmCannotSubmit() async {
+    @Test func cancelRevokesReviewSoLateConfirmCannotSubmit() async {
         let submitCalls = LockIsolated(0)
         let store = makeStore(submitCalls: submitCalls)
         let review = review()
@@ -238,13 +240,13 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         }
 
         await store.send(.reviewConfirmed(review: review, context: context))
-        XCTAssertEqual(submitCalls.value, 0)
-        XCTAssertEqual(store.state.submissionState, .idle)
-        XCTAssertNil(store.state.pendingReview)
-        XCTAssertNil(store.state.activeWriteRequestID)
+        #expect(submitCalls.value == 0)
+        #expect(store.state.submissionState == .idle)
+        #expect(store.state.pendingReview == nil)
+        #expect(store.state.activeWriteRequestID == nil)
     }
 
-    func testSaveAndLogDoubleConfirmCreatesOnlyOneFood() async {
+    @Test func saveAndLogDoubleConfirmCreatesOnlyOneFood() async {
         let reviewID = "confirm-save-1"
         let context = RequestContext(
             accountID: accountID,
@@ -353,9 +355,9 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         }
         await store.send(.reviewConfirmed(review: review, context: context))
         await store.send(.reviewBindingCleared)
-        XCTAssertNil(store.state.pendingReview)
+        #expect(store.state.pendingReview == nil)
         await gate.waitUntilStarted()
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(createCalls.value == 1)
         await gate.open()
         await store.receive(.foodCreated(
             requestID: UUID(0), context: context, generation: generation,
@@ -390,10 +392,10 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
             presentationID: presentationID,
         )
         await store.receive(.delegate(.logged(event: event)))
-        XCTAssertEqual(createCalls.value, 1)
-        XCTAssertEqual(logCalls.value, 1)
+        #expect(createCalls.value == 1)
+        #expect(logCalls.value == 1)
         await store.send(.reviewConfirmed(review: review, context: context))
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(createCalls.value == 1)
         await store.finish()
     }
 }

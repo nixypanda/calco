@@ -1,13 +1,15 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 /// Regression coverage for degraded-recipe reads: when the detail/edit fetch
 /// fails with a structured missing-components error, both reducers fall back to
 /// the list row with the *exact* meal ID and rebuild a degraded `Meal` carrying
 /// every recipe field, so the user can still inspect and repair the recipe.
 @MainActor
-final class MealDegradedRepairFallbackTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class MealDegradedRepairFallbackTests {
     private let generation: UInt64 = 77
     private let accountID = "degraded-account"
     private let presentationID = UUID(770)
@@ -147,7 +149,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
 
     // MARK: - MealShow (detail)
 
-    func testDetailStructuredMissingComponentsFallsBackToExactListRow() async {
+    @Test func detailStructuredMissingComponentsFallsBackToExactListRow() async {
         let listCalls = LockIsolated(0)
         let client = makeClient(
             // Structured 404 body code "missing_components" is surfaced by the
@@ -197,13 +199,13 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
             state.previewState = .unavailable(String(localized: "meals.error.missingComponents"))
         }
 
-        XCTAssertEqual(listCalls.value, 1)
-        XCTAssertEqual(store.state.displayName, degradedRow.name)
-        XCTAssertEqual(store.state.meal?.isDegraded, true)
-        XCTAssertFalse(store.state.canLog, "A degraded recipe must not be loggable")
-        XCTAssertEqual(
-            store.state.missingComponentsMessage,
-            String(localized: "meals.detail.missingComponents"),
+        #expect(listCalls.value == 1)
+        #expect(store.state.displayName == degradedRow.name)
+        #expect(store.state.meal?.isDegraded == true)
+        #expect(!store.state.canLog, "A degraded recipe must not be loggable")
+        #expect(
+            store.state.missingComponentsMessage ==
+                String(localized: "meals.detail.missingComponents"),
         )
 
         // The degraded detail still exposes the recipe to the editor so it can
@@ -221,7 +223,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
         await store.finish()
     }
 
-    func testDetailMissingComponentsFallbackFailsWhenNoExactListRow() async {
+    @Test func detailMissingComponentsFallbackFailsWhenNoExactListRow() async {
         let listCalls = LockIsolated(0)
         let client = makeClient(
             getMealError: MealServiceError.missingComponents("broken recipe"),
@@ -255,15 +257,15 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
             state.loadFailurePose = .serverError
             state.loadState = .failed(message: "broken recipe", missingComponents: true)
         }
-        XCTAssertEqual(listCalls.value, 1, "The fallback list read must still be attempted")
-        XCTAssertNil(store.state.meal)
-        XCTAssertFalse(store.state.canLog)
+        #expect(listCalls.value == 1, "The fallback list read must still be attempted")
+        #expect(store.state.meal == nil)
+        #expect(!store.state.canLog)
         await store.finish()
     }
 
     // MARK: - MealForm (edit/repair)
 
-    func testEditorEditMissingComponentsFallsBackToListRowAndAllowsRepair() async {
+    @Test func editorEditMissingComponentsFallsBackToListRowAndAllowsRepair() async {
         let listCalls = LockIsolated(0)
         let capturedWrite = LockIsolated<MealWriteRequest?>(nil)
         let repaired = Meal(
@@ -344,9 +346,9 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
             state.components[0].isResolvingName = false
         }
 
-        XCTAssertEqual(listCalls.value, 1)
-        XCTAssertTrue(store.state.components[0].isMissing)
-        XCTAssertFalse(store.state.hasUnsavedChanges)
+        #expect(listCalls.value == 1)
+        #expect(store.state.components[0].isMissing)
+        #expect(!store.state.hasUnsavedChanges)
 
         // Repair the missing component and save: the editor is a real edit
         // session over the fallback snapshot, not a dead-end error screen.
@@ -360,7 +362,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
             $0.searchTokens = [1: 1]
             $0.resolutionTokens = [1: 2]
         }
-        XCTAssertTrue(store.state.hasUnsavedChanges)
+        #expect(store.state.hasUnsavedChanges)
         await store.send(.save) {
             $0.saveState = .saving
             $0.pendingSaveRequestID = UUID(2)
@@ -383,7 +385,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
             $0.saveState = .saved
         }
 
-        XCTAssertEqual(capturedWrite.value, MealWriteRequest(
+        #expect(capturedWrite.value == MealWriteRequest(
             name: degradedRow.name,
             notes: degradedRow.notes,
             totalQuantity: NutritionQuantity(amount: "500", unit: "g"),
@@ -394,7 +396,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
                 ),
             ],
         ))
-        XCTAssertFalse(store.state.hasUnsavedChanges)
+        #expect(!store.state.hasUnsavedChanges)
         await store.finish()
     }
 }

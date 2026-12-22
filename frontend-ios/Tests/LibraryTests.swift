@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private actor LibraryDeleteGate {
     private var didEnter = false
@@ -37,7 +38,8 @@ private actor LibraryDeleteGate {
 }
 
 @MainActor
-final class LibraryTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class LibraryTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 24)
     private let generation: UInt64 = 42
     private let accountID = "account-a"
@@ -151,16 +153,17 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(base + 2),
             ))
         }
-        XCTAssertNotEqual(
-            store.state.path[id: editorID, case: \.editor]?.presentationID,
-            store.state.path[id: detailID, case: \.detail]?.presentationID,
-        )
+        #expect(store.state.path[id: editorID, case: \.editor]?.presentationID != store.state.path[
+            id: detailID,
+            case: \.detail,
+        ]?.presentationID)
         await store.send(.path(.element(id: editorID, action: .editor(.load)))) {
             $0.path[id: editorID, case: \.editor]?.loadRequestID = UUID(base + 3)
         }
+        let editor = try #require(store.state.path[id: editorID, case: \.editor])
         await store.receive(.path(.element(id: editorID, action: .editor(.loadCompleted(
             requestID: UUID(base + 3),
-            context: store.state.path[id: editorID, case: \.editor]!.requestContext,
+            context: editor.requestContext,
             result: .success(.init(definitions: LibraryTestFixtures.definitions, food: food)),
         ))))) {
             $0.path[id: editorID, case: \.editor]?.loadRequestID = nil
@@ -176,7 +179,7 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    func testLoadSortsFiltersAndIgnoresStaleCompletion() async {
+    @Test func loadSortsFiltersAndIgnoresStaleCompletion() async {
         let foods = [
             LibraryTestFixtures.food(id: "z", name: "Zucchini"),
             LibraryTestFixtures.food(id: "a", name: "Almonds"),
@@ -189,10 +192,10 @@ final class LibraryTests: XCTestCase {
 
         await load(store)
         await receiveLoad(store, requestID: UUID(0), foods: foods)
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "z"])
+        #expect(store.state.foods.map(\.id) == ["a", "z"])
 
         await store.send(.searchChanged("alm")) { $0.searchText = "alm" }
-        XCTAssertEqual(store.state.filteredFoods.map(\.id), ["a"])
+        #expect(store.state.filteredFoods.map(\.id) == ["a"])
 
         await store.send(.refresh) {
             $0.loadRequestID = UUID(1)
@@ -204,10 +207,10 @@ final class LibraryTests: XCTestCase {
         await store.send(.loadCompleted(
             requestID: UUID(0), context: requestContext, result: .success([]),
         ))
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "z"])
+        #expect(store.state.foods.map(\.id) == ["a", "z"])
     }
 
-    func testLoadFailureKeepsRowsAndUnauthorizedExpiresSession() async {
+    @Test func loadFailureKeepsRowsAndUnauthorizedExpiresSession() async {
         let first = LibraryTestFixtures.food(id: "a", name: "Almonds")
         let attempts = LockIsolated(0)
         let refreshStore = makeStore(client: .init(
@@ -233,8 +236,8 @@ final class LibraryTests: XCTestCase {
         )) {
             $0.refreshError = "offline"
         }
-        XCTAssertEqual(refreshStore.state.foods.map(\.id), ["a"])
-        XCTAssertEqual(refreshStore.state.refreshError, "offline")
+        #expect(refreshStore.state.foods.map(\.id) == ["a"])
+        #expect(refreshStore.state.refreshError == "offline")
 
         let unauthorizedStore = makeStore(client: .init(
             list: { _ in throw CustomFoodServiceError.unauthorized },
@@ -246,11 +249,11 @@ final class LibraryTests: XCTestCase {
             requestID: UUID(0), context: requestContext, result: .failure(.unauthorized),
         ))
         await unauthorizedStore.receive(.delegate(.sessionExpired(generation: generation)))
-        XCTAssertEqual(unauthorizedStore.state.phase, .loading)
-        XCTAssertEqual(unauthorizedStore.state.loadRequestID, UUID(0))
+        #expect(unauthorizedStore.state.phase == .loading)
+        #expect(unauthorizedStore.state.loadRequestID == UUID(0))
     }
 
-    func testReloadAfterLoadedEmptyDoesNotEnterLoadingPhase() async {
+    @Test func reloadAfterLoadedEmptyDoesNotEnterLoadingPhase() async {
         let food = LibraryTestFixtures.food(id: "a", name: "Almonds")
         let attempts = LockIsolated(0)
         let store = makeStore(client: .init(
@@ -264,8 +267,8 @@ final class LibraryTests: XCTestCase {
 
         await load(store)
         await receiveLoad(store, requestID: UUID(0), foods: [])
-        XCTAssertEqual(store.state.phase, .loaded)
-        XCTAssertTrue(store.state.foods.isEmpty)
+        #expect(store.state.phase == .loaded)
+        #expect(store.state.foods.isEmpty)
 
         // Reappearance reload of a loaded-but-empty list is a silent
         // refresh: the phase (and therefore the empty state, not the
@@ -274,7 +277,7 @@ final class LibraryTests: XCTestCase {
             $0.loadRequestID = UUID(1)
             $0.refreshError = nil
         }
-        XCTAssertEqual(store.state.phase, .loaded)
+        #expect(store.state.phase == .loaded)
         await store.receive(.loadCompleted(
             requestID: UUID(1), context: requestContext, result: .success([food]),
         )) {
@@ -282,11 +285,11 @@ final class LibraryTests: XCTestCase {
             $0.phase = .loaded
             $0.loadRequestID = UUID(1)
         }
-        XCTAssertEqual(store.state.phase, .loaded)
-        XCTAssertEqual(store.state.foods.map(\.id), ["a"])
+        #expect(store.state.phase == .loaded)
+        #expect(store.state.foods.map(\.id) == ["a"])
     }
 
-    func testEditorSaveRefreshesRootAndDiscardDoesNotWrite() async throws {
+    @Test func editorSaveRefreshesRootAndDiscardDoesNotWrite() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let renamed = LibraryTestFixtures.food(id: "food-1", name: "Renamed")
         let updates = LockIsolated<[CustomFoodWriteRequest]>([])
@@ -296,18 +299,18 @@ final class LibraryTests: XCTestCase {
                 let call = refreshes.withValue { $0 += 1; return $0 }
                 return call == 1 ? [food] : [renamed]
             },
-            customFood: { _, _ in food }, delete: { _, _ in XCTFail("No delete") },
+            customFood: { _, _ in food }, delete: { _, _ in Issue.record("No delete") },
         ))
         let account = accountID
         let generation = generation
         saveStore.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
             update: { context, id, request in
-                XCTAssertEqual(context.accountID, account)
-                XCTAssertEqual(context.generation, generation)
-                XCTAssertEqual(context.presentationID, UUID(3))
-                XCTAssertEqual(id, food.id)
+                #expect(context.accountID == account)
+                #expect(context.generation == generation)
+                #expect(context.presentationID == UUID(3))
+                #expect(id == food.id)
                 updates.withValue { $0.append(request) }
                 return id
             },
@@ -327,7 +330,7 @@ final class LibraryTests: XCTestCase {
         }
         try await saveStore.receive(.path(.element(id: 1, action: .editor(.saveCompleted(
             requestID: UUID(5),
-            context: XCTUnwrap(saveStore.state.path[id: 1, case: \.editor]?.requestContext),
+            context: #require(saveStore.state.path[id: 1, case: \.editor]?.requestContext),
             generation: generation, result: .success(food.id),
         ))))) {
             $0.path[id: 1, case: \.editor]?.isSaving = false
@@ -347,20 +350,20 @@ final class LibraryTests: XCTestCase {
         }
         await saveStore.receive(.refresh) { $0.loadRequestID = UUID(7) }
         await receiveLoad(saveStore, requestID: UUID(7), foods: [renamed])
-        XCTAssertEqual(updates.value.map(\.name), ["Renamed"])
-        XCTAssertEqual(refreshes.value, beforeSaveReads + 1)
-        XCTAssertEqual(saveStore.state.path.count, 1)
-        XCTAssertEqual(saveStore.state.path.ids.first, 2)
-        XCTAssertEqual(saveStore.state.path[id: 2, case: \.detail]?.foodID, food.id)
+        #expect(updates.value.map(\.name) == ["Renamed"])
+        #expect(refreshes.value == beforeSaveReads + 1)
+        #expect(saveStore.state.path.count == 1)
+        #expect(saveStore.state.path.ids.first == 2)
+        #expect(saveStore.state.path[id: 2, case: \.detail]?.foodID == food.id)
 
         let discardStore = makeStore(client: .init(
-            list: { _ in XCTFail("Discard must not refresh"); return [] },
-            customFood: { _, _ in food }, delete: { _, _ in XCTFail("No delete") },
+            list: { _ in Issue.record("Discard must not refresh"); return [] },
+            customFood: { _, _ in food }, delete: { _, _ in Issue.record("No delete") },
         ))
         discardStore.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
-            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
+            update: { _, _, _ in Issue.record("No update"); return "wrong" },
         )
         // Stack IDs keep counting across stores in one test: the save store
         // above appended #0, #1 and the replacement #2.
@@ -376,10 +379,10 @@ final class LibraryTests: XCTestCase {
         await discardStore.receive(.path(.element(id: 4, action: .editor(.delegate(.discarded))))) {
             $0.path[id: 4] = nil
         }
-        XCTAssertEqual(discardStore.state.path[id: 3], detail)
+        #expect(discardStore.state.path[id: 3] == detail)
     }
 
-    func testEditorSavedIdentityAndSessionExpiryAreGuarded() async throws {
+    @Test func editorSavedIdentityAndSessionExpiryAreGuarded() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let store = makeStore(client: .init(
             list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
@@ -387,7 +390,7 @@ final class LibraryTests: XCTestCase {
         let (gate, release) = AsyncStream<Void>.makeStream()
         store.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
             update: { _, id, _ in for await _ in gate {
                 break
             }; return id },
@@ -416,7 +419,7 @@ final class LibraryTests: XCTestCase {
         release.finish()
         try await store.receive(.path(.element(id: 1, action: .editor(.saveCompleted(
             requestID: UUID(4),
-            context: XCTUnwrap(store.state.path[id: 1, case: \.editor]?.requestContext),
+            context: #require(store.state.path[id: 1, case: \.editor]?.requestContext),
             generation: generation, result: .success(food.id),
         ))))) {
             $0.path[id: 1, case: \.editor]?.isSaving = false
@@ -435,11 +438,11 @@ final class LibraryTests: XCTestCase {
         }
         await store.receive(.refresh) { $0.loadRequestID = UUID(6) }
         await receiveLoad(store, requestID: UUID(6), foods: [food])
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path[id: 2, case: \.detail]?.foodID, food.id)
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path[id: 2, case: \.detail]?.foodID == food.id)
     }
 
-    func testListDeleteConfirmCancelStaleCompletionsAndDeliveryLock() async {
+    @Test func listDeleteConfirmCancelStaleCompletionsAndDeliveryLock() async {
         let almond = LibraryTestFixtures.food(id: "a", name: "Almonds")
         let rice = LibraryTestFixtures.food(id: "b", name: "Rice")
         let deleteGate = LibraryDeleteGate()
@@ -489,9 +492,9 @@ final class LibraryTests: XCTestCase {
             $0.listDelete = .confirming(id: "a")
         }
         await store.send(.feature(.cancelListDelete)) { $0.listDelete = nil }
-        XCTAssertEqual(deleteCalls.value, 0)
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
-        XCTAssertEqual(store.state.filteredFoods.map(\.id), ["a"])
+        #expect(deleteCalls.value == 0)
+        #expect(store.state.foods.map(\.id) == ["a", "b"])
+        #expect(store.state.filteredFoods.map(\.id) == ["a"])
 
         // A GET already in flight is invalidated by the confirmed DELETE.
         await store.send(.feature(.refresh)) {
@@ -509,8 +512,8 @@ final class LibraryTests: XCTestCase {
         await store.send(.feature(.openDetail(id: "b")))
         await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
-        XCTAssertTrue(store.state.path.isEmpty)
-        XCTAssertEqual(store.state.listDelete, .confirming(id: "a"))
+        #expect(store.state.path.isEmpty)
+        #expect(store.state.listDelete == .confirming(id: "a"))
 
         await store.send(.feature(.confirmListDelete)) {
             $0.loadRequestID = nil
@@ -524,7 +527,7 @@ final class LibraryTests: XCTestCase {
         await store.send(.feature(.openDetail(id: "b")))
         await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
-        XCTAssertTrue(store.state.path.isEmpty)
+        #expect(store.state.path.isEmpty)
 
         // A GET already in flight and completions from another request or
         // session generation cannot describe the post-delete list.
@@ -554,15 +557,15 @@ final class LibraryTests: XCTestCase {
                 result: .failure(.unauthorized),
             )))
         }
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
-        XCTAssertEqual(store.state.listDelete, .deleting(id: "a", requestID: UUID(1)))
+        #expect(store.state.foods.map(\.id) == ["a", "b"])
+        #expect(store.state.listDelete == .deleting(id: "a", requestID: UUID(1)))
 
         await listGate.release()
         await store.receive(\.feature, .loadCompleted(
             requestID: UUID(0), context: requestContext, result: .success([almond, rice]),
         ))
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
-        XCTAssertEqual(listCalls.value, 1)
+        #expect(store.state.foods.map(\.id) == ["a", "b"])
+        #expect(listCalls.value == 1)
 
         await deleteGate.release()
         await store.receive(\.feature, .listDeleteCompleted(
@@ -571,9 +574,9 @@ final class LibraryTests: XCTestCase {
         )) {
             $0.listDelete = .delivering(id: "a")
         }
-        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+        #expect(store.state.foods.map(\.id) == ["a", "b"])
         await store.receive(\.mailbox, .delegate(.deleted(id: "a", generation: generation)))
-        XCTAssertEqual(mailbox.value, .delegate(.deleted(id: "a", generation: generation)))
+        #expect(mailbox.value == .delegate(.deleted(id: "a", generation: generation)))
 
         // Entry points stay blocked while the raw success awaits delivery.
         await store.send(.feature(.confirmListDelete))
@@ -583,25 +586,25 @@ final class LibraryTests: XCTestCase {
         await store.send(.feature(.openDetail(id: "b")))
         await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
-        XCTAssertTrue(store.state.path.isEmpty)
-        XCTAssertEqual(store.state.listDelete, .delivering(id: "a"))
-        XCTAssertEqual(deleteCalls.value, 1)
+        #expect(store.state.path.isEmpty)
+        #expect(store.state.listDelete == .delivering(id: "a"))
+        #expect(deleteCalls.value == 1)
 
         await store.send(.replay) {
             $0.listDelete = nil
             $0.foods = [rice]
         }
-        XCTAssertNil(mailbox.value)
-        XCTAssertEqual(store.state.filteredFoods.map(\.id), [])
-        XCTAssertEqual(store.state.foods.map(\.id), ["b"])
+        #expect(mailbox.value == nil)
+        #expect(store.state.filteredFoods.map(\.id) == [])
+        #expect(store.state.foods.map(\.id) == ["b"])
 
         // A duplicate completion after delivery is ignored.
         await store.send(.feature(.listDeleteCompleted(
             requestID: UUID(1), context: requestContext,
             result: .success(LibraryDeleteSucceeded()),
         )))
-        XCTAssertEqual(store.state.foods.map(\.id), ["b"])
-        XCTAssertNil(store.state.listDelete)
+        #expect(store.state.foods.map(\.id) == ["b"])
+        #expect(store.state.listDelete == nil)
         await store.finish()
 
         // notFound is authoritative removal, like success.
@@ -634,10 +637,10 @@ final class LibraryTests: XCTestCase {
             $0.listDelete = nil
             $0.foods = []
         }
-        XCTAssertEqual(goneCalls.value, 1)
+        #expect(goneCalls.value == 1)
     }
 
-    func testListDeleteFailuresKeepRowsAndUncertainRefreshes() async {
+    @Test func listDeleteFailuresKeepRowsAndUncertainRefreshes() async {
         let food = LibraryTestFixtures.food(id: "a", name: "Almonds")
         let rateLimitedMessage = LibraryFailure.rateLimited(1).message
         let uncertainMessage = String(localized: "library.delete.uncertain")
@@ -681,12 +684,12 @@ final class LibraryTests: XCTestCase {
                     $0.deleteError = expectedError
                 }
             }
-            XCTAssertEqual(store.state.foods.map(\.id), ["a"])
-            XCTAssertEqual(deleteCalls.value, 1)
+            #expect(store.state.foods.map(\.id) == ["a"])
+            #expect(deleteCalls.value == 1)
 
             if case .unauthorized = failure {
-                XCTAssertNil(store.state.deleteError)
-                XCTAssertEqual(listCalls.value, 1, "A failed DELETE must not auto-refresh.")
+                #expect(store.state.deleteError == nil)
+                #expect(listCalls.value == 1, "A failed DELETE must not auto-refresh.")
                 await store.receive(.delegate(.sessionExpired(generation: generation)))
             } else if case .uncertain = failure {
                 // The reducer asks for the authoritative list; it must not
@@ -698,12 +701,12 @@ final class LibraryTests: XCTestCase {
                 await store.receive(.loadCompleted(
                     requestID: UUID(2), context: requestContext, result: .success([food]),
                 ))
-                XCTAssertEqual(listCalls.value, 2, "An uncertain DELETE must re-read the list.")
-                XCTAssertEqual(store.state.deleteError, uncertainMessage)
+                #expect(listCalls.value == 2, "An uncertain DELETE must re-read the list.")
+                #expect(store.state.deleteError == uncertainMessage)
                 await store.send(.clearListDeleteError) { $0.deleteError = nil }
             } else {
-                XCTAssertEqual(store.state.deleteError, expectedError)
-                XCTAssertEqual(listCalls.value, 1, "A failed DELETE must not auto-refresh.")
+                #expect(store.state.deleteError == expectedError)
+                #expect(listCalls.value == 1, "A failed DELETE must not auto-refresh.")
                 await store.send(.refresh) {
                     $0.loadRequestID = UUID(2)
                     $0.refreshError = nil
@@ -711,8 +714,8 @@ final class LibraryTests: XCTestCase {
                 await store.receive(.loadCompleted(
                     requestID: UUID(2), context: requestContext, result: .success([food]),
                 ))
-                XCTAssertEqual(
-                    store.state.deleteError, expectedError,
+                #expect(
+                    store.state.deleteError == expectedError,
                     "A successful refresh must not clear the delete error.",
                 )
                 await store.send(.clearListDeleteError) { $0.deleteError = nil }
@@ -720,7 +723,7 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    func testDetailDeleteConfirmsRetriesAndBlocksDismissal() async throws {
+    @Test func detailDeleteConfirmsRetriesAndBlocksDismissal() async throws {
         let food = LibraryTestFixtures.food(id: "food-z", name: "Rice")
         let deleteCalls = LockIsolated(0)
         let deleteGate = LibraryDeleteGate()
@@ -746,11 +749,11 @@ final class LibraryTests: XCTestCase {
         await store.send(.path(.element(id: 0, action: .detail(.delete)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .confirming
         }
-        XCTAssertEqual(deleteCalls.value, 0)
+        #expect(deleteCalls.value == 0)
         await store.send(.path(.element(id: 0, action: .detail(.cancelDelete)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .idle
         }
-        XCTAssertEqual(deleteCalls.value, 0)
+        #expect(deleteCalls.value == 0)
 
         await store.send(.path(.element(id: 0, action: .detail(.delete)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .confirming
@@ -766,8 +769,8 @@ final class LibraryTests: XCTestCase {
             $0.path[id: 0, case: \.detail]?.deleteRequestID = nil
             $0.path[id: 0, case: \.detail]?.deletePhase = .failed("boom")
         }
-        XCTAssertEqual(store.state.path[id: 0, case: \.detail]?.deleteErrorMessage, "boom")
-        XCTAssertEqual(deleteCalls.value, 1)
+        #expect(store.state.path[id: 0, case: \.detail]?.deleteErrorMessage == "boom")
+        #expect(deleteCalls.value == 1)
 
         await store.send(.path(.element(id: 0, action: .detail(.clearDeleteError)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .idle
@@ -779,13 +782,13 @@ final class LibraryTests: XCTestCase {
             $0.path[id: 0, case: \.detail]?.deletePhase = .deleting
             $0.path[id: 0, case: \.detail]?.deleteRequestID = UUID(3)
         }
-        XCTAssertEqual(deleteCalls.value, 2)
+        #expect(deleteCalls.value == 2)
         await deleteGate.entered()
 
         // Dismissal is blocked both while the DELETE runs and after the raw
         // success but before the child delegate settles.
         await store.send(.path(.popFrom(id: 0)))
-        XCTAssertNotNil(store.state.path[id: 0, case: \.detail])
+        #expect(store.state.path[id: 0, case: \.detail] != nil)
         await deleteGate.release()
         var intermediateState: Library.State?
         await store.receive(.path(.element(id: 0, action: .detail(.deleteCompleted(
@@ -795,19 +798,19 @@ final class LibraryTests: XCTestCase {
             $0.path[id: 0, case: \.detail]?.deleteRequestID = nil
             intermediateState = $0
         }
-        let capturedIntermediate = try XCTUnwrap(intermediateState)
-        XCTAssertTrue(capturedIntermediate.path[id: 0, case: \.detail]?.isDeleting ?? false)
-        XCTAssertNotNil(capturedIntermediate.path[id: 0, case: \.detail])
+        let capturedIntermediate = try #require(intermediateState)
+        #expect(capturedIntermediate.path[id: 0, case: \.detail]?.isDeleting ?? false)
+        #expect(capturedIntermediate.path[id: 0, case: \.detail] != nil)
 
         // The raw success queues the child delegate, so dismissal is asserted on
         // the captured intermediate state before that delegate is delivered.
         let dismissedStore = TestStore(initialState: capturedIntermediate) { Library() }
         await dismissedStore.send(.path(.popFrom(id: 0)))
-        XCTAssertNotNil(
-            dismissedStore.state.path[id: 0, case: \.detail],
+        #expect(
+            dismissedStore.state.path[id: 0, case: \.detail] != nil,
             "Dismissal after RAW success must not remove the child",
         )
-        XCTAssertTrue(dismissedStore.state.path[id: 0, case: \.detail]?.isDeleting ?? false)
+        #expect(dismissedStore.state.path[id: 0, case: \.detail]?.isDeleting ?? false)
 
         await store.receive(.path(.element(
             id: 0, action: .detail(.delegate(.deleted(id: "food-z", generation: generation))),
@@ -815,10 +818,10 @@ final class LibraryTests: XCTestCase {
             $0.path.removeAll()
         }
         await store.receive(.delegate(.deleted(id: "food-z", generation: generation)))
-        XCTAssertTrue(store.state.path.isEmpty)
+        #expect(store.state.path.isEmpty)
     }
 
-    func testUncertainDetailDeleteConsultsAuthoritativeListBeforeSuccess() async throws {
+    @Test func uncertainDetailDeleteConsultsAuthoritativeListBeforeSuccess() async throws {
         let food = LibraryTestFixtures.food(id: "food-x", name: "Oats")
         let listCalls = LockIsolated(0)
         let store = makeStore(client: .init(
@@ -839,7 +842,7 @@ final class LibraryTests: XCTestCase {
         await store.send(.path(.element(id: 0, action: .detail(.delete)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .confirming
         }
-        XCTAssertFalse(store.state.path[id: 0, case: \.detail]?.isDeleting ?? true)
+        #expect(!(store.state.path[id: 0, case: \.detail]?.isDeleting ?? true))
         await store.send(.path(.element(id: 0, action: .detail(.confirmDelete)))) {
             $0.path[id: 0, case: \.detail]?.deletePhase = .deleting
             $0.path[id: 0, case: \.detail]?.deleteRequestID = UUID(2)
@@ -856,7 +859,7 @@ final class LibraryTests: XCTestCase {
         ))))) {
             $0.path[id: 0, case: \.detail]?.deleteRequestID = nil
         }
-        XCTAssertTrue(
+        #expect(
             store.state.path[id: 0, case: \.detail]?.isDeleting ?? false,
             "Known success must stay busy until the child delegate lands",
         )
@@ -867,19 +870,19 @@ final class LibraryTests: XCTestCase {
         }
         await store.receive(.delegate(.deleted(id: "food-x", generation: generation)))
 
-        XCTAssertEqual(listCalls.value, 1)
-        XCTAssertTrue(store.state.path.isEmpty)
+        #expect(listCalls.value == 1)
+        #expect(store.state.path.isEmpty)
     }
 
-    func testOpenDetailBlockedWhileEditorLeaveGuarded() async throws {
+    @Test func openDetailBlockedWhileEditorLeaveGuarded() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let store = makeStore(client: .init(
             list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
         ))
         store.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
-            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
+            update: { _, _, _ in Issue.record("No update"); return "wrong" },
         )
         await load(store)
         await receiveLoad(store, requestID: UUID(0), foods: [food])
@@ -894,12 +897,12 @@ final class LibraryTests: XCTestCase {
         await store.send(.openDetail(id: "food-2")) {
             $0.pendingOpen = .detail(id: "food-2")
         }
-        XCTAssertEqual(store.state.path[id: 0, case: \.detail]?.foodID, food.id)
-        XCTAssertEqual(store.state.path[id: 1, case: \.editor]?.name, "Unsaved edit")
+        #expect(store.state.path[id: 0, case: \.detail]?.foodID == food.id)
+        #expect(store.state.path[id: 1, case: \.editor]?.name == "Unsaved edit")
 
         await store.send(.cancelPendingOpen) { $0.pendingOpen = nil }
-        XCTAssertEqual(store.state.path[id: 1, case: \.editor]?.name, "Unsaved edit")
-        XCTAssertEqual(store.state.path[id: 0, case: \.detail]?.foodID, food.id)
+        #expect(store.state.path[id: 1, case: \.editor]?.name == "Unsaved edit")
+        #expect(store.state.path[id: 0, case: \.detail]?.foodID == food.id)
 
         await store.send(.openDetail(id: "food-2")) {
             $0.pendingOpen = .detail(id: "food-2")
@@ -913,19 +916,19 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(5),
             ))
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path[id: 2, case: \.detail]?.foodID, "food-2")
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path[id: 2, case: \.detail]?.foodID == "food-2")
     }
 
-    func testCleanEditorReselectionClearsEditorAndReplacesDetail() async throws {
+    @Test func cleanEditorReselectionClearsEditorAndReplacesDetail() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let store = makeStore(client: .init(
             list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
         ))
         store.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
-            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
+            update: { _, _, _ in Issue.record("No update"); return "wrong" },
         )
         await load(store)
         await receiveLoad(store, requestID: UUID(0), foods: [food])
@@ -939,11 +942,11 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(5),
             ))
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertNil(store.state.path[id: 2, case: \.editor])
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path[id: 2, case: \.editor] == nil)
     }
 
-    func testCreationSaveRefreshesThenShowsDetailOnFinished() async throws {
+    @Test func creationSaveRefreshesThenShowsDetailOnFinished() async throws {
         var creation = CustomFoodCreate.State(
             entry: .editor, accountID: accountID, generation: generation, today: date,
             logContext: context, presentationID: UUID(200),
@@ -955,7 +958,7 @@ final class LibraryTests: XCTestCase {
         )
         initialState.phase = .loaded
         initialState.path.append(.creation(creation))
-        let creationID = try XCTUnwrap(initialState.path.ids.first)
+        let creationID = try #require(initialState.path.ids.first)
         let store = TestStore(initialState: initialState) { Library() } withDependencies: {
             $0.libraryClient = .init(
                 list: { _ in [] },
@@ -973,7 +976,7 @@ final class LibraryTests: XCTestCase {
             requestID: UUID(0), context: requestContext, result: .success([]),
         ))
         // `.foodSaved` alone must not change the path: `.finished` is queued.
-        XCTAssertNotNil(store.state.path[id: creationID, case: \.creation])
+        #expect(store.state.path[id: creationID, case: \.creation] != nil)
 
         await store.send(.path(.element(id: creationID, action: .creation(.delegate(.finished(
             generation: generation, presentationID: UUID(200),
@@ -984,12 +987,12 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(1),
             )))
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertNotEqual(store.state.path.ids.first, creationID)
-        XCTAssertEqual(store.state.selectedFoodID, "food-1")
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first != creationID)
+        #expect(store.state.selectedFoodID == "food-1")
     }
 
-    func testReselectingOpenFoodDoesNothing() async throws {
+    @Test func reselectingOpenFoodDoesNothing() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let store = makeStore(client: .init(
             list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
@@ -997,12 +1000,12 @@ final class LibraryTests: XCTestCase {
         try await openAndLoadDetail(store, food: food)
 
         await store.send(.openDetail(id: food.id))
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.ids.first, 0)
-        XCTAssertEqual(store.state.path[id: 0, case: \.detail]?.phase, .loaded(food))
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first == 0)
+        #expect(store.state.path[id: 0, case: \.detail]?.phase == .loaded(food))
     }
 
-    func testSelectingSecondFoodReplacesDetailWithNewElement() async throws {
+    @Test func selectingSecondFoodReplacesDetailWithNewElement() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let store = makeStore(client: .init(
             list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
@@ -1016,12 +1019,12 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(2),
             ))
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.ids.first, 1)
-        XCTAssertEqual(store.state.path[id: 1, case: \.detail]?.foodID, "food-2")
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first == 1)
+        #expect(store.state.path[id: 1, case: \.detail]?.foodID == "food-2")
     }
 
-    func testAssistantDraftAsksBeforeReplacement() async {
+    @Test func assistantDraftAsksBeforeReplacement() async {
         let store = makeStore(client: .init(
             list: { _ in [] },
             customFood: { _, _ in LibraryTestFixtures.food(id: "food-9") },
@@ -1046,14 +1049,10 @@ final class LibraryTests: XCTestCase {
         await store.send(.openDetail(id: "food-9")) {
             $0.pendingOpen = .detail(id: "food-9")
         }
-        XCTAssertEqual(
-            store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText, "rice",
-        )
+        #expect(store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText == "rice")
 
         await store.send(.cancelPendingOpen) { $0.pendingOpen = nil }
-        XCTAssertEqual(
-            store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText, "rice",
-        )
+        #expect(store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText == "rice")
 
         await store.send(.openDetail(id: "food-9")) {
             $0.pendingOpen = .detail(id: "food-9")
@@ -1066,11 +1065,11 @@ final class LibraryTests: XCTestCase {
                 presentationID: UUID(1),
             ))
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path[id: 1, case: \.detail]?.foodID, "food-9")
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path[id: 1, case: \.detail]?.foodID == "food-9")
     }
 
-    func testPopIsRefusedWhileDeletingOrSaving() async throws {
+    @Test func popIsRefusedWhileDeletingOrSaving() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
 
         let deleteGate = LibraryDeleteGate()
@@ -1095,7 +1094,7 @@ final class LibraryTests: XCTestCase {
         }
         await deleteGate.entered()
         await deletingStore.send(.path(.popFrom(id: 0)))
-        XCTAssertTrue(deletingStore.state.path[id: 0, case: \.detail]?.isDeleting ?? false)
+        #expect(deletingStore.state.path[id: 0, case: \.detail]?.isDeleting ?? false)
         await deleteGate.release()
         await deletingStore.receive(.path(.element(id: 0, action: .detail(.deleteCompleted(
             requestID: UUID(2), context: detailContext, generation: generation,
@@ -1116,7 +1115,7 @@ final class LibraryTests: XCTestCase {
         ))
         savingStore.dependencies.customFoodEditorClient = .init(
             definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
-            create: { _, _ in XCTFail("No create"); return "wrong" },
+            create: { _, _ in Issue.record("No create"); return "wrong" },
             update: { _, id, _ in
                 for await _ in gate {
                     break
@@ -1133,12 +1132,12 @@ final class LibraryTests: XCTestCase {
         }
         await savingStore.send(.path(.popFrom(id: 2)))
         await savingStore.send(.path(.popFrom(id: 1)))
-        XCTAssertEqual(savingStore.state.path.count, 2)
-        XCTAssertTrue(savingStore.state.path[id: 2, case: \.editor]?.isSaving ?? false)
+        #expect(savingStore.state.path.count == 2)
+        #expect(savingStore.state.path[id: 2, case: \.editor]?.isSaving ?? false)
         release.finish()
         try await savingStore.receive(.path(.element(id: 2, action: .editor(.saveCompleted(
             requestID: UUID(4),
-            context: XCTUnwrap(savingStore.state.path[id: 2, case: \.editor]?.requestContext),
+            context: #require(savingStore.state.path[id: 2, case: \.editor]?.requestContext),
             generation: generation, result: .success(food.id),
         ))))) {
             $0.path[id: 2, case: \.editor]?.isSaving = false
@@ -1160,7 +1159,7 @@ final class LibraryTests: XCTestCase {
         await receiveLoad(savingStore, requestID: UUID(6), foods: [food])
     }
 
-    func testCreationAssistantReviewSubmitSavesThenShowsDetail() async throws {
+    @Test func creationAssistantReviewSubmitSavesThenShowsDetail() async throws {
         let created = LibraryTestFixtures.food(id: "food-ai", name: "Millet")
         var editor = FoodEditor.State(
             mode: .create, accountID: accountID, generation: generation,
@@ -1185,7 +1184,7 @@ final class LibraryTests: XCTestCase {
         )
         initialState.phase = .loaded
         initialState.path.append(.creation(creation))
-        let creationID = try XCTUnwrap(initialState.path.ids.first)
+        let creationID = try #require(initialState.path.ids.first)
 
         let creates = LockIsolated(0)
         let lists = LockIsolated(0)
@@ -1201,10 +1200,10 @@ final class LibraryTests: XCTestCase {
             definitions: { _ in LibraryTestFixtures.definitions },
             customFood: { _, _ in created },
             create: { _, _ in creates.withValue { $0 += 1 }; return created.id },
-            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+            update: { _, _, _ in Issue.record("No update"); return "wrong" },
         )
 
-        let editorContext = try XCTUnwrap(store.state.path[id: creationID, case: \.creation]?.editor?.requestContext)
+        let editorContext = try #require(store.state.path[id: creationID, case: \.creation]?.editor?.requestContext)
         await store.send(.path(.element(id: creationID, action: .creation(.editor(.submit))))) {
             $0.path[id: creationID, case: \.creation]?.editor?.hasAttemptedSubmit = true
             $0.path[id: creationID, case: \.creation]?.editor?.isSaving = true
@@ -1241,10 +1240,10 @@ final class LibraryTests: XCTestCase {
             $0.phase = .loaded
             $0.loadRequestID = UUID(2)
         }
-        XCTAssertEqual(creates.value, 1)
-        XCTAssertEqual(lists.value, 1)
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.selectedFoodID, created.id)
+        #expect(creates.value == 1)
+        #expect(lists.value == 1)
+        #expect(store.state.path.count == 1)
+        #expect(store.state.selectedFoodID == created.id)
     }
 }
 

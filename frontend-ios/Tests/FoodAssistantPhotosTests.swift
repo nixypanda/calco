@@ -1,12 +1,14 @@
 @testable import CalCo
 import ComposableArchitecture
+import Foundation
 import PhotosUI
 import SwiftUI
+import Testing
 import UIKit
-import XCTest
 
 @MainActor
-final class FoodAssistantPhotosTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodAssistantPhotosTests {
     private let generation: UInt64 = 42
 
     private var enabledImages: FoodAssistant.Status {
@@ -36,7 +38,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             context.cgContext.setFillColor(UIColor.red.cgColor)
             context.cgContext.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         }
-        return try XCTUnwrap(image.pngData())
+        return try #require(image.pngData())
     }
 
     private func conversation(_ text: String = "hello") throws -> AssistantConversation {
@@ -97,16 +99,16 @@ final class FoodAssistantPhotosTests: XCTestCase {
         }
     }
 
-    func testSupportsImagesRequiresEnabledStatusWithFlag() {
+    @Test func supportsImagesRequiresEnabledStatusWithFlag() {
         var state = FoodAssistant.State(
             purpose: .customFood,
             sessionGeneration: generation,
             status: .enabled(AssistantStatus(enabled: true, supportsImages: true)),
         )
-        XCTAssertTrue(state.supportsImages)
+        #expect(state.supportsImages)
 
         state.status = .enabled(AssistantStatus(enabled: true, supportsImages: false))
-        XCTAssertFalse(state.supportsImages)
+        #expect(!state.supportsImages)
 
         let otherStatuses: [FoodAssistant.Status] = [
             .idle,
@@ -116,11 +118,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
         ]
         for status in otherStatuses {
             state.status = status
-            XCTAssertFalse(state.supportsImages)
+            #expect(!state.supportsImages)
         }
     }
 
-    func testCanAddPhotosTruthTable() throws {
+    @Test func canAddPhotosTruthTable() throws {
         func state(
             status: FoodAssistant.Status,
             photos: [AssistantPhoto] = [],
@@ -139,29 +141,29 @@ final class FoodAssistantPhotosTests: XCTestCase {
             )
         }
 
-        XCTAssertFalse(state(status: .idle).canAddPhotos)
-        XCTAssertFalse(state(status: .disabled).canAddPhotos)
-        XCTAssertFalse(state(status: .failed(.networkUnavailable)).canAddPhotos)
-        XCTAssertFalse(state(status: enabledTextOnly).canAddPhotos)
-        XCTAssertTrue(state(status: enabledImages).canAddPhotos)
+        #expect(!state(status: .idle).canAddPhotos)
+        #expect(!state(status: .disabled).canAddPhotos)
+        #expect(!state(status: .failed(.networkUnavailable)).canAddPhotos)
+        #expect(!state(status: enabledTextOnly).canAddPhotos)
+        #expect(state(status: enabledImages).canAddPhotos)
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let photo2 = photo(index: 2)
         let photo3 = photo(index: 3)
-        XCTAssertTrue(state(status: enabledImages, photos: [photo0, photo1, photo2]).canAddPhotos)
-        XCTAssertFalse(state(status: enabledImages, photos: [photo0, photo1, photo2, photo3]).canAddPhotos)
-        XCTAssertFalse(state(status: enabledImages, photoProcessingID: UUID(9)).canAddPhotos)
+        #expect(state(status: enabledImages, photos: [photo0, photo1, photo2]).canAddPhotos)
+        #expect(!state(status: enabledImages, photos: [photo0, photo1, photo2, photo3]).canAddPhotos)
+        #expect(!state(status: enabledImages, photoProcessingID: UUID(9)).canAddPhotos)
         let sending = try FoodAssistant.Request.sending(
             requestID: UUID(0),
             conversation: conversation(),
             pendingUserMessageID: nil,
             pendingComposerText: nil,
         )
-        XCTAssertFalse(state(status: enabledImages, request: sending).canAddPhotos)
-        XCTAssertTrue(state(status: enabledImages, photoError: "old").canAddPhotos)
+        #expect(!state(status: enabledImages, request: sending).canAddPhotos)
+        #expect(state(status: enabledImages, photoError: "old").canAddPhotos)
     }
 
-    func testCanSendRequiresTextAndBlocksWhileProcessing() throws {
+    @Test func canSendRequiresTextAndBlocksWhileProcessing() throws {
         let photo0 = photo(index: 0)
         var state = FoodAssistant.State(
             purpose: .customFood,
@@ -170,14 +172,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
             composerText: "hello",
             photos: [photo0],
         )
-        XCTAssertTrue(state.canSend)
+        #expect(state.canSend)
 
         state.composerText = "   "
-        XCTAssertFalse(state.canSend, "Photos alone never satisfy the text requirement.")
+        #expect(!state.canSend, "Photos alone never satisfy the text requirement.")
 
         state.composerText = "hello"
         state.photoProcessingID = UUID(9)
-        XCTAssertFalse(state.canSend)
+        #expect(!state.canSend)
 
         state.photoProcessingID = nil
         state.request = try .sending(
@@ -186,7 +188,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             pendingUserMessageID: nil,
             pendingComposerText: nil,
         )
-        XCTAssertFalse(state.canSend)
+        #expect(!state.canSend)
 
         state = FoodAssistant.State(
             purpose: .customFood,
@@ -194,24 +196,24 @@ final class FoodAssistantPhotosTests: XCTestCase {
             status: enabledTextOnly,
             composerText: "hello",
         )
-        XCTAssertTrue(state.canSend)
+        #expect(state.canSend)
     }
 
-    func testCanStartOverTrueWithOnlyPhotos() async {
+    @Test func canStartOverTrueWithOnlyPhotos() async {
         let state = FoodAssistant.State(
             purpose: .customFood,
             sessionGeneration: generation,
             status: enabledImages,
             photos: [photo(index: 0)],
         )
-        XCTAssertTrue(state.messages.isEmpty)
-        XCTAssertTrue(state.composerText.isEmpty)
-        XCTAssertEqual(state.draft, .none)
-        XCTAssertTrue(state.canStartOver)
+        #expect(state.messages.isEmpty)
+        #expect(state.composerText.isEmpty)
+        #expect(state.draft == .none)
+        #expect(state.canStartOver)
 
         var emptyState = state
         emptyState.photos = []
-        XCTAssertFalse(emptyState.canStartOver)
+        #expect(!emptyState.canStartOver)
 
         let store = makeStore(state: state)
         await store.send(.requestStartOver) {
@@ -222,7 +224,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
         }
     }
 
-    func testPhotoDataSelectedRunsProcessorAndAppendsOnSuccess() async {
+    @Test func photoDataSelectedRunsProcessorAndAppendsOnSuccess() async {
         let existing = photo(index: 0)
         let newPhoto = photo(index: 1)
         let inputs = LockIsolated<[[Data]]>([])
@@ -246,14 +248,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photos = [existing, newPhoto]
         }
-        XCTAssertNil(store.state.photoError)
-        XCTAssertNil(store.state.photoProcessingID)
-        XCTAssertEqual(store.state.photos, [existing, newPhoto])
-        XCTAssertEqual(inputs.value, [[Data([0xAA, 0xBB]), Data([0xCC])]])
+        #expect(store.state.photoError == nil)
+        #expect(store.state.photoProcessingID == nil)
+        #expect(store.state.photos == [existing, newPhoto])
+        #expect(inputs.value == [[Data([0xAA, 0xBB]), Data([0xCC])]])
         await store.finish()
     }
 
-    func testPhotoDataSelectedRejectsSelectionThatExceedsCountLimit() async {
+    @Test func photoDataSelectedRejectsSelectionThatExceedsCountLimit() async {
         let existing = [photo(index: 0), photo(index: 1), photo(index: 2)]
         let state = FoodAssistant.State(
             purpose: .customFood,
@@ -264,7 +266,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
         let store = makeStore(
             state: state,
             processor: AssistantPhotoProcessor(process: { _ in
-                XCTFail("processor must not run")
+                Issue.record("processor must not run")
                 return []
             }),
         )
@@ -272,9 +274,9 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoError = AssistantPhotoError.tooMany.message
         }
         await store.finish()
-        XCTAssertEqual(store.state.photos, existing)
-        XCTAssertNil(store.state.photoProcessingID)
-        XCTAssertEqual(store.state.photoError, AssistantPhotoError.tooMany.message)
+        #expect(store.state.photos == existing)
+        #expect(store.state.photoProcessingID == nil)
+        #expect(store.state.photoError == AssistantPhotoError.tooMany.message)
 
         let emptyStore = makeStore(
             state: FoodAssistant.State(
@@ -283,7 +285,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
                 status: enabledImages,
             ),
             processor: AssistantPhotoProcessor(process: { _ in
-                XCTFail("processor must not run")
+                Issue.record("processor must not run")
                 return []
             }),
         )
@@ -293,13 +295,13 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoError = AssistantPhotoError.tooMany.message
         }
         await emptyStore.finish()
-        XCTAssertEqual(emptyStore.state.photoError, AssistantPhotoError.tooMany.message)
-        XCTAssertTrue(emptyStore.state.photos.isEmpty)
+        #expect(emptyStore.state.photoError == AssistantPhotoError.tooMany.message)
+        #expect(emptyStore.state.photos.isEmpty)
     }
 
-    func testPhotoDataSelectedIgnoredForEmptyInputUnsupportedOrBusy() async throws {
+    @Test func photoDataSelectedIgnoredForEmptyInputUnsupportedOrBusy() async throws {
         let failingProcessor = AssistantPhotoProcessor(process: { _ in
-            XCTFail("processor must not run")
+            Issue.record("processor must not run")
             return []
         })
         let photo0 = photo(index: 0)
@@ -314,10 +316,10 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         await textOnlyStore.send(.photoDataSelected([Data([1])]))
         await textOnlyStore.finish()
-        XCTAssertEqual(textOnlyStore.state.status, enabledTextOnly)
-        XCTAssertTrue(textOnlyStore.state.photos.isEmpty)
-        XCTAssertNil(textOnlyStore.state.photoProcessingID)
-        XCTAssertNil(textOnlyStore.state.photoError)
+        #expect(textOnlyStore.state.status == enabledTextOnly)
+        #expect(textOnlyStore.state.photos.isEmpty)
+        #expect(textOnlyStore.state.photoProcessingID == nil)
+        #expect(textOnlyStore.state.photoError == nil)
 
         let busyStore = makeStore(
             state: FoodAssistant.State(
@@ -331,8 +333,8 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         await busyStore.send(.photoDataSelected([Data([1])]))
         await busyStore.finish()
-        XCTAssertEqual(busyStore.state.photoProcessingID, UUID(9))
-        XCTAssertEqual(busyStore.state.photos, [photo0])
+        #expect(busyStore.state.photoProcessingID == UUID(9))
+        #expect(busyStore.state.photos == [photo0])
 
         let emptyInputStore = makeStore(
             state: FoodAssistant.State(
@@ -344,9 +346,9 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         await emptyInputStore.send(.photoDataSelected([]))
         await emptyInputStore.finish()
-        XCTAssertTrue(emptyInputStore.state.photos.isEmpty)
-        XCTAssertNil(emptyInputStore.state.photoProcessingID)
-        XCTAssertNil(emptyInputStore.state.photoError)
+        #expect(emptyInputStore.state.photos.isEmpty)
+        #expect(emptyInputStore.state.photoProcessingID == nil)
+        #expect(emptyInputStore.state.photoError == nil)
 
         let sending = try FoodAssistant.Request.sending(
             requestID: UUID(0),
@@ -366,12 +368,12 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         await sendingStore.send(.photoDataSelected([Data([1])]))
         await sendingStore.finish()
-        XCTAssertEqual(sendingStore.state.request, sending)
-        XCTAssertEqual(sendingStore.state.photos, [photo0])
-        XCTAssertNil(sendingStore.state.photoProcessingID)
+        #expect(sendingStore.state.request == sending)
+        #expect(sendingStore.state.photos == [photo0])
+        #expect(sendingStore.state.photoProcessingID == nil)
     }
 
-    func testPhotoPickerItemsSelectedLoadsProcessesAndBlocksSend() async {
+    @Test func photoPickerItemsSelectedLoadsProcessesAndBlocksSend() async {
         let newPhoto = photo(index: 1)
         let loaded = LockIsolated<[String]>([])
         let store = makeStore(
@@ -383,7 +385,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
             processor: AssistantPhotoProcessor(
                 process: { datas in
-                    XCTAssertEqual(datas, [Data([0xAA]), Data([0xBB])])
+                    #expect(datas == [Data([0xAA]), Data([0xBB])])
                     return [newPhoto]
                 },
                 loadPickerItem: { item in
@@ -400,18 +402,18 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = UUID(0)
             $0.photoError = nil
         }
-        XCTAssertFalse(store.state.canSend, "A pending picker load must block send.")
-        XCTAssertFalse(store.state.canAddPhotos, "A pending picker load must block adding more.")
+        #expect(!store.state.canSend, "A pending picker load must block send.")
+        #expect(!store.state.canAddPhotos, "A pending picker load must block adding more.")
         await store.receive(.photosProcessed(UUID(0), .success([newPhoto]))) {
             $0.photoProcessingID = nil
             $0.photos = [newPhoto]
         }
-        XCTAssertEqual(loaded.value, ["item-1", "item-2"])
-        XCTAssertTrue(store.state.canSend)
+        #expect(loaded.value == ["item-1", "item-2"])
+        #expect(store.state.canSend)
         await store.finish()
     }
 
-    func testPhotoPickerItemsSelectedAllLoadFailuresReportUnreadable() async {
+    @Test func photoPickerItemsSelectedAllLoadFailuresReportUnreadable() async {
         let store = makeStore(
             state: FoodAssistant.State(
                 purpose: .customFood,
@@ -420,7 +422,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
             processor: AssistantPhotoProcessor(
                 process: { _ in
-                    XCTFail("processor must not run when every item fails to load")
+                    Issue.record("processor must not run when every item fails to load")
                     return []
                 },
                 loadPickerItem: { _ in throw AssistantPhotoError.unreadable },
@@ -437,11 +439,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.unreadable.message
         }
-        XCTAssertTrue(store.state.photos.isEmpty)
+        #expect(store.state.photos.isEmpty)
         await store.finish()
     }
 
-    func testPhotoPickerItemsSelectedPartialLoadFailureKeepsLoadedPhotosAndReportsError() async {
+    @Test func photoPickerItemsSelectedPartialLoadFailureKeepsLoadedPhotosAndReportsError() async {
         let newPhoto = photo(index: 0)
         let store = makeStore(
             state: FoodAssistant.State(
@@ -451,7 +453,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
             processor: AssistantPhotoProcessor(
                 process: { datas in
-                    XCTAssertEqual(datas, [Data([0xAA])])
+                    #expect(datas == [Data([0xAA])])
                     return [newPhoto]
                 },
                 loadPickerItem: { item in
@@ -474,11 +476,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photos = [newPhoto]
             $0.photoError = AssistantPhotoError.unreadable.message
         }
-        XCTAssertEqual(store.state.photos, [newPhoto])
+        #expect(store.state.photos == [newPhoto])
         await store.finish()
     }
 
-    func testStartOverDuringPickerLoadCancelsWithoutDeliveringPhotosProcessed() async {
+    @Test func startOverDuringPickerLoadCancelsWithoutDeliveringPhotosProcessed() async {
         let msg = AssistantTranscriptMessage(id: 0, role: .user, text: "hello")
         let gate = HangingGate<Data>()
         let store = makeStore(
@@ -492,7 +494,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
             processor: AssistantPhotoProcessor(
                 process: { _ in
-                    XCTFail("process must not run once the picker load is cancelled")
+                    Issue.record("process must not run once the picker load is cancelled")
                     return []
                 },
                 loadPickerItem: { _ in try await gate.hold(Data([0xAA])) },
@@ -518,13 +520,13 @@ final class FoodAssistantPhotosTests: XCTestCase {
         }
         await gate.waitForCancellation()
         let cancelled = await gate.wasCancelled()
-        XCTAssertTrue(cancelled, "Start over must cancel the picker load task.")
+        #expect(cancelled, "Start over must cancel the picker load task.")
         await store.finish()
-        XCTAssertNil(store.state.photoProcessingID)
-        XCTAssertTrue(store.state.photos.isEmpty)
+        #expect(store.state.photoProcessingID == nil)
+        #expect(store.state.photos.isEmpty)
     }
 
-    func testPhotosProcessedCountRaceRejectsAndKeepsExistingPhotos() async {
+    @Test func photosProcessedCountRaceRejectsAndKeepsExistingPhotos() async {
         let existing = [photo(index: 0), photo(index: 1), photo(index: 2)]
         let state = FoodAssistant.State(
             purpose: .customFood,
@@ -538,12 +540,12 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.tooMany.message
         }
-        XCTAssertEqual(store.state.photos, existing)
-        XCTAssertEqual(store.state.photoError, AssistantPhotoError.tooMany.message)
+        #expect(store.state.photos == existing)
+        #expect(store.state.photoError == AssistantPhotoError.tooMany.message)
         await store.finish()
     }
 
-    func testPhotosProcessedEnforcesTotalBytesLimitOnResult() async {
+    @Test func photosProcessedEnforcesTotalBytesLimitOnResult() async {
         let mib = 1024 * 1024
         let photo0 = photo(index: 0, bytes: 12 * mib)
         let photo1 = photo(index: 1, bytes: 12 * mib)
@@ -562,11 +564,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photos = [photo0, photo1, new2, new3]
         }
-        XCTAssertNil(exactStore.state.photoError)
-        XCTAssertNil(exactStore.state.photoProcessingID)
-        XCTAssertEqual(
-            exactStore.state.photos.map(\.byteCount),
-            [12 * mib, 12 * mib, 12 * mib, 4 * mib],
+        #expect(exactStore.state.photoError == nil)
+        #expect(exactStore.state.photoProcessingID == nil)
+        #expect(
+            exactStore.state.photos.map(\.byteCount) ==
+                [12 * mib, 12 * mib, 12 * mib, 4 * mib],
         )
         await exactStore.finish()
 
@@ -576,15 +578,15 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.totalTooLarge.message
         }
-        XCTAssertEqual(overLimitStore.state.photos, [photo0, photo1])
-        XCTAssertEqual(
-            overLimitStore.state.photoError,
-            AssistantPhotoError.totalTooLarge.message,
+        #expect(overLimitStore.state.photos == [photo0, photo1])
+        #expect(
+            overLimitStore.state.photoError ==
+                AssistantPhotoError.totalTooLarge.message,
         )
         await overLimitStore.finish()
     }
 
-    func testPhotosProcessedFailureSetsErrorAndKeepsPhotos() async {
+    @Test func photosProcessedFailureSetsErrorAndKeepsPhotos() async {
         let existing = photo(index: 0)
         let state = FoodAssistant.State(
             purpose: .customFood,
@@ -598,8 +600,8 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.tooLarge.message
         }
-        XCTAssertEqual(store.state.photos, [existing])
-        XCTAssertEqual(store.state.photoError, AssistantPhotoError.tooLarge.message)
+        #expect(store.state.photos == [existing])
+        #expect(store.state.photoError == AssistantPhotoError.tooLarge.message)
         await store.finish()
 
         let unreadableStore = makeStore(
@@ -615,12 +617,12 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.unreadable.message
         }
-        XCTAssertEqual(unreadableStore.state.photos, [existing])
-        XCTAssertEqual(unreadableStore.state.photoError, AssistantPhotoError.unreadable.message)
+        #expect(unreadableStore.state.photos == [existing])
+        #expect(unreadableStore.state.photoError == AssistantPhotoError.unreadable.message)
         await unreadableStore.finish()
     }
 
-    func testPhotosProcessedUnknownErrorMapsToUnreadable() async {
+    @Test func photosProcessedUnknownErrorMapsToUnreadable() async {
         let state = FoodAssistant.State(
             purpose: .customFood,
             sessionGeneration: generation,
@@ -640,12 +642,12 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.unreadable.message
         }
-        XCTAssertTrue(store.state.photos.isEmpty)
-        XCTAssertEqual(store.state.photoError, AssistantPhotoError.unreadable.message)
+        #expect(store.state.photos.isEmpty)
+        #expect(store.state.photoError == AssistantPhotoError.unreadable.message)
         await store.finish()
     }
 
-    func testPhotoProcessingWithoutOverridesUsesThrowingTestValue() async throws {
+    @Test func photoProcessingWithoutOverridesUsesThrowingTestValue() async throws {
         // A valid image so .unreadable can only come from the throwing
         // dependency testValue, not from the live default processor.
         let input = try tinyPNG()
@@ -664,11 +666,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoProcessingID = nil
             $0.photoError = AssistantPhotoError.unreadable.message
         }
-        XCTAssertTrue(store.state.photos.isEmpty)
+        #expect(store.state.photos.isEmpty)
         await store.finish()
     }
 
-    func testStalePhotosProcessedIsIgnored() async {
+    @Test func stalePhotosProcessedIsIgnored() async {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let store = makeStore(
@@ -682,14 +684,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         await store.send(.photosProcessed(UUID(1), .success([photo1])))
         await store.finish()
-        XCTAssertEqual(store.state.photoProcessingID, UUID(0))
-        XCTAssertEqual(store.state.photos, [photo0])
-        XCTAssertNil(store.state.photoError)
+        #expect(store.state.photoProcessingID == UUID(0))
+        #expect(store.state.photos == [photo0])
+        #expect(store.state.photoError == nil)
 
         await store.send(.photosProcessed(UUID(1), .failure(.tooLarge)))
-        XCTAssertEqual(store.state.photoProcessingID, UUID(0))
-        XCTAssertEqual(store.state.photos, [photo0])
-        XCTAssertNil(store.state.photoError)
+        #expect(store.state.photoProcessingID == UUID(0))
+        #expect(store.state.photos == [photo0])
+        #expect(store.state.photoError == nil)
 
         let idleStore = makeStore(
             state: FoodAssistant.State(
@@ -699,10 +701,10 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
         )
         await idleStore.send(.photosProcessed(UUID(0), .success([photo1])))
-        XCTAssertTrue(idleStore.state.photos.isEmpty)
+        #expect(idleStore.state.photos.isEmpty)
     }
 
-    func testPhotoRemovedRemovesMatchingPhotoAndClearsError() async {
+    @Test func photoRemovedRemovesMatchingPhotoAndClearsError() async {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let store = makeStore(
@@ -718,8 +720,8 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photos = [photo1]
             $0.photoError = nil
         }
-        XCTAssertEqual(store.state.photos, [photo1])
-        XCTAssertNil(store.state.photoError)
+        #expect(store.state.photos == [photo1])
+        #expect(store.state.photoError == nil)
 
         let unknownStore = makeStore(
             state: FoodAssistant.State(
@@ -733,8 +735,8 @@ final class FoodAssistantPhotosTests: XCTestCase {
         await unknownStore.send(.photoRemoved(UUID(99))) {
             $0.photoError = nil
         }
-        XCTAssertEqual(unknownStore.state.photos, [photo0])
-        XCTAssertNil(unknownStore.state.photoError)
+        #expect(unknownStore.state.photos == [photo0])
+        #expect(unknownStore.state.photoError == nil)
 
         let fullStore = makeStore(
             state: FoodAssistant.State(
@@ -747,10 +749,10 @@ final class FoodAssistantPhotosTests: XCTestCase {
         await fullStore.send(.photoRemoved(photo(index: 3).id)) {
             $0.photos = [photo0, photo1, self.photo(index: 2)]
         }
-        XCTAssertTrue(fullStore.state.canAddPhotos)
+        #expect(fullStore.state.canAddPhotos)
     }
 
-    func testPhotoRemovedIsIgnoredWhileSending() async throws {
+    @Test func photoRemovedIsIgnoredWhileSending() async throws {
         let photo0 = photo(index: 0)
         let state = try FoodAssistant.State(
             purpose: .customFood,
@@ -767,12 +769,12 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )
         let store = makeStore(state: state)
         await store.send(.photoRemoved(photo0.id))
-        XCTAssertEqual(store.state.photos, [photo0])
-        XCTAssertEqual(store.state.photoError, "keep")
+        #expect(store.state.photos == [photo0])
+        #expect(store.state.photoError == "keep")
         await store.finish()
     }
 
-    func testSendPassesCurrentPhotosAndNeedsClarificationKeepsThem() async throws {
+    @Test func sendPassesCurrentPhotosAndNeedsClarificationKeepsThem() async throws {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let capturedPhotos = LockIsolated<[AssistantPhoto]?>(nil)
@@ -808,7 +810,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
                 pendingComposerText: "hello",
             )
         }
-        XCTAssertEqual(store.state.photos, [photo0, photo1])
+        #expect(store.state.photos == [photo0, photo1])
         await store.receive(.requestCompleted(
             UUID(0),
             .success(.needsClarification(assistantMessage: "Which brand?")),
@@ -818,14 +820,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.nextMessageID = 2
             $0.draft = .none
         }
-        XCTAssertEqual(capturedPhotos.value, [photo0, photo1])
-        XCTAssertEqual(capturedPurpose.value, .customFood)
-        XCTAssertEqual(capturedConversation.value, try conversation("hello"))
-        XCTAssertEqual(store.state.photos, [photo0, photo1])
+        #expect(capturedPhotos.value == [photo0, photo1])
+        #expect(capturedPurpose.value == .customFood)
+        #expect(try capturedConversation.value == conversation("hello"))
+        #expect(store.state.photos == [photo0, photo1])
         await store.finish()
     }
 
-    func testRetryRequestPassesCurrentPhotos() async throws {
+    @Test func retryRequestPassesCurrentPhotos() async throws {
         let photo0 = photo(index: 0)
         let capturedPhotos = LockIsolated<[AssistantPhoto]?>(nil)
         let capturedPurpose = LockIsolated<AssistantDraftPurpose?>(nil)
@@ -859,10 +861,10 @@ final class FoodAssistantPhotosTests: XCTestCase {
                 pendingComposerText: nil,
             )
         }
-        XCTAssertEqual(capturedPhotos.value, [photo0])
-        XCTAssertEqual(capturedPurpose.value, .customFood)
-        XCTAssertEqual(capturedConversation.value, try conversation("hello"))
-        XCTAssertEqual(store.state.photos, [photo0])
+        #expect(capturedPhotos.value == [photo0])
+        #expect(capturedPurpose.value == .customFood)
+        #expect(try capturedConversation.value == conversation("hello"))
+        #expect(store.state.photos == [photo0])
         await store.receive(.requestCompleted(
             UUID(0),
             .success(.needsClarification(assistantMessage: "Which brand?")),
@@ -872,11 +874,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.nextMessageID = 2
             $0.draft = .none
         }
-        XCTAssertEqual(store.state.photos, [photo0])
+        #expect(store.state.photos == [photo0])
         await store.finish()
     }
 
-    func testDraftReadyClearsPhotosAndPhotoError() async throws {
+    @Test func draftReadyClearsPhotosAndPhotoError() async throws {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let state = try FoodAssistant.State(
@@ -911,14 +913,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photos = []
             $0.photoError = nil
         }
-        XCTAssertTrue(store.state.photos.isEmpty)
-        XCTAssertNil(store.state.photoError)
-        XCTAssertNil(store.state.photoProcessingID)
-        XCTAssertEqual(store.state.reviewedDraft, try reviewed())
+        #expect(store.state.photos.isEmpty)
+        #expect(store.state.photoError == nil)
+        #expect(store.state.photoProcessingID == nil)
+        #expect(try store.state.reviewedDraft == reviewed())
         await store.finish()
     }
 
-    func testCancelRequestKeepsPhotos() async throws {
+    @Test func cancelRequestKeepsPhotos() async throws {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let store = try makeStore(
@@ -942,13 +944,13 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.composerText = "hello"
             $0.request = .idle
         }
-        XCTAssertEqual(store.state.photos, [photo0, photo1])
-        XCTAssertNil(store.state.photoError)
-        XCTAssertEqual(store.state.composerText, "hello")
+        #expect(store.state.photos == [photo0, photo1])
+        #expect(store.state.photoError == nil)
+        #expect(store.state.composerText == "hello")
         await store.finish()
     }
 
-    func testRequestStartOverAllowedAndConfirmClearsPhotosErrorAndProcessing() async {
+    @Test func requestStartOverAllowedAndConfirmClearsPhotosErrorAndProcessing() async {
         let msg = AssistantTranscriptMessage(id: 0, role: .user, text: "hello")
         let photo0 = photo(index: 0)
         let store = makeStore(
@@ -975,10 +977,10 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoError = nil
             $0.photoProcessingID = nil
         }
-        XCTAssertTrue(store.state.messages.isEmpty)
-        XCTAssertTrue(store.state.photos.isEmpty)
-        XCTAssertNil(store.state.photoError)
-        XCTAssertNil(store.state.photoProcessingID)
+        #expect(store.state.messages.isEmpty)
+        #expect(store.state.photos.isEmpty)
+        #expect(store.state.photoError == nil)
+        #expect(store.state.photoProcessingID == nil)
         await store.finish()
 
         let gate = HangingGate<[AssistantPhoto]>()
@@ -1002,7 +1004,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoError = nil
         }
         await gate.waitForEntry()
-        XCTAssertEqual(inFlightStore.state.photos, [photo0])
+        #expect(inFlightStore.state.photos == [photo0])
         await inFlightStore.send(.confirmStartOver) {
             $0.startOverConfirmation = nil
             $0.messages = []
@@ -1016,16 +1018,16 @@ final class FoodAssistantPhotosTests: XCTestCase {
         }
         await gate.waitForCancellation()
         let cancelled = await gate.wasCancelled()
-        XCTAssertTrue(cancelled, "Start over must cancel the in-flight processing task.")
+        #expect(cancelled, "Start over must cancel the in-flight processing task.")
         // The cancelled effect must not deliver .photosProcessed; finish()
         // fails on any unhandled received action.
         await inFlightStore.finish()
-        XCTAssertTrue(inFlightStore.state.photos.isEmpty)
-        XCTAssertNil(inFlightStore.state.photoProcessingID)
-        XCTAssertNil(inFlightStore.state.photoError)
+        #expect(inFlightStore.state.photos.isEmpty)
+        #expect(inFlightStore.state.photoProcessingID == nil)
+        #expect(inFlightStore.state.photoError == nil)
     }
 
-    func testResetForSessionChangeClearsPhotosErrorAndProcessing() async {
+    @Test func resetForSessionChangeClearsPhotosErrorAndProcessing() async {
         let msg = AssistantTranscriptMessage(id: 0, role: .user, text: "hello")
         let store = makeStore(
             state: FoodAssistant.State(
@@ -1055,14 +1057,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
             $0.photoError = nil
             $0.photoProcessingID = nil
         }
-        XCTAssertEqual(store.state.status, .idle)
-        XCTAssertTrue(store.state.photos.isEmpty)
-        XCTAssertNil(store.state.photoError)
-        XCTAssertNil(store.state.photoProcessingID)
+        #expect(store.state.status == .idle)
+        #expect(store.state.photos.isEmpty)
+        #expect(store.state.photoError == nil)
+        #expect(store.state.photoProcessingID == nil)
         await store.finish()
     }
 
-    func testResetForSessionChangeCancelsInFlightProcessing() async {
+    @Test func resetForSessionChangeCancelsInFlightProcessing() async {
         let msg = AssistantTranscriptMessage(id: 0, role: .user, text: "hello")
         let photo0 = photo(index: 0)
         let newPhoto = photo(index: 1)
@@ -1100,16 +1102,16 @@ final class FoodAssistantPhotosTests: XCTestCase {
         }
         await gate.waitForCancellation()
         let cancelled = await gate.wasCancelled()
-        XCTAssertTrue(cancelled, "Session change must cancel the in-flight processing task.")
+        #expect(cancelled, "Session change must cancel the in-flight processing task.")
         // The cancelled effect must not deliver .photosProcessed; finish()
         // fails on any unhandled received action.
         await store.finish()
-        XCTAssertEqual(store.state.status, .idle)
-        XCTAssertTrue(store.state.photos.isEmpty)
-        XCTAssertNil(store.state.photoProcessingID)
+        #expect(store.state.status == .idle)
+        #expect(store.state.photos.isEmpty)
+        #expect(store.state.photoProcessingID == nil)
     }
 
-    func testPhotosRejectedFailureKeepsPhotosAndIsNotRetryable() async throws {
+    @Test func photosRejectedFailureKeepsPhotosAndIsNotRetryable() async throws {
         let photo0 = photo(index: 0)
         let photo1 = photo(index: 1)
         let store = try makeStore(
@@ -1129,7 +1131,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
             ),
         )
         store.dependencies.assistantClient.requestDraft = { _, _, _ in
-            XCTFail("photosRejected must not retry")
+            Issue.record("photosRejected must not retry")
             throw AssistantServiceError.disabled
         }
         await store.send(.requestCompleted(
@@ -1138,14 +1140,14 @@ final class FoodAssistantPhotosTests: XCTestCase {
         )) {
             $0.request = .failed(.photosRejected("These photos couldn't be used."))
         }
-        XCTAssertEqual(store.state.photos, [photo0, photo1])
-        XCTAssertFalse(store.state.canRetryRequest)
+        #expect(store.state.photos == [photo0, photo1])
+        #expect(!store.state.canRetryRequest)
         await store.send(.retryRequest)
-        XCTAssertEqual(
-            store.state.request,
-            .failed(.photosRejected("These photos couldn't be used.")),
+        #expect(
+            store.state.request ==
+                .failed(.photosRejected("These photos couldn't be used.")),
         )
-        XCTAssertNil(store.state.photoError)
+        #expect(store.state.photoError == nil)
         await store.finish()
 
         let retryable: [AssistantServiceError] = [
@@ -1161,7 +1163,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
                 sessionGeneration: generation,
                 request: .failed(error),
             )
-            XCTAssertTrue(state.canRetryRequest, "Expected retryable: \(error)")
+            #expect(state.canRetryRequest, "Expected retryable: \(error)")
         }
         let nonRetryable: [AssistantServiceError] = [
             .photosRejected("x"),
@@ -1177,11 +1179,11 @@ final class FoodAssistantPhotosTests: XCTestCase {
                 sessionGeneration: generation,
                 request: .failed(error),
             )
-            XCTAssertFalse(state.canRetryRequest, "Expected non-retryable: \(error)")
+            #expect(!state.canRetryRequest, "Expected non-retryable: \(error)")
         }
     }
 
-    func testDirectClientCalCoAPIErrorPhotoCodeMapsToPhotosRejected() async {
+    @Test func directClientCalCoAPIErrorPhotoCodeMapsToPhotosRejected() async {
         let payload = APIErrorPayload(code: "photo_too_large", message: "Photo is too large.")
         let store = makeStore(
             state: FoodAssistant.State(
@@ -1213,7 +1215,7 @@ final class FoodAssistantPhotosTests: XCTestCase {
         ) {
             $0.request = .failed(.photosRejected("Photo is too large."))
         }
-        XCTAssertNil(store.state.photoError)
+        #expect(store.state.photoError == nil)
         await store.finish()
     }
 }

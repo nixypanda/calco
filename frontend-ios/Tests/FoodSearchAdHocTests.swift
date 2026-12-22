@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class FoodSearchAdHocTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodSearchAdHocTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 18)
     private let generation: UInt64 = 42
@@ -40,7 +42,7 @@ final class FoodSearchAdHocTests: XCTestCase {
         return makeStore(state: state)
     }
 
-    func testAdHocCreateWithAITappedEmitsOriginContextInEveryTextScope() async {
+    @Test func adHocCreateWithAITappedEmitsOriginContextInEveryTextScope() async {
         for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
             let store = makeStore(
                 scope: scope, date: otherDate, mealSlot: .lunch, generation: 99,
@@ -55,12 +57,12 @@ final class FoodSearchAdHocTests: XCTestCase {
                     && capturedSlot == .lunch
                     && capturedGeneration == 99
             }
-            XCTAssertEqual(store.state, before)
+            #expect(store.state == before)
             await store.finish()
         }
     }
 
-    func testAdHocEnterManuallyTappedEmitsOriginContextInEveryTextScope() async {
+    @Test func adHocEnterManuallyTappedEmitsOriginContextInEveryTextScope() async {
         for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
             let store = makeStore(
                 scope: scope, date: otherDate, mealSlot: .lunch, generation: 99,
@@ -75,7 +77,7 @@ final class FoodSearchAdHocTests: XCTestCase {
                     && capturedSlot == .lunch
                     && capturedGeneration == 99
             }
-            XCTAssertEqual(store.state, before)
+            #expect(store.state == before)
             await store.finish()
         }
 
@@ -92,11 +94,11 @@ final class FoodSearchAdHocTests: XCTestCase {
                 && capturedSlot == nil
                 && capturedGeneration == 99
         }
-        XCTAssertEqual(nilSlotStore.state, before)
+        #expect(nilSlotStore.state == before)
         await nilSlotStore.finish()
     }
 
-    func testAdHocEntryActionsIgnoredWhileScannerPresented() async {
+    @Test func adHocEntryActionsIgnoredWhileScannerPresented() async {
         let code = "0012345"
         var state = FoodSearch.State(date: date, mealSlot: .dinner, generation: generation)
         state.isScannerPresented = true
@@ -110,12 +112,12 @@ final class FoodSearchAdHocTests: XCTestCase {
 
         await store.send(.adHocCreateWithAITapped)
         await store.send(.adHocEnterManuallyTapped)
-        XCTAssertEqual(store.state, initial)
-        XCTAssertEqual(store.state.barcode.lookup, .notFound(barcode: code))
+        #expect(store.state == initial)
+        #expect(store.state.barcode.lookup == .notFound(barcode: code))
         await store.finish()
     }
 
-    func testScannerParksAdHocDelegatesUntilDismissed() async {
+    @Test func scannerParksAdHocDelegatesUntilDismissed() async {
         let code = "0012345"
         for (action, route) in [
             (
@@ -148,7 +150,7 @@ final class FoodSearchAdHocTests: XCTestCase {
         }
     }
 
-    func testScannerWithoutPresentationOrDuringLookupRoutesNothing() async {
+    @Test func scannerWithoutPresentationOrDuringLookupRoutesNothing() async {
         let code = "0012345"
         var state = FoodSearch.State(date: otherDate, mealSlot: .lunch, generation: 99)
         state.isScannerPresented = true

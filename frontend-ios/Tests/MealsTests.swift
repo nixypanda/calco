@@ -1,7 +1,8 @@
 @testable import CalCo
 import ComposableArchitecture
 import Dependencies
-import XCTest
+import Foundation
+import Testing
 
 private actor MealsCreateGate {
     private var didEnter = false
@@ -38,7 +39,8 @@ private actor MealsCreateGate {
 }
 
 @MainActor
-final class MealsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class MealsTests {
     private let generation: UInt64 = 91
     private let accountID = "acct-3"
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 26)
@@ -85,9 +87,9 @@ final class MealsTests: XCTestCase {
                     await createGate.markEntered()
                     await createGate.wait()
                 }
-                XCTAssertEqual(context.accountID, self.accountID)
-                XCTAssertEqual(context.generation, self.generation)
-                XCTAssertEqual(context.ownerID, self.presentationID)
+                #expect(context.accountID == self.accountID)
+                #expect(context.generation == self.generation)
+                #expect(context.ownerID == self.presentationID)
                 if let createError {
                     throw createError
                 }
@@ -137,7 +139,7 @@ final class MealsTests: XCTestCase {
         return state
     }
 
-    func testMealsEditorSaveWritesOnceAndUncertainCreateKeepsForm() async {
+    @Test func mealsEditorSaveWritesOnceAndUncertainCreateKeepsForm() async {
         let createCalls = LockIsolated(0)
         let gate = MealsCreateGate()
         let store = TestStore(initialState: readyState()) {
@@ -162,7 +164,7 @@ final class MealsTests: XCTestCase {
             $0.pendingSaveRequestID = nil
             $0.baseline = $0.currentSnapshot
         }
-        XCTAssertTrue(store.state.isWriteInFlight)
+        #expect(store.state.isWriteInFlight)
         await store.receive { action in
             guard case let .delegate(delegate) = action, case let .saved(
                 meal,
@@ -175,8 +177,8 @@ final class MealsTests: XCTestCase {
         } assert: { state in
             state.saveState = .saved
         }
-        XCTAssertFalse(store.state.isWriteInFlight)
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(!store.state.isWriteInFlight)
+        #expect(createCalls.value == 1)
 
         // An uncertain create must keep the form and never auto-retry.
         let uncertainCalls = LockIsolated(0)
@@ -207,21 +209,19 @@ final class MealsTests: XCTestCase {
             ))
             $0.pendingSaveRequestID = nil
         }
-        XCTAssertEqual(uncertainCalls.value, 1)
-        XCTAssertTrue(uncertainStore.state.hasUnsavedChanges)
+        #expect(uncertainCalls.value == 1)
+        #expect(uncertainStore.state.hasUnsavedChanges)
     }
 
-    func testMealDetailLogTerminalLatchesUntilDelegate() async throws {
+    @Test func mealDetailLogTerminalLatchesUntilDelegate() async throws {
         let requestID = UUID(0)
         var state = MealShow.State(context: context, mealID: createdMeal.id)
         state.loadedMeal = createdMeal
         state.logState = .submitting
         state.activeSubmissionRequestID = requestID
-        let draft = try XCTUnwrap(
-            MealLogDraftBuilder.makeDraft(
-                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
-            ),
-        )
+        let draft = try #require(MealLogDraftBuilder.makeDraft(
+            meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
+        ))
         let payload = MealsLoggedPayload(
             requestID: requestID,
             drafts: [draft],
@@ -241,8 +241,8 @@ final class MealsTests: XCTestCase {
         await store.send(.logSubmitted(payload)) {
             $0.activeSubmissionRequestID = nil
         }
-        XCTAssertTrue(store.state.isLogging)
-        XCTAssertTrue(store.state.isWriteInFlight)
+        #expect(store.state.isLogging)
+        #expect(store.state.isWriteInFlight)
         await store.receive { action in
             guard case let .delegate(delegate) = action,
                   case let .logged(receivedPayload) = delegate
@@ -251,11 +251,11 @@ final class MealsTests: XCTestCase {
         } assert: { state in
             state.logState = .succeeded(logID: nil)
         }
-        XCTAssertFalse(store.state.isLogging)
-        XCTAssertFalse(store.state.isWriteInFlight)
+        #expect(!store.state.isLogging)
+        #expect(!store.state.isWriteInFlight)
     }
 
-    func testMealListSearchIsTrimmedCaseInsensitiveAndNameOnly() async {
+    @Test func mealListSearchIsTrimmedCaseInsensitiveAndNameOnly() async {
         let nativeMeal = makeMeal(
             id: "a", name: "Native QA Meal", notes: "soup",
             componentProducts: ["oats"], componentAmounts: ["1"],
@@ -285,26 +285,29 @@ final class MealsTests: XCTestCase {
         await store.send(.searchChanged(" \nNaTiVe  ")) {
             $0.searchText = " \nNaTiVe  "
         }
-        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a"],
-                       "Search must trim, be case-insensitive, and match names only.")
+        #expect(
+            store.state.filteredMeals.map(\.id) == ["a"],
+            "Search must trim, be case-insensitive, and match names only.",
+        )
 
         await store.send(.searchChanged(" soup ")) {
             $0.searchText = " soup "
         }
-        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
-                       "Notes must not participate in the meal search.")
+        #expect(store.state.filteredMeals.map(\.id) == ["b"], "Notes must not participate in the meal search.")
 
         await store.send(.searchChanged("nomatch")) {
             $0.searchText = "nomatch"
         }
-        XCTAssertTrue(store.state.filteredMeals.isEmpty)
-        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b", "c"],
-                       "A no-match query must retain the loaded meals underneath.")
+        #expect(store.state.filteredMeals.isEmpty)
+        #expect(
+            store.state.meals.map(\.id) == ["a", "b", "c"],
+            "A no-match query must retain the loaded meals underneath.",
+        )
 
         await store.send(.searchChanged("   ")) {
             $0.searchText = "   "
         }
-        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a", "b", "c"])
+        #expect(store.state.filteredMeals.map(\.id) == ["a", "b", "c"])
 
         await store.send(.searchChanged("soup")) {
             $0.searchText = "soup"
@@ -322,12 +325,11 @@ final class MealsTests: XCTestCase {
             $0.phase = .loaded([nativeMeal, renamedSoup, dinner])
             $0.pendingLoadID = nil
         }
-        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
-                       "A refreshed list must keep applying the active query.")
-        XCTAssertEqual(store.state.searchText, "soup")
+        #expect(store.state.filteredMeals.map(\.id) == ["b"], "A refreshed list must keep applying the active query.")
+        #expect(store.state.searchText == "soup")
     }
 
-    func testMealListDeleteLifecycleLocksUntilDeliveryAndRejectsStaleWork() async {
+    @Test func mealListDeleteLifecycleLocksUntilDeliveryAndRejectsStaleWork() async {
         let context = context
         let first = makeMeal(id: "a", name: "Porridge")
         let second = makeMeal(id: "b", name: "Soup")
@@ -344,8 +346,8 @@ final class MealsTests: XCTestCase {
             },
             deleteMeal: { id, request in
                 deleteCalls.withValue { $0 += 1 }
-                XCTAssertEqual(id, "a")
-                XCTAssertEqual(request, context.requestContext(requestID: UUID(1)))
+                #expect(id == "a")
+                #expect(request == context.requestContext(requestID: UUID(1)))
                 await deleteGate.markEntered()
                 await deleteGate.wait()
             },
@@ -372,10 +374,10 @@ final class MealsTests: XCTestCase {
             $0.deleteError = nil
             $0.pendingDelete = .confirming(mealID: "a")
         }
-        XCTAssertFalse(store.state.isWriteInFlight)
+        #expect(!store.state.isWriteInFlight)
         await store.send(.feature(.cancelDelete)) { $0.pendingDelete = nil }
-        XCTAssertEqual(deleteCalls.value, 0)
-        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
+        #expect(deleteCalls.value == 0)
+        #expect(store.state.meals.map(\.id) == ["a", "b"])
 
         // A GET already in flight is invalidated by the confirmed DELETE.
         await store.send(.feature(.refresh))
@@ -407,10 +409,7 @@ final class MealsTests: XCTestCase {
         await store.send(.feature(.createMeal))
         await store.send(.feature(.editMeal(second)))
         await store.send(.feature(.quickAdd(mealID: "b", portion: nil)))
-        XCTAssertEqual(
-            store.state.pendingDelete,
-            .deleting(mealID: "a", requestID: UUID(1)),
-        )
+        #expect(store.state.pendingDelete == .deleting(mealID: "a", requestID: UUID(1)))
 
         // Completions from another request, account, generation or presentation
         // are ignored.
@@ -433,7 +432,7 @@ final class MealsTests: XCTestCase {
             await store.send(.feature(.deleteCompleted(context: stale, outcome: .success)))
             await store.send(.feature(.deleteCompleted(context: stale, outcome: .unauthorized)))
         }
-        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
+        #expect(store.state.meals.map(\.id) == ["a", "b"])
 
         // The invalidated GET's late completion cannot replace the list.
         await listGate.release()
@@ -441,8 +440,8 @@ final class MealsTests: XCTestCase {
             context: context.requestContext(requestID: UUID(0)),
             meals: [first, second],
         ))
-        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
-        XCTAssertEqual(listCalls.value, 1)
+        #expect(store.state.meals.map(\.id) == ["a", "b"])
+        #expect(listCalls.value == 1)
 
         // Success still latches until the delegate lands.
         await deleteGate.release()
@@ -457,34 +456,31 @@ final class MealsTests: XCTestCase {
             generation: generation,
             presentationID: presentationID,
         )))
-        XCTAssertEqual(mailbox.value, .delegate(.deleted(
+        #expect(mailbox.value == .delegate(.deleted(
             mealID: "a",
             generation: generation,
             presentationID: presentationID,
         )))
-        XCTAssertTrue(store.state.isWriteInFlight)
+        #expect(store.state.isWriteInFlight)
         await store.send(.feature(.confirmDelete))
         await store.send(.feature(.deleteRequested(mealID: "b")))
         await store.send(.feature(.load))
         await store.send(.feature(.refresh))
         await store.send(.feature(.openMeal(second)))
         await store.send(.feature(.quickAdd(mealID: "b", portion: nil)))
-        XCTAssertEqual(
-            store.state.pendingDelete,
-            .delivering(mealID: "a", requestID: UUID(1)),
-        )
-        XCTAssertEqual(deleteCalls.value, 1)
-        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
+        #expect(store.state.pendingDelete == .delivering(mealID: "a", requestID: UUID(1)))
+        #expect(deleteCalls.value == 1)
+        #expect(store.state.meals.map(\.id) == ["a", "b"])
 
         await store.send(.replay) {
             $0.pendingDelete = nil
             $0.phase = .loaded([second])
         }
-        XCTAssertNil(mailbox.value)
-        XCTAssertFalse(store.state.isWriteInFlight)
-        XCTAssertEqual(store.state.searchText, "por")
-        XCTAssertEqual(store.state.filteredMeals.map(\.id), [])
-        XCTAssertEqual(listCalls.value, 1)
+        #expect(mailbox.value == nil)
+        #expect(!store.state.isWriteInFlight)
+        #expect(store.state.searchText == "por")
+        #expect(store.state.filteredMeals.map(\.id) == [])
+        #expect(listCalls.value == 1)
         await store.finish()
 
         // notFound is authoritative removal, like success.
@@ -522,10 +518,10 @@ final class MealsTests: XCTestCase {
             $0.pendingDelete = nil
             $0.phase = .loaded([])
         }
-        XCTAssertEqual(goneCalls.value, 1)
+        #expect(goneCalls.value == 1)
     }
 
-    func testMealListDeleteUnauthorizedOrFailureKeepsRowsAndNeverRetries() async {
+    @Test func mealListDeleteUnauthorizedOrFailureKeepsRowsAndNeverRetries() async {
         let meal = makeMeal(id: "a", name: "Porridge")
         let requestContext = context.requestContext(requestID: UUID(0))
         let fallback = String(localized: "meals.list.delete.failed")
@@ -568,18 +564,18 @@ final class MealsTests: XCTestCase {
                     $0.deleteError = expectedError
                 }
             }
-            XCTAssertEqual(store.state.meals.map(\.id), ["a"])
-            XCTAssertEqual(deleteCalls.value, 1)
-            XCTAssertEqual(listCalls.value, 0, "A failed DELETE must not auto-refresh.")
+            #expect(store.state.meals.map(\.id) == ["a"])
+            #expect(deleteCalls.value == 1)
+            #expect(listCalls.value == 0, "A failed DELETE must not auto-refresh.")
 
             if case .unauthorized = outcome {
-                XCTAssertNil(store.state.deleteError)
+                #expect(store.state.deleteError == nil)
                 await store.receive(.delegate(.sessionExpired(
                     generation: generation,
                     presentationID: presentationID,
                 )))
             } else {
-                XCTAssertEqual(store.state.deleteError, expectedError)
+                #expect(store.state.deleteError == expectedError)
                 await store.send(.refresh)
                 await store.receive(.load) {
                     $0.phase = .refreshing(previous: [meal])
@@ -593,14 +589,16 @@ final class MealsTests: XCTestCase {
                     $0.phase = .loaded([meal])
                     $0.pendingLoadID = nil
                 }
-                XCTAssertEqual(store.state.deleteError, expectedError,
-                               "A successful refresh must not clear the delete error.")
+                #expect(
+                    store.state.deleteError == expectedError,
+                    "A successful refresh must not clear the delete error.",
+                )
                 await store.send(.clearDeleteError) { $0.deleteError = nil }
             }
         }
     }
 
-    func testQuickAddAndDeleteCannotOverlapEitherDirectionOrDeliveryGap() async throws {
+    @Test func quickAddAndDeleteCannotOverlapEitherDirectionOrDeliveryGap() async throws {
         let first = makeMeal(id: "a", name: "Porridge")
         let second = makeMeal(id: "b", name: "Soup")
         let gate = MealsCreateGate()
@@ -644,7 +642,7 @@ final class MealsTests: XCTestCase {
             $0.list.pendingDelete = .confirming(mealID: "b")
         }
         await store.send(.feature(.list(.quickAdd(mealID: "a", portion: nil))))
-        XCTAssertEqual(submitCalls.value, 0)
+        #expect(submitCalls.value == 0)
         await store.send(.feature(.list(.cancelDelete))) {
             $0.list.pendingDelete = nil
         }
@@ -655,10 +653,10 @@ final class MealsTests: XCTestCase {
         }
         await gate.entered()
         await store.send(.feature(.list(.deleteRequested(mealID: "b"))))
-        XCTAssertEqual(store.state.list.pendingDelete, nil)
-        XCTAssertTrue(store.state.isWriteInFlight)
+        #expect(store.state.list.pendingDelete == nil)
+        #expect(store.state.isWriteInFlight)
 
-        let draft = try XCTUnwrap(MealLogDraftBuilder.makeDraft(
+        let draft = try #require(MealLogDraftBuilder.makeDraft(
             meal: first, date: date, mealSlot: nil, timeZone: context.timeZone,
         ))
         let payload = MealsLoggedPayload(
@@ -681,9 +679,8 @@ final class MealsTests: XCTestCase {
             return actual == payload
         }
         await store.send(.feature(.list(.deleteRequested(mealID: "b"))))
-        XCTAssertEqual(store.state.list.pendingDelete, nil,
-                       "A quick-add awaiting its delegate must block a new delete.")
-        XCTAssertTrue(store.state.isDismissalLocked)
+        #expect(store.state.list.pendingDelete == nil, "A quick-add awaiting its delegate must block a new delete.")
+        #expect(store.state.isDismissalLocked)
         await store.send(.replay) {
             $0.list.pendingDeliveryRequestID = nil
             $0.hasPendingMutationDelivery = true
@@ -691,7 +688,7 @@ final class MealsTests: XCTestCase {
         await store.receive(\.feature.delegate, .logged(payload)) {
             $0.hasPendingMutationDelivery = false
         }
-        XCTAssertFalse(store.state.isWriteInFlight)
+        #expect(!store.state.isWriteInFlight)
         await store.send(.feature(.list(.dismissQuickAddMessage))) {
             $0.list.quickAddState = .idle
         }
@@ -701,14 +698,14 @@ final class MealsTests: XCTestCase {
             $0.list.pendingDelete = .confirming(mealID: "b")
         }
         await store.send(.feature(.list(.quickAdd(mealID: "a", portion: nil))))
-        XCTAssertEqual(submitCalls.value, 1, "A confirming delete must block quick-add.")
+        #expect(submitCalls.value == 1, "A confirming delete must block quick-add.")
         await store.send(.feature(.list(.confirmDelete))) {
             $0.list.pendingDelete = .deleting(mealID: "b", requestID: UUID(1))
         }
         await deleteGate.entered()
         await store.send(.feature(.list(.confirmDelete)))
         await store.send(.feature(.list(.quickAdd(mealID: "a", portion: nil))))
-        XCTAssertEqual(submitCalls.value, 1, "A deleting meal must block quick-add.")
+        #expect(submitCalls.value == 1, "A deleting meal must block quick-add.")
 
         await deleteGate.release()
         await store.receive(\.feature.list, .deleteCompleted(
@@ -722,9 +719,9 @@ final class MealsTests: XCTestCase {
             return id == "b" && generation == self.generation && owner == self.presentationID
         }
         await store.send(.feature(.list(.quickAdd(mealID: "a", portion: nil))))
-        XCTAssertEqual(submitCalls.value, 1, "A delivering delete must block quick-add.")
-        XCTAssertTrue(store.state.isWriteInFlight)
-        XCTAssertTrue(store.state.isDismissalLocked)
+        #expect(submitCalls.value == 1, "A delivering delete must block quick-add.")
+        #expect(store.state.isWriteInFlight)
+        #expect(store.state.isDismissalLocked)
         await store.send(.replay) {
             $0.list.pendingDelete = nil
             $0.list.phase = .loaded([first])
@@ -747,11 +744,10 @@ final class MealsTests: XCTestCase {
             $0.list.phase = .loaded([first])
             $0.list.pendingLoadID = nil
         }
-        XCTAssertEqual(store.state.path, pathBefore,
-                       "A list deletion must never pop a pushed detail or editor.")
-        XCTAssertFalse(store.state.isWriteInFlight)
-        XCTAssertEqual(deleteCalls.value, 1)
-        XCTAssertNil(mailbox.value)
+        #expect(store.state.path == pathBefore, "A list deletion must never pop a pushed detail or editor.")
+        #expect(!store.state.isWriteInFlight)
+        #expect(deleteCalls.value == 1)
+        #expect(mailbox.value == nil)
         await store.finish()
     }
 
@@ -779,23 +775,23 @@ final class MealsTests: XCTestCase {
         )
     }
 
-    func testMealShowAmountValidationAndPreviewLifecycle() async {
+    @Test func mealShowAmountValidationAndPreviewLifecycle() async {
         var probe = MealShow.State(context: context, mealID: "meal-1")
         probe.portionAmount = "  "
-        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountRequired"))
+        #expect(probe.amountValidationMessage == String(localized: "meals.error.amountRequired"))
         probe.portionAmount = "abc"
-        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
+        #expect(probe.amountValidationMessage == String(localized: "meals.error.amountInvalid"))
         probe.portionAmount = "1.1234567"
-        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
+        #expect(probe.amountValidationMessage == String(localized: "meals.error.amountInvalid"))
         probe.portionAmount = "33.333333"
-        XCTAssertNil(probe.amountValidationMessage)
+        #expect(probe.amountValidationMessage == nil)
         probe.portionAmount = "100"
         probe.portionUnit = "  "
-        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.unitRequired"))
+        #expect(probe.amountValidationMessage == String(localized: "meals.error.unitRequired"))
         probe.portionUnit = "serving"
-        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.portionUnit"))
+        #expect(probe.amountValidationMessage == String(localized: "meals.error.portionUnit"))
         probe.portionUnit = " g "
-        XCTAssertNil(probe.amountValidationMessage)
+        #expect(probe.amountValidationMessage == nil)
 
         let response = MealNutritionResponse(
             mealID: createdMeal.id,
@@ -807,10 +803,10 @@ final class MealsTests: XCTestCase {
         client.debounceNanoseconds = 0
         let expectedNutrientsRequest = context.requestContext(requestID: UUID(0))
         client.mealNutrients = { mealID, amount, unit, requestContext in
-            XCTAssertEqual(mealID, "new-meal")
-            XCTAssertEqual(amount, "150")
-            XCTAssertEqual(unit, "g")
-            XCTAssertEqual(requestContext, expectedNutrientsRequest)
+            #expect(mealID == "new-meal")
+            #expect(amount == "150")
+            #expect(unit == "g")
+            #expect(requestContext == expectedNutrientsRequest)
             return response
         }
         var state = MealShow.State(context: context, mealID: createdMeal.id)
@@ -848,7 +844,7 @@ final class MealsTests: XCTestCase {
         await store.finish()
     }
 
-    func testMealShowLoadFailureMapsUnauthorizedCancelledAndNetwork() async {
+    @Test func mealShowLoadFailureMapsUnauthorizedCancelledAndNetwork() async {
         let loadFailedMessage = String(localized: "meals.error.loadFailed")
         let networkMessage = String(localized: "meals.error.network")
         let cases: [(MealServiceError, String)] = [
@@ -908,7 +904,7 @@ final class MealsTests: XCTestCase {
         }
     }
 
-    func testMealFormEditLoadFailureMapsUnauthorizedCancelledAndServer() async {
+    @Test func mealFormEditLoadFailureMapsUnauthorizedCancelledAndServer() async {
         let cases: [MealServiceError] = [.unauthorized, .cancelled, .server("boom")]
         for error in cases {
             var client = makeClient()
@@ -955,7 +951,7 @@ final class MealsTests: XCTestCase {
                     $0.activeLoadRequestID = nil
                     $0.didStartLoad = false
                 }
-                XCTAssertFalse(store.state.isReady)
+                #expect(!store.state.isReady)
             default:
                 await store.receive { action in
                     guard case let .loadFailed(received, token, message, _) = action else { return false }
@@ -965,53 +961,53 @@ final class MealsTests: XCTestCase {
                     $0.loadFailurePose = .serverError
                     $0.loadState = .failed("boom")
                 }
-                XCTAssertFalse(store.state.isReady)
+                #expect(!store.state.isReady)
             }
             await store.finish()
         }
     }
 
-    func testMealFlowInitialDetailBusyPredicatesClosePushAndCancel() async throws {
+    @Test func mealFlowInitialDetailBusyPredicatesClosePushAndCancel() async throws {
         let portion = NutritionQuantity(amount: "150", unit: "g")
         let root = MealFlow.State(context: context)
-        XCTAssertTrue(root.isAtRoot)
-        XCTAssertFalse(root.isWriteInFlight)
+        #expect(root.isAtRoot)
+        #expect(!root.isWriteInFlight)
         let withInitial = MealFlow.State(
             context: context, initialMealID: "meal-9", initialPortion: portion,
         )
-        XCTAssertFalse(withInitial.isAtRoot)
-        XCTAssertEqual(withInitial.path.count, 1)
-        guard let detail = try withInitial.path[id: XCTUnwrap(withInitial.path.ids.first), case: \.detail] else {
-            XCTFail("initialMealID must push a detail")
+        #expect(!withInitial.isAtRoot)
+        #expect(withInitial.path.count == 1)
+        guard let detail = try withInitial.path[id: #require(withInitial.path.ids.first), case: \.detail] else {
+            Issue.record("initialMealID must push a detail")
             return
         }
-        XCTAssertEqual(detail.mealID, "meal-9")
-        XCTAssertEqual(detail.preferredPortion, portion)
+        #expect(detail.mealID == "meal-9")
+        #expect(detail.preferredPortion == portion)
 
         var loggingDetail = MealShow.State(context: context, mealID: "meal-1")
         loggingDetail.logState = .submitting
         var withLogging = MealFlow.State(context: context)
         withLogging.path.append(.detail(loggingDetail))
-        XCTAssertTrue(withLogging.isWriteInFlight)
+        #expect(withLogging.isWriteInFlight)
 
         var deletingDetail = MealShow.State(context: context, mealID: "meal-1")
         deletingDetail.deleteState = .deleting
-        XCTAssertTrue(deletingDetail.isDeleting)
+        #expect(deletingDetail.isDeleting)
         var withDeleting = MealFlow.State(context: context)
         withDeleting.path.append(.detail(deletingDetail))
-        XCTAssertTrue(withDeleting.isWriteInFlight)
+        #expect(withDeleting.isWriteInFlight)
 
         var savingEditor = MealForm.State(context: context, mode: .create)
-        XCTAssertFalse(savingEditor.isReady)
+        #expect(!savingEditor.isReady)
         savingEditor.saveState = .saving
         var withSaving = MealFlow.State(context: context)
         withSaving.path.append(.editor(savingEditor))
-        XCTAssertTrue(withSaving.isWriteInFlight)
+        #expect(withSaving.isWriteInFlight)
 
         var pending = MealFlow.State(context: context)
         pending.hasPendingMutationDelivery = true
-        XCTAssertTrue(pending.isWriteInFlight)
-        XCTAssertTrue(pending.isDismissalLocked)
+        #expect(pending.isWriteInFlight)
+        #expect(pending.isDismissalLocked)
 
         // Close still delegates with the captured generation/presentation.
         var flowState = MealFlow.State(context: context)
@@ -1035,7 +1031,7 @@ final class MealsTests: XCTestCase {
             id: "a", name: meal.name, context: context.loggingContext(),
             generation: generation + 1, presentationID: presentationID,
         ))))
-        XCTAssertTrue(store.state.path.isEmpty)
+        #expect(store.state.path.isEmpty)
 
         // Create pushes a create-mode editor; cancelling it pops and clears dirty.
         await store.send(.list(.delegate(.openEditor(
@@ -1044,12 +1040,12 @@ final class MealsTests: XCTestCase {
         )))) {
             $0.path[id: 4] = .editor(MealForm.State(context: self.context, mode: .create))
         }
-        XCTAssertEqual(store.state.path.count, 1, "createMeal must push an editor")
-        let editorID = try XCTUnwrap(store.state.path.ids.last)
+        #expect(store.state.path.count == 1, "createMeal must push an editor")
+        let editorID = try #require(store.state.path.ids.last)
         guard let editor = store.state.path[id: editorID, case: \.editor] else {
-            XCTFail("expected editor"); return
+            Issue.record("expected editor"); return
         }
-        XCTAssertEqual(editor.mode, .create)
+        #expect(editor.mode == .create)
         await store.send(.path(.element(
             id: editorID,
             action: .editor(.delegate(.cancelled(
@@ -1059,7 +1055,7 @@ final class MealsTests: XCTestCase {
             $0.path.removeLast()
             $0.hasDirtyEditor = false
         }
-        XCTAssertTrue(store.state.isAtRoot)
+        #expect(store.state.isAtRoot)
 
         // Edit pushes an edit-mode editor for that meal.
         await store.send(.list(.delegate(.openEditor(
@@ -1068,22 +1064,22 @@ final class MealsTests: XCTestCase {
         )))) {
             $0.path[id: 5] = .editor(MealForm.State(context: self.context, mode: .edit(id: "a")))
         }
-        XCTAssertEqual(store.state.path.count, 1, "editMeal must push an editor")
-        let editID = try XCTUnwrap(store.state.path.ids.last)
+        #expect(store.state.path.count == 1, "editMeal must push an editor")
+        let editID = try #require(store.state.path.ids.last)
         guard let editEditor = store.state.path[id: editID, case: \.editor] else {
-            XCTFail("expected edit editor"); return
+            Issue.record("expected edit editor"); return
         }
-        XCTAssertEqual(editEditor.mode, .edit(id: "a"))
+        #expect(editEditor.mode == .edit(id: "a"))
         await store.finish()
     }
 
-    func testMealListRefreshingPredicateAndLoadFailedTransitions() async {
-        XCTAssertFalse(MealsListPhase.idle.isRefreshing)
-        XCTAssertFalse(MealsListPhase.loading.isRefreshing)
-        XCTAssertFalse(MealsListPhase.loaded([]).isRefreshing)
-        XCTAssertFalse(MealsListPhase.failed("x").isRefreshing)
+    @Test func mealListRefreshingPredicateAndLoadFailedTransitions() async {
+        #expect(!MealsListPhase.idle.isRefreshing)
+        #expect(!MealsListPhase.loading.isRefreshing)
+        #expect(!MealsListPhase.loaded([]).isRefreshing)
+        #expect(!MealsListPhase.failed("x").isRefreshing)
         let meal = makeMeal(id: "a", name: "Porridge")
-        XCTAssertTrue(MealsListPhase.refreshing(previous: [meal]).isRefreshing)
+        #expect(MealsListPhase.refreshing(previous: [meal]).isRefreshing)
 
         var refreshing = loadedListState([meal])
         refreshing.phase = .refreshing(previous: [meal])
@@ -1099,11 +1095,11 @@ final class MealsTests: XCTestCase {
             $0.phase = .loaded([meal])
             $0.transientError = "offline"
         }
-        XCTAssertFalse(store.state.phase.isRefreshing)
+        #expect(!store.state.phase.isRefreshing)
         // A stale loadFailed (different request) must be ignored.
         await store.send(.loadFailed(context: request(UUID(9)), message: "stale"))
-        XCTAssertEqual(store.state.transientError, "offline")
-        XCTAssertEqual(store.state.phase, .loaded([meal]))
+        #expect(store.state.transientError == "offline")
+        #expect(store.state.phase == .loaded([meal]))
 
         var emptyState = MealList.State(context: context)
         emptyState.pendingLoadID = UUID(0)
@@ -1117,7 +1113,7 @@ final class MealsTests: XCTestCase {
             $0.pendingLoadID = nil
             $0.phase = .failed("offline")
         }
-        XCTAssertEqual(emptyStore.state.phase, .failed("offline"))
+        #expect(emptyStore.state.phase == .failed("offline"))
 
         // The typed error at the effect boundary is retained with the message,
         // so Ringo can show the matching face instead of a generic error.
@@ -1146,7 +1142,7 @@ final class MealsTests: XCTestCase {
                 $0.pendingLoadID = nil
                 $0.phase = .failed(mealServiceMessage(error), pose: expectedPose)
             }
-            XCTAssertEqual(typedStore.state.phase.failurePose, expectedPose)
+            #expect(typedStore.state.phase.failurePose == expectedPose)
             await typedStore.finish()
         }
 
@@ -1168,7 +1164,7 @@ final class MealsTests: XCTestCase {
         }
     }
 
-    func testMealListLoadedEmptyReloadRefreshesSilentlyAndCancelledLoadsResolve() async {
+    @Test func mealListLoadedEmptyReloadRefreshesSilentlyAndCancelledLoadsResolve() async {
         // Loaded-empty re-load refreshes behind the empty state, never
         // entering the full-screen loading phase.
         let reloadStore = TestStore(
@@ -1241,37 +1237,37 @@ final class MealsTests: XCTestCase {
         }
     }
 
-    func testMealFormRejectsAmountsOverSixFractionDigits() {
+    @Test func mealFormRejectsAmountsOverSixFractionDigits() {
         var state = readyState()
         state.components[0].amount = "1.1234567"
-        XCTAssertTrue(state.validationErrors.contains(.quantityInvalid))
-        XCTAssertNil(state.makeRequest())
+        #expect(state.validationErrors.contains(.quantityInvalid))
+        #expect(state.makeRequest() == nil)
 
         state.components[0].amount = "33.333333"
-        XCTAssertFalse(state.validationErrors.contains(.quantityInvalid))
-        XCTAssertNotNil(state.makeRequest())
-        XCTAssertEqual(state.makeRequest()?.components.first?.quantity.amount, "33.333333")
+        #expect(!state.validationErrors.contains(.quantityInvalid))
+        #expect(state.makeRequest() != nil)
+        #expect(state.makeRequest()?.components.first?.quantity.amount == "33.333333")
 
         state.components[0].amount = "1.5"
-        XCTAssertFalse(state.validationErrors.contains(.quantityInvalid))
-        XCTAssertNotNil(state.makeRequest())
+        #expect(!state.validationErrors.contains(.quantityInvalid))
+        #expect(state.makeRequest() != nil)
 
         state.totalAmount = "1.1234567"
         state.totalUnit = "g"
-        XCTAssertTrue(state.validationErrors.contains(.totalQuantityInvalid))
-        XCTAssertNotNil(state.totalQuantityHelperText)
-        XCTAssertNil(state.makeRequest())
+        #expect(state.validationErrors.contains(.totalQuantityInvalid))
+        #expect(state.totalQuantityHelperText != nil)
+        #expect(state.makeRequest() == nil)
 
         state.totalAmount = "1.50"
-        XCTAssertFalse(state.validationErrors.contains(.totalQuantityInvalid))
-        XCTAssertNotNil(state.makeRequest())
+        #expect(!state.validationErrors.contains(.totalQuantityInvalid))
+        #expect(state.makeRequest() != nil)
 
         state.totalAmount = "250.123456"
-        XCTAssertFalse(state.validationErrors.contains(.totalQuantityInvalid))
-        XCTAssertEqual(state.makeRequest()?.totalQuantity?.amount, "250.123456")
+        #expect(!state.validationErrors.contains(.totalQuantityInvalid))
+        #expect(state.makeRequest()?.totalQuantity?.amount == "250.123456")
     }
 
-    func testMealFormEditLoadPreservesPreciseAmountsOnUntouchedSave() async throws {
+    @Test func mealFormEditLoadPreservesPreciseAmountsOnUntouchedSave() async throws {
         let preciseMeal = makeMeal(
             total: NutritionQuantity(amount: "250.123456", unit: "g"),
             componentProducts: ["oats"],
@@ -1333,9 +1329,9 @@ final class MealsTests: XCTestCase {
             $0.components[0].isMissing = false
             $0.components[0].isResolvingName = false
         }
-        XCTAssertEqual(store.state.totalAmount, "250.123456")
-        XCTAssertEqual(store.state.components.first?.amount, "33.333333")
-        XCTAssertFalse(store.state.hasUnsavedChanges)
+        #expect(store.state.totalAmount == "250.123456")
+        #expect(store.state.components.first?.amount == "33.333333")
+        #expect(!store.state.hasUnsavedChanges)
 
         await store.send(.save) {
             $0.saveState = .saving
@@ -1358,13 +1354,13 @@ final class MealsTests: XCTestCase {
         } assert: { state in
             state.saveState = .saved
         }
-        let request = try XCTUnwrap(updates.value.first)
-        XCTAssertEqual(request.totalQuantity?.amount, "250.123456")
-        XCTAssertEqual(request.components.map(\.quantity.amount), ["33.333333"])
+        let request = try #require(updates.value.first)
+        #expect(request.totalQuantity?.amount == "250.123456")
+        #expect(request.components.map(\.quantity.amount) == ["33.333333"])
         await store.finish()
     }
 
-    func testMealShowPreferredPortionPreservesPreciseAmount() async {
+    @Test func mealShowPreferredPortionPreservesPreciseAmount() async {
         let preciseMeal = Meal(
             id: "meal-1", name: "Lunch",
             totalQuantity: NutritionQuantity(amount: "250.123456", unit: "g"),
@@ -1404,31 +1400,31 @@ final class MealsTests: XCTestCase {
             $0.previewToken = 1
             $0.previewState = .unavailable(String(localized: "meals.error.missingComponents"))
         }
-        XCTAssertEqual(store.state.portionAmount, "28.349523")
-        XCTAssertNil(store.state.amountValidationMessage)
+        #expect(store.state.portionAmount == "28.349523")
+        #expect(store.state.amountValidationMessage == nil)
         await store.finish()
     }
 
-    func testMealQuantityRulesAndDefaultPortion() {
-        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("1.5"))
-        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("1.50"))
-        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("100"))
-        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("33.333333"))
-        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("0.001"))
-        XCTAssertFalse(MealQuantityRules.isValidSixDecimalAmount("1.1234567"))
-        XCTAssertFalse(MealQuantityRules.isValidSixDecimalAmount("abc"))
-        XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(" 2.50 "), "2.50")
-        XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(".5"), "0.5")
-        XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("0"))
-        XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("-1"))
-        XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("1,5"))
-        XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("1e3"))
-        XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("abc"))
+    @Test func mealQuantityRulesAndDefaultPortion() {
+        #expect(MealQuantityRules.isValidSixDecimalAmount("1.5"))
+        #expect(MealQuantityRules.isValidSixDecimalAmount("1.50"))
+        #expect(MealQuantityRules.isValidSixDecimalAmount("100"))
+        #expect(MealQuantityRules.isValidSixDecimalAmount("33.333333"))
+        #expect(MealQuantityRules.isValidSixDecimalAmount("0.001"))
+        #expect(!MealQuantityRules.isValidSixDecimalAmount("1.1234567"))
+        #expect(!MealQuantityRules.isValidSixDecimalAmount("abc"))
+        #expect(MealQuantityRules.normalizedPositiveDecimal(" 2.50 ") == "2.50")
+        #expect(MealQuantityRules.normalizedPositiveDecimal(".5") == "0.5")
+        #expect(MealQuantityRules.normalizedPositiveDecimal("0") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("-1") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("1,5") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("1e3") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("abc") == nil)
 
         let massMeal = makeMeal(total: NutritionQuantity(amount: "250", unit: "kg"))
-        XCTAssertEqual(massMeal.defaultPortion, NutritionQuantity(amount: "250", unit: "kg"))
+        #expect(massMeal.defaultPortion == NutritionQuantity(amount: "250", unit: "kg"))
         let nonMassMeal = makeMeal(total: NutritionQuantity(amount: "2", unit: "serving"))
-        XCTAssertEqual(nonMassMeal.defaultPortion, NutritionQuantity(amount: "100", unit: "g"))
+        #expect(nonMassMeal.defaultPortion == NutritionQuantity(amount: "100", unit: "g"))
 
         let draft = MealLogDraftBuilder.makeDraft(
             meal: massMeal,
@@ -1439,23 +1435,21 @@ final class MealsTests: XCTestCase {
             notes: "  ",
             timeZone: "UTC",
         )
-        XCTAssertEqual(draft?.item, .meal(id: "meal-1"))
-        XCTAssertEqual(draft?.amount, "1.5")
-        XCTAssertEqual(draft?.unit, "kg")
-        XCTAssertNil(draft?.notes)
-        XCTAssertNil(
-            MealLogDraftBuilder.makeDraft(
-                meal: massMeal,
-                date: date,
-                mealSlot: nil,
-                amount: "1",
-                unit: "serving",
-                timeZone: "UTC",
-            ),
-        )
+        #expect(draft?.item == .meal(id: "meal-1"))
+        #expect(draft?.amount == "1.5")
+        #expect(draft?.unit == "kg")
+        #expect(draft?.notes == nil)
+        #expect(MealLogDraftBuilder.makeDraft(
+            meal: massMeal,
+            date: date,
+            mealSlot: nil,
+            amount: "1",
+            unit: "serving",
+            timeZone: "UTC",
+        ) == nil)
     }
 
-    func testMealFlowStaleDirtyChangedAfterEditorPopDoesNotRelockDismissal() async throws {
+    @Test func mealFlowStaleDirtyChangedAfterEditorPopDoesNotRelockDismissal() async throws {
         let meal = makeMeal(id: "a", name: "Porridge")
         var flowState = MealFlow.State(context: context)
         flowState.list.phase = .loaded([meal])
@@ -1471,15 +1465,15 @@ final class MealsTests: XCTestCase {
             id: "a", name: meal.name, context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        let editorID = try XCTUnwrap(store.state.path.ids.first)
-        XCTAssertEqual(store.state.path.count, 1)
+        let editorID = try #require(store.state.path.ids.first)
+        #expect(store.state.path.count == 1)
 
         await store.send(.path(.element(
             id: editorID,
             action: .editor(.delegate(.dirtyChanged(true))),
         )))
-        XCTAssertTrue(store.state.hasDirtyEditor)
-        XCTAssertTrue(store.state.isDismissalLocked)
+        #expect(store.state.hasDirtyEditor)
+        #expect(store.state.isDismissalLocked)
 
         await store.send(.path(.element(
             id: editorID,
@@ -1487,26 +1481,27 @@ final class MealsTests: XCTestCase {
                 generation: generation, presentationID: presentationID,
             ))),
         )))
-        XCTAssertEqual(store.state.path.count, 0)
-        XCTAssertFalse(store.state.hasDirtyEditor)
-        XCTAssertFalse(store.state.isDismissalLocked)
+        #expect(store.state.path.count == 0)
+        #expect(!store.state.hasDirtyEditor)
+        #expect(!store.state.isDismissalLocked)
 
         // The popped editor's onDisappear recompute arrives late; it must
         // not resurrect the dirty flag and trap the sheet. (Reporting the
         // missing-element issue is expected here, as in TCA's own tests.)
-        XCTExpectFailure {
-            $0.compactDescription.contains("received an action for a missing element")
+        await withKnownIssue {
+            await store.send(.path(.element(
+                id: editorID,
+                action: .editor(.delegate(.dirtyChanged(true))),
+            )))
+        } matching: { issue in
+            issue.comments.contains { $0.rawValue.contains("received an action for a missing element") }
         }
-        await store.send(.path(.element(
-            id: editorID,
-            action: .editor(.delegate(.dirtyChanged(true))),
-        )))
-        XCTAssertFalse(store.state.hasDirtyEditor)
-        XCTAssertFalse(store.state.isDismissalLocked)
+        #expect(!store.state.hasDirtyEditor)
+        #expect(!store.state.isDismissalLocked)
         await store.finish()
     }
 
-    func testSelectingSecondMealLeavesOnePathElement() async throws {
+    @Test func selectingSecondMealLeavesOnePathElement() async throws {
         let first = makeMeal(id: "a", name: "Porridge")
         let second = makeMeal(id: "b", name: "Soup")
         var flowState = MealFlow.State(context: context)
@@ -1521,41 +1516,41 @@ final class MealsTests: XCTestCase {
             mealID: "a", context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        XCTAssertEqual(store.state.path.count, 1)
-        let firstID = try XCTUnwrap(store.state.path.ids.first)
+        #expect(store.state.path.count == 1)
+        let firstID = try #require(store.state.path.ids.first)
 
         await store.send(.list(.delegate(.openDetail(
             mealID: "b", context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        XCTAssertEqual(store.state.path.count, 1)
-        let secondID = try XCTUnwrap(store.state.path.ids.first)
-        XCTAssertNotEqual(secondID, firstID)
+        #expect(store.state.path.count == 1)
+        let secondID = try #require(store.state.path.ids.first)
+        #expect(secondID != firstID)
         guard let detail = store.state.path[id: secondID, case: \.detail] else {
-            XCTFail("expected detail for second meal")
+            Issue.record("expected detail for second meal")
             return
         }
-        XCTAssertEqual(detail.mealID, "b")
+        #expect(detail.mealID == "b")
 
         // Reselecting the open meal is ignored and keeps the same element.
         await store.send(.list(.delegate(.openDetail(
             mealID: "b", context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.ids.first, secondID)
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first == secondID)
         await store.finish()
     }
 
-    func testMealEditSaveReplacesDetailBeneathWithNewElement() async throws {
+    @Test func mealEditSaveReplacesDetailBeneathWithNewElement() async throws {
         let meal = makeMeal(id: "a", name: "Porridge")
         let saved = makeMeal(id: "a", name: "Porridge Edited")
         var flowState = MealFlow.State(context: context)
         flowState.list.phase = .loaded([meal])
         flowState.path.append(.detail(MealShow.State(context: context, mealID: "a")))
         flowState.path.append(.editor(MealForm.State(context: context, mode: .edit(id: "a"))))
-        let detailIDBefore = try XCTUnwrap(flowState.path.ids.first)
-        let editorIDBefore = try XCTUnwrap(flowState.path.ids.last)
+        let detailIDBefore = try #require(flowState.path.ids.first)
+        let editorIDBefore = try #require(flowState.path.ids.last)
         let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
             $0.mealsClient = makeListClient(list: { _ in [saved] })
             $0.uuid = .incrementing
@@ -1568,20 +1563,20 @@ final class MealsTests: XCTestCase {
                 saved, generation: generation, presentationID: presentationID,
             ))),
         )))
-        XCTAssertEqual(store.state.path.count, 1)
-        let newID = try XCTUnwrap(store.state.path.ids.first)
-        XCTAssertNotEqual(newID, detailIDBefore)
-        XCTAssertNotEqual(newID, editorIDBefore)
+        #expect(store.state.path.count == 1)
+        let newID = try #require(store.state.path.ids.first)
+        #expect(newID != detailIDBefore)
+        #expect(newID != editorIDBefore)
         guard let detail = store.state.path[id: newID, case: \.detail] else {
-            XCTFail("expected a replacement detail after edit save")
+            Issue.record("expected a replacement detail after edit save")
             return
         }
-        XCTAssertEqual(detail.mealID, "a")
-        XCTAssertFalse(store.state.hasDirtyEditor)
+        #expect(detail.mealID == "a")
+        #expect(!store.state.hasDirtyEditor)
         await store.finish()
     }
 
-    func testDeletingDetailBlocksReplacement() async throws {
+    @Test func deletingDetailBlocksReplacement() async throws {
         let first = makeMeal(id: "a", name: "Porridge")
         let second = makeMeal(id: "b", name: "Soup")
         var deleting = MealShow.State(context: context, mealID: "a")
@@ -1589,7 +1584,7 @@ final class MealsTests: XCTestCase {
         var flowState = MealFlow.State(context: context)
         flowState.list.phase = .loaded([first, second])
         flowState.path.append(.detail(deleting))
-        let detailID = try XCTUnwrap(flowState.path.ids.first)
+        let detailID = try #require(flowState.path.ids.first)
         let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
             $0.mealsClient = makeListClient()
             $0.uuid = .incrementing
@@ -1599,20 +1594,20 @@ final class MealsTests: XCTestCase {
             mealID: "b", context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.ids.first, detailID)
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first == detailID)
         guard let detail = store.state.path[id: detailID, case: \.detail] else {
-            XCTFail("expected the deleting detail to remain")
+            Issue.record("expected the deleting detail to remain")
             return
         }
-        XCTAssertEqual(detail.mealID, "a")
+        #expect(detail.mealID == "a")
 
         await store.send(.list(.delegate(.openEditor(
             id: "b", name: second.name, context: context.loggingContext(),
             generation: generation, presentationID: presentationID,
         ))))
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.ids.first, detailID)
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.ids.first == detailID)
         await store.finish()
     }
 }

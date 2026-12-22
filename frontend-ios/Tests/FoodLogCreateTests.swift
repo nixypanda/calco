@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private actor PostGate {
     private var didEnter = false
@@ -117,7 +118,8 @@ private final class DetailServiceFake: Sendable {
 }
 
 @MainActor
-final class FoodLogCreateTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class FoodLogCreateTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let accountID = "account-a"
     private let generation: UInt64 = 42
@@ -301,7 +303,7 @@ final class FoodLogCreateTests: XCTestCase {
         }
     }
 
-    func testSubmitSendsEditedPortionAndForwardsAuthoritativeLog() async {
+    @Test func submitSendsEditedPortionAndForwardsAuthoritativeLog() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-1",
@@ -342,7 +344,7 @@ final class FoodLogCreateTests: XCTestCase {
         )
 
         await load(store, service: service, slot: .dinner)
-        XCTAssertEqual(store.state.amount, "75")
+        #expect(store.state.amount == "75")
         await store.send(.shortcutSelected(NutritionQuantity(amount: "50", unit: "g"))) {
             $0.quantityWasEdited = true
             $0.formWasEdited = true
@@ -361,17 +363,17 @@ final class FoodLogCreateTests: XCTestCase {
         await sendSubmit(store, requestID: loadRequestID)
         await receiveSuccess(store, log: returnedLog, submissionID: "key-1", slot: .dinner)
 
-        XCTAssertEqual(requests.value.count, 1)
-        XCTAssertEqual(requests.value.first?.date, date)
-        XCTAssertEqual(requests.value.first?.mealSlot, .dinner)
-        XCTAssertEqual(requests.value.first?.amount, "50")
-        XCTAssertEqual(requests.value.first?.unit, "g")
-        XCTAssertEqual(requests.value.first?.notes, "after workout")
-        XCTAssertEqual(makeIDCount.value, 1)
-        XCTAssertEqual(store.state.lastSubmissionSuccess?.log, returnedLog)
+        #expect(requests.value.count == 1)
+        #expect(requests.value.first?.date == date)
+        #expect(requests.value.first?.mealSlot == .dinner)
+        #expect(requests.value.first?.amount == "50")
+        #expect(requests.value.first?.unit == "g")
+        #expect(requests.value.first?.notes == "after workout")
+        #expect(makeIDCount.value == 1)
+        #expect(store.state.lastSubmissionSuccess?.log == returnedLog)
     }
 
-    func testRetryReusesKeyUntilEditStartsNewSubmission() async {
+    @Test func retryReusesKeyUntilEditStartsNewSubmission() async {
         let service = DetailServiceFake()
         service.units = [
             FoodUnit(code: "g", name: "Gram"),
@@ -440,9 +442,9 @@ final class FoodLogCreateTests: XCTestCase {
                 $0.submit = .failed("Network down")
             }
         }
-        XCTAssertEqual(store.state.submitErrorMessage, "Network down")
-        XCTAssertEqual(requests.value.map { $0.idempotencyKey ?? "" }, ["key-1", "key-1"])
-        XCTAssertEqual(makeIDCount.value, 1)
+        #expect(store.state.submitErrorMessage == "Network down")
+        #expect(requests.value.map { $0.idempotencyKey ?? "" } == ["key-1", "key-1"])
+        #expect(makeIDCount.value == 1)
 
         await store.send(.amountChanged("200")) {
             $0.quantityWasEdited = true
@@ -457,22 +459,22 @@ final class FoodLogCreateTests: XCTestCase {
         )
         await receiveSuccess(store, log: log, submissionID: "key-2", slot: .breakfast)
 
-        XCTAssertEqual(makeIDCount.value, 2)
-        XCTAssertEqual(requests.value.map { $0.idempotencyKey ?? "" }, ["key-1", "key-1", "key-2"])
-        XCTAssertEqual(requests.value.map(\.amount), ["150", "150", "200"])
-        XCTAssertEqual(requests.value.map(\.unit), ["serving", "serving", "serving"])
-        XCTAssertEqual(requests.value.map(\.mealSlot), [.breakfast, .breakfast, .breakfast])
-        XCTAssertEqual(requests.value.map { $0.notes ?? "" }, ["keep this", "keep this", "keep this"])
+        #expect(makeIDCount.value == 2)
+        #expect(requests.value.map { $0.idempotencyKey ?? "" } == ["key-1", "key-1", "key-2"])
+        #expect(requests.value.map(\.amount) == ["150", "150", "200"])
+        #expect(requests.value.map(\.unit) == ["serving", "serving", "serving"])
+        #expect(requests.value.map(\.mealSlot) == [.breakfast, .breakfast, .breakfast])
+        #expect(requests.value.map { $0.notes ?? "" } == ["keep this", "keep this", "keep this"])
     }
 
-    func testInvalidAmountBlocksSubmit() async {
+    @Test func invalidAmountBlocksSubmit() async {
         for (value, isValid) in [
             ("1", true), ("1.5", true), ("1.23", true), ("1.234", true), ("33.333333", true),
             ("33.3333333", false), ("1.1234567", false),
             ("1.500", true), ("", false), ("0", false), ("-1", false),
             ("abc", false), ("1.2.3", false), ("NaN", false), ("Infinity", false),
         ] {
-            XCTAssertEqual(validateLogAmount(value) == nil, isValid, value)
+            #expect((validateLogAmount(value) == nil) == isValid, Comment(rawValue: value))
         }
 
         let service = DetailServiceFake()
@@ -491,32 +493,32 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .failed(expectedMessage)
         }
 
-        XCTAssertEqual(store.state.submitErrorMessage, expectedMessage)
-        XCTAssertTrue(service.requests.isEmpty)
+        #expect(store.state.submitErrorMessage == expectedMessage)
+        #expect(service.requests.isEmpty)
     }
 
-    func testLogAmountDisplayFormattingCapsTwoFractionDigitsButValidationAllowsSix() {
+    @Test func logAmountDisplayFormattingCapsTwoFractionDigitsButValidationAllowsSix() {
         // Display-only formatting rounds to two decimals; stored state keeps
         // the raw wire string and validation accepts up to six decimals.
-        XCTAssertEqual(normalizedLogAmountText("33.3333333"), "33.33")
-        XCTAssertEqual(normalizedLogAmountText("2.50"), "2.5")
-        XCTAssertEqual(normalizedLogAmountText("100"), "100")
-        XCTAssertEqual(normalizedLogAmountText("0.005"), "0.01")
-        XCTAssertEqual(normalizedLogAmountText("abc"), "abc")
-        XCTAssertFalse(hasMoreThanSixFractionDigits("1.234"))
-        XCTAssertFalse(hasMoreThanSixFractionDigits("1.23"))
-        XCTAssertFalse(hasMoreThanSixFractionDigits("1.500"))
-        XCTAssertFalse(hasMoreThanSixFractionDigits("33.333333"))
-        XCTAssertTrue(hasMoreThanSixFractionDigits("33.3333333"))
-        XCTAssertTrue(hasMoreThanSixFractionDigits("1.1234567"))
-        XCTAssertNotNil(parsePositiveLogAmount("33.333333"))
-        XCTAssertNil(parsePositiveLogAmount("33.3333333"))
-        XCTAssertEqual(DisplayNumberFormat.decimal("33.3333333"), "33.33")
-        XCTAssertEqual(DisplayNumberFormat.decimal("28.349523"), "28.35")
-        XCTAssertEqual(DisplayNumberFormat.decimal("0.000001"), "0")
+        #expect(normalizedLogAmountText("33.3333333") == "33.33")
+        #expect(normalizedLogAmountText("2.50") == "2.5")
+        #expect(normalizedLogAmountText("100") == "100")
+        #expect(normalizedLogAmountText("0.005") == "0.01")
+        #expect(normalizedLogAmountText("abc") == "abc")
+        #expect(!hasMoreThanSixFractionDigits("1.234"))
+        #expect(!hasMoreThanSixFractionDigits("1.23"))
+        #expect(!hasMoreThanSixFractionDigits("1.500"))
+        #expect(!hasMoreThanSixFractionDigits("33.333333"))
+        #expect(hasMoreThanSixFractionDigits("33.3333333"))
+        #expect(hasMoreThanSixFractionDigits("1.1234567"))
+        #expect(parsePositiveLogAmount("33.333333") != nil)
+        #expect(parsePositiveLogAmount("33.3333333") == nil)
+        #expect(DisplayNumberFormat.decimal("33.3333333") == "33.33")
+        #expect(DisplayNumberFormat.decimal("28.349523") == "28.35")
+        #expect(DisplayNumberFormat.decimal("0.000001") == "0")
     }
 
-    func testLoadResolvesDefaultsAcrossFoodShapes() async {
+    @Test func loadResolvesDefaultsAcrossFoodShapes() async {
         let cases: [(food: FoodDetail, units: [FoodUnit], amount: String, unit: String, available: [String])] = [
             (
                 FoodDetail(
@@ -552,16 +554,16 @@ final class FoodLogCreateTests: XCTestCase {
             let store = makeStore(foodID: expected.food.id, slot: .lunch, service: service)
             await load(store, service: service, slot: .lunch)
 
-            XCTAssertEqual(store.state.load, .loaded)
-            XCTAssertEqual(store.state.food?.name, expected.food.name)
-            XCTAssertEqual(store.state.amount, expected.amount)
-            XCTAssertEqual(store.state.unit, expected.unit)
-            XCTAssertEqual(store.state.mealSlot, .lunch)
-            XCTAssertEqual(store.state.availableUnits.map(\.code), expected.available)
+            #expect(store.state.load == .loaded)
+            #expect(store.state.food?.name == expected.food.name)
+            #expect(store.state.amount == expected.amount)
+            #expect(store.state.unit == expected.unit)
+            #expect(store.state.mealSlot == .lunch)
+            #expect(store.state.availableUnits.map(\.code) == expected.available)
         }
     }
 
-    func testLoadAndShortcutPreserveSixDecimalAmounts() async {
+    @Test func loadAndShortcutPreserveSixDecimalAmounts() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-1", name: "Food", defaultQuantity: "33.333333", defaultUnit: "g",
@@ -570,7 +572,7 @@ final class FoodLogCreateTests: XCTestCase {
         service.units = [FoodUnit(code: "g", name: "Grams")]
         let store = makeStore(service: service)
         await load(store, service: service)
-        XCTAssertEqual(store.state.amount, "33.333333")
+        #expect(store.state.amount == "33.333333")
 
         await store.send(.shortcutSelected(NutritionQuantity(amount: "28.349523", unit: "g"))) {
             $0.quantityWasEdited = true
@@ -578,11 +580,11 @@ final class FoodLogCreateTests: XCTestCase {
             $0.amount = "28.349523"
             $0.unit = "g"
         }
-        XCTAssertEqual(store.state.amount, "28.349523")
-        XCTAssertNil(store.state.amountValidationMessage)
+        #expect(store.state.amount == "28.349523")
+        #expect(store.state.amountValidationMessage == nil)
     }
 
-    func testLastUsedPrefillPreservesSixDecimalAmount() async {
+    @Test func lastUsedPrefillPreservesSixDecimalAmount() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-1", name: "Food", defaultQuantity: "100", defaultUnit: "g",
@@ -617,11 +619,11 @@ final class FoodLogCreateTests: XCTestCase {
             $0.amount = "28.349523"
             $0.unit = "g"
         }
-        XCTAssertEqual(store.state.amount, "28.349523")
-        XCTAssertNil(store.state.amountValidationMessage)
+        #expect(store.state.amount == "28.349523")
+        #expect(store.state.amountValidationMessage == nil)
     }
 
-    func testLoadAndSubmitFailuresSurfaceErrorsAndUnauthorizedExpiresSession() async {
+    @Test func loadAndSubmitFailuresSurfaceErrorsAndUnauthorizedExpiresSession() async {
         let messageService = DetailServiceFake()
         messageService.foodError = FoodDetailServiceError.failed("boom")
         let messageStore = makeStore(service: messageService)
@@ -633,8 +635,8 @@ final class FoodLogCreateTests: XCTestCase {
             $0.load = .failed("boom")
             $0.loadFailureMascot = .serverError
         }
-        XCTAssertEqual(messageStore.state.load, .failed("boom"))
-        XCTAssertNil(messageStore.state.food)
+        #expect(messageStore.state.load == .failed("boom"))
+        #expect(messageStore.state.food == nil)
 
         let sessionMessage = String(localized: "foodDetail.error.sessionExpired")
         let loadUnauthorized = DetailServiceFake()
@@ -649,7 +651,7 @@ final class FoodLogCreateTests: XCTestCase {
             $0.loadFailureMascot = .signedOut
         }
         await loadStore.receive(.delegate(.sessionExpired(generation: generation)))
-        XCTAssertEqual(loadStore.state.load, .failed(sessionMessage))
+        #expect(loadStore.state.load == .failed(sessionMessage))
 
         let submitService = DetailServiceFake()
         submitService.createError = FoodDetailServiceError.unauthorized
@@ -661,24 +663,24 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .failed(sessionMessage)
         }
         await submitStore.receive(.delegate(.sessionExpired(generation: generation)))
-        XCTAssertEqual(submitService.requests.count, 1)
-        XCTAssertNil(submitStore.state.lastSubmissionSuccess)
+        #expect(submitService.requests.count == 1)
+        #expect(submitStore.state.lastSubmissionSuccess == nil)
     }
 
-    func testSubmitGuardBlocksDoubleSubmitAndLatchesUntilDelivery() async {
+    @Test func submitGuardBlocksDoubleSubmitAndLatchesUntilDelivery() async {
         var state = FoodLogCreate.State(
             foodID: "food-1", date: date, generation: generation, accountID: accountID,
         )
-        XCTAssertFalse(state.canSubmit, "The bar must be disabled before the food loads.")
+        #expect(!state.canSubmit, "The bar must be disabled before the food loads.")
         state.load = .failed("offline")
-        XCTAssertFalse(state.canSubmit, "A failed load must disable the bar.")
+        #expect(!state.canSubmit, "A failed load must disable the bar.")
         state.load = .loaded
         state.loadedFood = .init(id: "food-1", name: "Food")
         state.amount = "100"
         state.unit = "g"
-        XCTAssertTrue(state.canSubmit)
+        #expect(state.canSubmit)
         state.submit = .succeeded
-        XCTAssertFalse(state.canSubmit, "A terminal success must keep the bar disabled.")
+        #expect(!state.canSubmit, "A terminal success must keep the bar disabled.")
 
         let service = DetailServiceFake()
         let gate = PostGate()
@@ -688,8 +690,8 @@ final class FoodLogCreateTests: XCTestCase {
 
         await sendSubmit(store, requestID: loadRequestID)
         await gate.entered()
-        XCTAssertTrue(store.state.isBusy)
-        XCTAssertFalse(store.state.canSubmit)
+        #expect(store.state.isBusy)
+        #expect(!store.state.canSubmit)
 
         await store.send(.submit)
         await store.send(.submit)
@@ -714,8 +716,8 @@ final class FoodLogCreateTests: XCTestCase {
             $0.hasPendingMutationDelivery = true
             $0.idempotencyKey = nil
         }
-        XCTAssertTrue(store.state.hasPendingMutationDelivery)
-        XCTAssertTrue(store.state.isBusy)
+        #expect(store.state.hasPendingMutationDelivery)
+        #expect(store.state.isBusy)
 
         await store.receive {
             guard case .delegate(.logged) = $0 else { return false }
@@ -723,13 +725,13 @@ final class FoodLogCreateTests: XCTestCase {
         } assert: {
             $0.hasPendingMutationDelivery = false
         }
-        XCTAssertFalse(store.state.hasPendingMutationDelivery)
-        XCTAssertFalse(store.state.isBusy)
-        XCTAssertFalse(store.state.canSubmit)
-        XCTAssertEqual(service.requests.count, 1)
+        #expect(!store.state.hasPendingMutationDelivery)
+        #expect(!store.state.isBusy)
+        #expect(!store.state.canSubmit)
+        #expect(service.requests.count == 1)
     }
 
-    func testNutritionPreviewScalesAndRequiresValidAmount() async {
+    @Test func nutritionPreviewScalesAndRequiresValidAmount() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-8", name: "Oats",
@@ -746,9 +748,9 @@ final class FoodLogCreateTests: XCTestCase {
             $0.amount = "50"
         }
         let preview = store.state.nutritionPreview
-        XCTAssertEqual(preview?.count, 1)
-        XCTAssertEqual(preview?.first?.code, "ENERGY_KCAL")
-        XCTAssertEqual(preview?.first?.amount, "200.0")
+        #expect(preview?.count == 1)
+        #expect(preview?.first?.code == "ENERGY_KCAL")
+        #expect(preview?.first?.amount == "200.0")
 
         let emptyService = DetailServiceFake()
         emptyService.food = FoodDetail(id: "food-9", name: "Salt")
@@ -761,6 +763,6 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .idle
             $0.amount = "abc"
         }
-        XCTAssertNil(empty.state.nutritionPreview)
+        #expect(empty.state.nutritionPreview == nil)
     }
 }
