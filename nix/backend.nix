@@ -72,7 +72,7 @@ rustPlatform.buildRustPackage {
   # Ship the migrations next to the binary for the module's migrate oneshot.
   postInstall = ''
     mkdir -p $out/share/calco
-    cp -r ${../backend/migrations/sqlite} $out/share/calco/migrations
+    cp -r ${../backend/migrations} $out/share/calco/migrations
   '';
 
   doCheck = false;

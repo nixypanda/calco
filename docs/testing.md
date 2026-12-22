@@ -240,7 +240,7 @@ If a mutation passes, the property or story is not testing what it claims.
 ## How Integration Tests Work
 
 - The crate exposes a library (`backend/src/lib.rs`) with `build_router(pool, config)`. `main.rs` is a thin shim that calls it; tests call the same function.
-- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh per-test SQLite database with the migrations from `backend/migrations/sqlite/`, hands the test the pool, and drops the database when the test passes.
+- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh per-test SQLite database with the migrations from `backend/migrations/`, hands the test the pool, and drops the database when the test passes.
 - The router is driven in-process via `tower::ServiceExt::oneshot` — no socket, no port binding.
 - The shared harness (`tests/common/mod.rs`) provides `app(pool)`, `bootstrap_admin`, `create_user_session`, and JSON request/response helpers.
 - MCP suites additionally use `tests/common/mcp.rs`: an `McpRequest` builder
@@ -436,7 +436,7 @@ Instrumented builds use a separate `target/llvm-cov-target/` directory, so the f
 
 ## Gotchas
 
-- Dev recipes default `DATABASE_URL` to `sqlite://data/calco.db?mode=rwc` and
+- Dev recipes default `DATABASE_URL` to `sqlite://data/calco.db` and
   `just migrate-backend` runs `sqlx` with `--no-dotenv`, so stale untracked
   `.env` or `backend/.env` files do not redirect migrations.
 - Catalog `Source` values are uppercase enums (`OFF`, `USDA`, `IFCT`, `INDB`, `USER`). Tests that stage imports must use those exact codes.

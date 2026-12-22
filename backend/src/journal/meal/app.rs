@@ -438,7 +438,6 @@ mod tests {
     #[derive(Clone, Copy, Debug)]
     enum ExpectedCreateMealError {
         Validation,
-        NotFound,
         MissingComponents,
     }
 
@@ -446,7 +445,6 @@ mod tests {
     fn assert_create_meal_error(expected: ExpectedCreateMealError, error: JournalError) {
         match (expected, error) {
             (ExpectedCreateMealError::Validation, JournalError::Validation(_)) => {}
-            (ExpectedCreateMealError::NotFound, JournalError::NotFound(_)) => {}
             (ExpectedCreateMealError::MissingComponents, JournalError::MissingComponents(_)) => {}
             (expected, error) => panic!("expected {expected:?}, got {error}"),
         }

@@ -17,7 +17,7 @@ importers/personal-data/
   -> user-facing APIs (foods, logs, meals)
 ```
 
-Database migrations live in `backend/migrations/sqlite/` and are applied explicitly with `sqlx-cli`.
+Database migrations live in `backend/migrations/` and are applied explicitly with `sqlx-cli`.
 
 ## Product Boundaries
 

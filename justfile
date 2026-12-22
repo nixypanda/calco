@@ -1,10 +1,14 @@
 # CalCo — Command runner
 #
-# Enter `nix develop` once, then run `just <command>`.
+# Enter `nix develop` once, then run `just <command>`. StretchCo's justfile has
+# the same sections and shared recipe names; keep them in step.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+default_database_url := "sqlite://data/calco.db"
 default_calco_config_file := justfile_directory() + "/assistant-config/opencode-go.toml"
+
+# --- Everything ---
 
 default:
     @just --list
@@ -13,7 +17,8 @@ default:
 shell:
     nix develop
 
-# Start the backend and frontend development servers.
+# Start the backend and frontend development servers (run
+# `just migrate-backend` once first).
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -37,15 +42,48 @@ check: check-backend check-frontend check-frontend-ios-format
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
 
-# Reset the SQLite dev database (delete the dev DB files and re-run migrations).
-db-reset:
-    rm -f data/calco.db data/calco.db-wal data/calco.db-shm data/calco.db-journal
+# --- Database ---
+
+# Run backend migrations. This is the only step that
+# creates the database file; the backend fails without it.
+migrate-backend:
     mkdir -p data
+    sqlx database create --no-dotenv --database-url "${DATABASE_URL:-{{ default_database_url }}}"
+    sqlx migrate run --source backend/migrations --no-dotenv --database-url "${DATABASE_URL:-{{ default_database_url }}}"
+
+# Reset the SQLite database behind DATABASE_URL (default: the dev database):
+# delete the file and its sidecars, then re-run migrations.
+db-reset:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    file="$(just db-file)"
+    echo "Resetting SQLite database at $file"
+    rm -f "$file" "$file-wal" "$file-shm" "$file-journal"
     just migrate-backend
 
-# Open a readable SQLite shell with helper views for the dev database.
+# Open a readable SQLite shell with helper views for the database.
 db-shell:
-    sqlite3 -init tools/sqlite/shell-init.sql data/calco.db
+    sqlite3 -init tools/sqlite/shell-init.sql "$(just db-file)"
+
+# Print the file behind DATABASE_URL. Fails rather than guessing, because
+# db-reset deletes whatever this prints.
+[private]
+db-file:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="${DATABASE_URL:-{{ default_database_url }}}"
+    case "$url" in
+        *:memory:* | *mode=memory*) file="" ;;
+        sqlite://*) file="${url#sqlite://}" ;;
+        sqlite:*) file="${url#sqlite:}" ;;
+        *) file="" ;;
+    esac
+    file="${file%%\?*}"
+    if [ -z "$file" ]; then
+        echo "DATABASE_URL is not a SQLite file URL" >&2
+        exit 1
+    fi
+    printf '%s\n' "$file"
 
 # Convert a UUID to a SQLite BLOB literal (or reverse with --reverse).
 [positional-arguments]
@@ -57,10 +95,20 @@ db-id *ARGS:
 db-ts *ARGS:
     @python3 tools/sqlite/db_helpers.py ts "$@"
 
+# Test the one-off admin merge script (also part of `test-sqlite-tools`).
+test-merge-admin:
+    python3 -m unittest discover -s tools/sqlite/tests -p 'test_merge_admin.py'
+
+# Run the SQLite tooling tests, including the admin merge script.
+test-sqlite-tools:
+    python3 -m unittest discover -s tools/sqlite/tests -p 'test_*.py'
+
+# --- Backend ---
+
 # Run the backend in development mode against the SQLite dev database.
 dev-backend:
     mkdir -p data
-    DATABASE_URL="${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}" \
+    DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" \
         CALCO_CONFIG_FILE="${CALCO_CONFIG_FILE:-{{ default_calco_config_file }}}" \
         cargo run --manifest-path backend/Cargo.toml
 
@@ -86,10 +134,7 @@ check-backend-format:
 coverage-backend:
     cargo llvm-cov --manifest-path backend/Cargo.toml
 
-# Run backend SQLite migrations against the dev database file.
-migrate-backend:
-    mkdir -p data
-    sqlx migrate run --source backend/migrations/sqlite --no-dotenv --database-url "${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}"
+# --- Web frontend ---
 
 # Start the web frontend development server.
 [working-directory("frontend-web")]
@@ -98,6 +143,79 @@ dev-frontend-web:
 
 # Backwards-compatible alias for `dev-frontend-web` (the web dev server).
 dev-frontend: dev-frontend-web
+
+# Build the frontend.
+[working-directory("frontend-web")]
+build-frontend:
+    npm run build
+
+# Run frontend tests.
+[working-directory("frontend-web")]
+test-frontend:
+    elm-test
+
+# Format frontend Elm sources.
+[working-directory("frontend-web")]
+format-frontend:
+    elm-format --yes src tests
+
+# Run all frontend checks.
+check-frontend: check-frontend-format check-frontend-line-length check-frontend-review build-frontend test-frontend
+
+check-frontend-format:
+    elm-format --validate frontend-web/src frontend-web/tests
+
+check-frontend-line-length:
+    @if rg -n '.{101,}' frontend-web/src frontend-web/tests; then \
+        echo "Elm lines above 100 columns found."; \
+        exit 1; \
+    else \
+        echo "Elm line length check passed."; \
+    fi
+
+[working-directory("frontend-web")]
+check-frontend-review:
+    elm-review
+
+# Run frontend coverage.
+[working-directory("frontend-web")]
+coverage-frontend:
+    npx --no-install elm-coverage src --tests tests --silent --elm-test "$(command -v elm-test)"
+
+# Regenerate frontend-web/generated/Translations from frontend-web/i18n/*.json.
+i18n: i18n2elm
+    mkdir -p frontend-web/generated
+    cd frontend-web/generated && ../../.cache/i18n2elm/i18n2elm ../i18n
+
+# Build and cache the i18n2elm escript from the pinned upstream release.
+[private]
+i18n2elm:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -x .cache/i18n2elm/i18n2elm ]; then
+        rm -rf .cache/i18n-to-elm
+        git clone --depth 1 --branch v0.5.0 \
+            https://github.com/dragonwasrobot/i18n-to-elm.git .cache/i18n-to-elm
+        # The pinned nixpkgs ships Elixir 1.20.0-rc.6, but the tool's `~> 1.20`
+        # requirement rejects pre-releases. Relax it so the RC is accepted.
+        perl -0pi -e 's/\@elixir_version "~> 1\.20"/\@elixir_version ">= 1.20.0-rc.0"/' \
+            .cache/i18n-to-elm/mix.exs
+        (cd .cache/i18n-to-elm && MIX_ENV=prod mix do deps.get, build)
+        mkdir -p .cache/i18n2elm
+        cp .cache/i18n-to-elm/i18n2elm .cache/i18n2elm/
+    fi
+
+# Capture the README light/dark screenshots (run `just dev` first).
+screenshots:
+    node docs/scripts/capture-readme-screenshots.mjs
+
+# Check skeleton layout stability (run `just dev` first; Phone/report-only by
+# default). Set CALCO_* credentials and pass flags through, e.g.
+#   just check-skeleton-layout --viewport desktop
+check-skeleton-layout *ARGS:
+    node docs/scripts/check-skeleton-stability.mjs {{ARGS}}
+
+# --- Native frontend ---
 
 # Build and run the native iOS app on the iPhone 13 mini (mini).
 dev-frontend-ios LABEL:
@@ -147,80 +265,7 @@ check-frontend-ios-lint:
 scan-frontend-ios-unused *ARGS:
     python3 frontend-ios/scripts/scan_unused.py {{ARGS}}
 
-# Capture the README light/dark screenshots (run `just dev` first).
-screenshots:
-    node docs/scripts/capture-readme-screenshots.mjs
-
-# Check skeleton layout stability (run `just dev` first; Phone/report-only by
-# default). Set CALCO_* credentials and pass flags through, e.g.
-#   just check-skeleton-layout --viewport desktop
-check-skeleton-layout *ARGS:
-    node docs/scripts/check-skeleton-stability.mjs {{ARGS}}
-
-# Build the frontend.
-[working-directory("frontend-web")]
-build-frontend:
-    npm run build
-
-# Run the SQLite tooling tests, including the admin merge script.
-test-sqlite-tools:
-    python3 -m unittest discover -s tools/sqlite/tests -p 'test_*.py'
-
-# Run frontend tests.
-[working-directory("frontend-web")]
-test-frontend:
-    elm-test
-
-# Format frontend Elm sources.
-[working-directory("frontend-web")]
-format-frontend:
-    elm-format --yes src tests
-
-# Regenerate frontend-web/generated/Translations from frontend-web/i18n/*.json.
-i18n: i18n2elm
-    mkdir -p frontend-web/generated
-    cd frontend-web/generated && ../../.cache/i18n2elm/i18n2elm ../i18n
-
-# Build and cache the i18n2elm escript from the pinned upstream release.
-[private]
-i18n2elm:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ ! -x .cache/i18n2elm/i18n2elm ]; then
-        rm -rf .cache/i18n-to-elm
-        git clone --depth 1 --branch v0.5.0 \
-            https://github.com/dragonwasrobot/i18n-to-elm.git .cache/i18n-to-elm
-        # The pinned nixpkgs ships Elixir 1.20.0-rc.6, but the tool's `~> 1.20`
-        # requirement rejects pre-releases. Relax it so the RC is accepted.
-        perl -0pi -e 's/\@elixir_version "~> 1\.20"/\@elixir_version ">= 1.20.0-rc.0"/' \
-            .cache/i18n-to-elm/mix.exs
-        (cd .cache/i18n-to-elm && MIX_ENV=prod mix do deps.get, build)
-        mkdir -p .cache/i18n2elm
-        cp .cache/i18n-to-elm/i18n2elm .cache/i18n2elm/
-    fi
-
-# Run all frontend checks.
-check-frontend: check-frontend-format check-frontend-line-length check-frontend-review build-frontend test-frontend
-
-check-frontend-format:
-    elm-format --validate frontend-web/src frontend-web/tests
-
-check-frontend-line-length:
-    @if rg -n '.{101,}' frontend-web/src frontend-web/tests; then \
-        echo "Elm lines above 100 columns found."; \
-        exit 1; \
-    else \
-        echo "Elm line length check passed."; \
-    fi
-
-[working-directory("frontend-web")]
-check-frontend-review:
-    elm-review
-
-# Run frontend coverage.
-[working-directory("frontend-web")]
-coverage-frontend:
-    npx --no-install elm-coverage src --tests tests --silent --elm-test "$(command -v elm-test)"
+# --- Import tools ---
 
 # Lint and type-check data-source import tools.
 [working-directory("tools/importers/data-sources")]

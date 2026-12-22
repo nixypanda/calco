@@ -44,7 +44,7 @@ async fn log_product(router: &axum::Router, cookie: &str, product_id: &str, date
     let _: Value = post_json(router, "/api/logs", cookie, &payload, StatusCode::CREATED).await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;

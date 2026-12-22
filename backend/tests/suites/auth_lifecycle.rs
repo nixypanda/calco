@@ -3,7 +3,7 @@ use axum::http::{Method, StatusCode, header};
 use calco_backend::db::DbPool;
 use serde_json::{Value, json};
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     let router = app(pool).await;
 
@@ -62,7 +62,7 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     assert_eq!(login_response["profile"], bootstrap_response["profile"]);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn auth_validation_errors_map_to_bad_request(pool: DbPool) {
     let router = app(pool).await;
 
@@ -123,7 +123,7 @@ async fn auth_validation_errors_map_to_bad_request(pool: DbPool) {
     assert_eq!(body["error"]["code"], "invalid_password");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn admin_user_workflows_disable_enable_reset_password(pool: DbPool) {
     let router = app(pool).await;
     let admin_cookie = bootstrap_admin(&router).await;
@@ -297,7 +297,7 @@ async fn admin_user_workflows_disable_enable_reset_password(pool: DbPool) {
     assert_eq!(final_detail["status"], "active");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn admin_uses_the_app_with_their_own_data(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -312,7 +312,7 @@ async fn admin_uses_the_app_with_their_own_data(pool: DbPool) {
     assert_eq!(user_logs["items"], json!([]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn admin_cannot_be_disabled(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -337,7 +337,7 @@ async fn admin_cannot_be_disabled(pool: DbPool) {
 
 #[sqlx::test(migrations = false)]
 async fn migration_gives_only_profileless_admins_a_profile(pool: DbPool) {
-    let migrator = sqlx::migrate!("migrations/sqlite");
+    let migrator = sqlx::migrate!();
     let baseline = migrator.iter().next().expect("baseline migration");
     sqlx::raw_sql(baseline.sql.clone())
         .execute(&pool)
@@ -353,7 +353,7 @@ async fn migration_gives_only_profileless_admins_a_profile(pool: DbPool) {
     .await
     .expect("seed identities");
 
-    let backfill = include_str!("../../migrations/sqlite/0002_admin_profiles.sql");
+    let backfill = include_str!("../../migrations/0002_admin_profiles.sql");
     for _ in 0..2 {
         sqlx::raw_sql(backfill)
             .execute(&pool)

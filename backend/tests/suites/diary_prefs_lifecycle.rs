@@ -33,7 +33,7 @@ async fn stored_diary_stamps(pool: &DbPool, user_id: Uuid) -> (DbTimestamp, DbTi
         .expect("stored diary preference timestamps")
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_prefs_save_and_reload(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -58,7 +58,7 @@ async fn diary_prefs_save_and_reload(pool: DbPool) {
     assert_eq!(fetched["enabled_meal_slots"], json!(["breakfast", "lunch"]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_prefs_canonical_order_dedupe_and_raw_children(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -115,7 +115,7 @@ async fn diary_prefs_canonical_order_dedupe_and_raw_children(pool: DbPool) {
     assert_eq!(fetched["enabled_meal_slots"], json!(["lunch"]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_prefs_reject_empty_and_unknown_slots_without_touching_stored(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -154,7 +154,7 @@ async fn diary_prefs_reject_empty_and_unknown_slots_without_touching_stored(pool
     assert_eq!(fetched["enabled_meal_slots"], json!(["breakfast"]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_prefs_corrupt_parent_without_children_is_error_not_defaults(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -188,7 +188,7 @@ async fn diary_prefs_corrupt_parent_without_children_is_error_not_defaults(pool:
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_prefs_are_isolated_per_user(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;

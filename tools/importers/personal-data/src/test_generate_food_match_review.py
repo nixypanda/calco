@@ -812,7 +812,6 @@ BASELINE_SQL = (
     Path(__file__).resolve().parents[4]
     / "backend"
     / "migrations"
-    / "sqlite"
     / "0001_baseline.sql"
 )
 FIXED_TS = to_db_ts(datetime(2026, 1, 1, tzinfo=UTC))

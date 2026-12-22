@@ -41,14 +41,14 @@ infra/db -> domain ports
 
 ## Database Rules
 
-- The dev database is the SQLite file `data/calco.db` (`DATABASE_URL=sqlite://data/calco.db?mode=rwc`). `just dev-backend` runs `cargo run` against it.
+- The dev database is the SQLite file `data/calco.db` (`DATABASE_URL=sqlite://data/calco.db`). `just dev-backend` runs `cargo run` against it.
 - ids are 16-byte BLOBs. Never compare them to text; use `X'…'` literals or `just db-id`. An empty result for a pasted id is a query bug until proven otherwise.
 - timestamps are integer microseconds since epoch. Read with `datetime(x/1e6,'unixepoch','subsec')`; filter with `unixepoch('2026-12-01','subsec')*1000000`. Never compare timestamp columns to date strings.
 - single writer: never hold a write transaction across an `await` on network I/O. (Single writer / single-writer/no-network-await rule.)
 
 ## Migrations
 
-Migrations live in `migrations/sqlite/` and are applied explicitly with
+Migrations live in `migrations/` and are applied explicitly with
 `just migrate-backend` (from the repo root, against `data/calco.db`).
 `just db-reset` recreates that file and `just db-shell` opens it with helper
 views. Never edit an applied migration: sqlx checksums each file, so add a new
@@ -59,7 +59,7 @@ one instead.
 Unit tests are inline under `#[cfg(test)] mod tests` with manual mock
 repositories. Integration suites live in `tests/suites/`, compiled into the
 single `all` test target, and use `#[sqlx::test(migrations =
-"migrations/sqlite")]`, which gives each test a fresh SQLite database. No
+"migrations")]`, which gives each test a fresh SQLite database. No
 database service is needed.
 
 ```bash

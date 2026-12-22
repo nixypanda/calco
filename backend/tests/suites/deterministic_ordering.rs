@@ -138,7 +138,7 @@ fn ids_in_order(items: &[Value]) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn catalog_nutrient_and_custom_food_orders(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -194,7 +194,7 @@ async fn catalog_nutrient_and_custom_food_orders(pool: DbPool) {
     assert_eq!(summary_codes, EXPECTED_CODES);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn food_log_list_detail_and_create_nutrient_order(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -270,7 +270,7 @@ async fn food_log_list_detail_and_create_nutrient_order(pool: DbPool) {
     assert_codes(&created_log["nutrients"], &EXPECTED_CODES);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn ad_hoc_log_create_response_nutrients_use_canonical_order(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -302,7 +302,7 @@ async fn ad_hoc_log_create_response_nutrients_use_canonical_order(pool: DbPool) 
     assert_codes(&created["nutrients"], &EXPECTED_CODES);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn meal_list_component_and_nutrient_order(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -370,7 +370,7 @@ async fn meal_list_component_and_nutrient_order(pool: DbPool) {
     assert_codes(&nutrients["nutrients"], &EXPECTED_CODES);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn auth_list_tie_breaks(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -461,7 +461,7 @@ async fn auth_list_tie_breaks(pool: DbPool) {
     assert_eq!(listed_user_ids, expected_user_ids);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_errors_created_at_then_id(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;

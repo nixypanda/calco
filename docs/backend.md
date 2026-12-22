@@ -739,11 +739,11 @@ Bearer API key only. See [MCP Transport](#mcp-transport) and
 Dev setup uses the SQLite file `data/calco.db`:
 
 ```bash
-DATABASE_URL=sqlite://data/calco.db?mode=rwc just migrate-backend
+DATABASE_URL=sqlite://data/calco.db just migrate-backend
 ```
 
-Migrations live in `backend/migrations/sqlite/`. The baseline is
-`backend/migrations/sqlite/0001_baseline.sql`, applied from the repository root
+Migrations live in `backend/migrations/`. The baseline is
+`backend/migrations/0001_baseline.sql`, applied from the repository root
 by `just migrate-backend` and recorded in `_sqlx_migrations`. `just db-reset`
 recreates the dev file and `just db-shell` opens it with session-local helper
 views.

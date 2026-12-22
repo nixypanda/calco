@@ -30,8 +30,8 @@ Apply migrations:
 just migrate-backend
 ```
 
-Reset the SQLite dev data (deletes only `data/calco.db`, its sidecars, then
-re-applies migrations):
+Reset the SQLite database behind `DATABASE_URL` (by default `data/calco.db`):
+delete the file and its sidecars, then re-apply migrations:
 
 ```bash
 just db-reset
@@ -67,7 +67,7 @@ Required environment (the dev recipes supply this default when `DATABASE_URL`
 is unset):
 
 ```text
-DATABASE_URL=sqlite://data/calco.db?mode=rwc
+DATABASE_URL=sqlite://data/calco.db
 ```
 
 An exported `DATABASE_URL` from your shell, direnv, or IDE overrides the
@@ -104,12 +104,12 @@ Untracked `.env` files are not needed for the dev recipes.
 Run:
 
 ```bash
-just migrate-backend
+just migrate-backend   # creates the database; the backend fails without it
 just dev-backend
 ```
 
 The backend listens on port `3001` by default and uses
-`sqlite://data/calco.db?mode=rwc` unless `DATABASE_URL` is overridden.
+`sqlite://data/calco.db` unless `DATABASE_URL` is overridden.
 
 Build:
 
@@ -207,7 +207,7 @@ address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
 
 ## Database Migrations
 
-Migrations live in `backend/migrations/sqlite/`. Run dev migrations separately
+Migrations live in `backend/migrations/`. Run dev migrations separately
 from app startup:
 
 ```bash
@@ -215,8 +215,8 @@ just migrate-backend
 ```
 
 The SQLite migration set is the baseline in
-`backend/migrations/sqlite/0001_baseline.sql`, applied by `sqlx migrate run
---source backend/migrations/sqlite` from the repository root and recorded in
+`backend/migrations/0001_baseline.sql`, applied by `sqlx migrate run
+--source backend/migrations` from the repository root and recorded in
 `_sqlx_migrations`.
 
 ## Internationalization

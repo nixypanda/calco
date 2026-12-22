@@ -119,7 +119,7 @@ fn ad_hoc_log(
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn constraint_violations_classify_to_domain_errors(pool: DbPool) {
     let now = DbTimestamp::now();
 
@@ -215,7 +215,7 @@ async fn constraint_violations_classify_to_domain_errors(pool: DbPool) {
     assert_eq!(surviving, 0, "failed CHECK insert must not survive");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn idempotency_fk_and_check_errors_map_to_domain_errors(pool: DbPool) {
     // Journal duplicate idempotency key -> DuplicateIdempotencyKey.
     let (_identity_id, user_id) = seed_identity_and_profile(&pool, "error-mapping-journal").await;

@@ -51,7 +51,7 @@ class FlakeAndCliTests(unittest.TestCase):
                     "migrate",
                     "run",
                     "--source",
-                    "backend/migrations/sqlite",
+                    "backend/migrations",
                     "--database-url",
                     f"sqlite://{db.resolve()}",
                 ]
@@ -81,7 +81,7 @@ class FlakeAndCliTests(unittest.TestCase):
                     "migrate",
                     "info",
                     "--source",
-                    "backend/migrations/sqlite",
+                    "backend/migrations",
                     "--database-url",
                     f"sqlite://{db.resolve()}",
                 ]
@@ -95,8 +95,9 @@ class FlakeAndCliTests(unittest.TestCase):
         start = flake.index("devShells.default")
         dev_shell = flake[start:]
         self.assertRegex(dev_shell, r"\bsqlite\b")
-        self.assertIn("sqlx-cli.overrideAttrs", dev_shell)
-        self.assertIn("pkgs.sqlite", dev_shell)
+        self.assertIn("sqlxCli", dev_shell)
+        self.assertIn("sqlx-cli.overrideAttrs", flake)
+        self.assertIn("pkgs.sqlite", flake)
         hook_start = dev_shell.index("shellHook")
         shell_hook = dev_shell[hook_start:]
         for name in ("up", "wait", "down"):
@@ -146,11 +147,11 @@ class DocsStaticTests(unittest.TestCase):
     def test_required_sqlite_doc_text(self) -> None:
         required = {
             "AGENTS.md": (
-                "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
+                "DATABASE_URL=sqlite://data/calco.db",
                 "just migrate-backend",
             ),
             "docs/local-development.md": (
-                "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
+                "DATABASE_URL=sqlite://data/calco.db",
                 "just db-shell",
                 "just migrate-backend",
             ),

@@ -568,7 +568,7 @@ mod tests {
         )
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_and_update_persist_supplied_timestamps_and_component_order(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-sentinel").await;
         let first_product = seed_product(&pool, user_id, "First").await;
@@ -668,7 +668,7 @@ mod tests {
         .expect("valid meal")
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_all_names_is_empty_for_empty_table(pool: DbPool) {
         let repository = SqliteMealRepo::new(pool.clone());
         assert!(
@@ -677,7 +677,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_all_names_returns_every_meal_id_and_name(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-list-names").await;
         let first_product = seed_product(&pool, user_id, "First").await;
@@ -707,7 +707,7 @@ mod tests {
         assert_eq!(found, expected);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_ids_loads_components(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-list-by-ids").await;
         let first_product = seed_product(&pool, user_id, "First").await;
@@ -735,7 +735,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_ids_omits_missing_ids(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-list-missing").await;
         let product = seed_product(&pool, user_id, "Product").await;
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(found[0].id, meal.id);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_ids_returns_empty_for_empty_input(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-list-empty").await;
         let product = seed_product(&pool, user_id, "Product").await;
@@ -771,7 +771,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_ids_omits_deleted_meals(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-list-deleted").await;
         let product = seed_product(&pool, user_id, "Product").await;

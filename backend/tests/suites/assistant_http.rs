@@ -151,7 +151,7 @@ fn draft_request(cookie: Option<&str>) -> Request<Body> {
     )
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn routes_require_user_auth_and_expose_text_only_status(pool: DbPool) {
     let router = app_with_assistant(
         pool,
@@ -184,7 +184,7 @@ async fn routes_require_user_auth_and_expose_text_only_status(pool: DbPool) {
     assert_eq!(foods["items"], json!([]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn disabled_malformed_and_provider_failures_are_safe(pool: DbPool) {
     let disabled = app_with_assistant(pool.clone(), AssistantComponents::disabled()).await;
     let (_, user) = bootstrap_and_user(&disabled).await;
@@ -225,7 +225,7 @@ async fn disabled_malformed_and_provider_failures_are_safe(pool: DbPool) {
     assert!(!text.contains("model"));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn multipart_limits_and_text_only_boundary_are_enforced(pool: DbPool) {
     let router = app_with_assistant(
         pool,
@@ -272,7 +272,7 @@ async fn multipart_limits_and_text_only_boundary_are_enforced(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn valid_photo_is_sanitized_and_reaches_the_model(pool: DbPool) {
     struct ImageObservingModel(Arc<Mutex<Vec<(usize, &'static str)>>>);
 
@@ -336,7 +336,7 @@ async fn valid_photo_is_sanitized_and_reaches_the_model(pool: DbPool) {
     assert!(observed[0].0 > 0);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn image_transport_rejects_invalid_and_excess_photos(pool: DbPool) {
     let router = app_with_assistant(
         pool,
@@ -398,7 +398,7 @@ async fn image_transport_rejects_invalid_and_excess_photos(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn real_catalog_vocabulary_reaches_model_and_trusted_draft_is_submittable(pool: DbPool) {
     let nutrient = |code: &str, amount: i64| {
         DraftNutrient::new(code.into(), Amount::from_scaled(amount, 0)).unwrap()
@@ -484,7 +484,7 @@ async fn real_catalog_vocabulary_reaches_model_and_trusted_draft_is_submittable(
     assert_eq!(persisted["servings"][0]["unit"], "cup");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn per_user_rate_limit_returns_retry_after(pool: DbPool) {
     let router = app_with_assistant(
         pool,

@@ -8,7 +8,7 @@ use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_lifecycle_happy_path(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -145,7 +145,7 @@ async fn import_lifecycle_happy_path(pool: DbPool) {
     assert_eq!(yogurt["visibility"], "global");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_commit_records_errors_for_unknown_nutrient(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -261,7 +261,7 @@ async fn count_import_errors_for(
     .expect("count import errors")
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn duplicate_import_errors_suppressed_for_equivalent_raw_payload_json(pool: DbPool) {
     use calco_backend::import::domain::{ImportErrorRecord, ImportJob, ImportRepo};
     use calco_backend::import::infra::db::SqliteImportRepo;
@@ -379,7 +379,7 @@ async fn duplicate_import_errors_suppressed_for_equivalent_raw_payload_json(pool
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn large_batch_of_identical_validation_errors_dedups_to_one_row(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -430,7 +430,7 @@ async fn large_batch_of_identical_validation_errors_dedups_to_one_row(pool: DbPo
     assert_eq!(items[0]["row_number"], 1);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_errors_keep_transaction_then_insertion_order(pool: DbPool) {
     use calco_backend::import::domain::{ImportErrorRecord, ImportJob, ImportRepo};
     use calco_backend::import::infra::db::SqliteImportRepo;
@@ -560,7 +560,7 @@ async fn import_errors_keep_transaction_then_insertion_order(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_commit_orders_servings_and_errors_in_rust_byte_order(pool: DbPool) {
     const DIVERGENT: [&str; 8] = ["Z", "a", "a-b", "a_b", "ab", "B", "b", "é"];
     const EXPECTED: [&str; 8] = ["B", "Z", "a", "a-b", "a_b", "ab", "b", "é"];
@@ -718,7 +718,7 @@ async fn import_commit_orders_servings_and_errors_in_rust_byte_order(pool: DbPoo
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn running_import_can_be_committed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -765,7 +765,7 @@ async fn running_import_can_be_committed(pool: DbPool) {
     assert_eq!(committed["status"], "committed");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -808,7 +808,7 @@ async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     assert!(items[0]["row_number"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn validation_failure_marks_import_failed(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -871,7 +871,7 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn committed_import_is_not_replayed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -940,7 +940,7 @@ async fn staged_child_categories(pool: &DbPool, import_uuid: uuid::Uuid) -> Vec<
     .expect("staged child rows")
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1050,7 +1050,7 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1151,7 +1151,7 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
     assert_eq!(product["categories"], json!(["second-cat"]));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1231,7 +1231,7 @@ async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;

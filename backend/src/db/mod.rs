@@ -26,15 +26,17 @@ pub const QB: sea_query::SqliteQueryBuilder = sea_query::SqliteQueryBuilder;
 
 /// Construct the production database pool.
 ///
-/// A small pool that opens/creates the SQLite database file with foreign keys enforced on every connection, WAL journaling, NORMAL
-/// synchronous mode, and a 5 second busy timeout.
+/// A small pool with foreign keys enforced on every connection, WAL journaling,
+/// NORMAL synchronous mode, and a 5 second busy timeout. A missing database file
+/// is an error: only the explicit migration step creates it, so a wrong
+/// `DATABASE_URL` cannot silently start the app on an empty database.
 pub async fn connect_pool(database_url: &str) -> Result<DbPool, sqlx::Error> {
     use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
     use std::str::FromStr;
     use std::time::Duration;
 
     let options = SqliteConnectOptions::from_str(database_url)?
-        .create_if_missing(true)
+        .create_if_missing(false)
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)

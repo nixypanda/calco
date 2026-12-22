@@ -8,8 +8,8 @@
 - Native frontend: SwiftUI + TCA for iOS/iPadOS (`frontend-ios/`, see
   `frontend-ios/AGENTS.md`).
 - Database: SQLite file at `data/calco.db`
-  (`DATABASE_URL=sqlite://data/calco.db?mode=rwc`); migrations in
-  `backend/migrations/sqlite/`, applied with `just migrate-backend`. No Docker
+  (`DATABASE_URL=sqlite://data/calco.db`); migrations in
+  `backend/migrations/`, applied with `just migrate-backend`. No Docker
   or database service.
 - Commands are `just` recipes. Enter `nix develop` once and run `just ...`
   inside that persistent development shell.

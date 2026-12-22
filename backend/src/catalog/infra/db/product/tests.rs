@@ -217,7 +217,7 @@ async fn insert_serving_row(
     .expect("insert product serving row");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-serving-order").await;
     let created_at = timestamp(2, 8);
@@ -273,7 +273,7 @@ async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
     assert_eq!(custom_foods[0].categories, sorted_categories);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn list_search_candidates_by_ids_returns_sorted_categories(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-history-recency").await;
     let created_at = timestamp(1, 8);
@@ -316,7 +316,7 @@ async fn list_search_candidates_by_ids_returns_sorted_categories(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn list_search_candidates_by_ids_applies_category_filters_and_skips_deleted_and_unknown(
     pool: DbPool,
 ) {
@@ -417,7 +417,7 @@ async fn list_search_candidates_by_ids_applies_category_filters_and_skips_delete
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn list_search_candidates_by_ids_returns_empty_for_empty_ids(pool: DbPool) {
     let repository = SqliteProductRepo::new(pool.clone());
     pool.close().await;
@@ -429,7 +429,7 @@ async fn list_search_candidates_by_ids_returns_empty_for_empty_ids(pool: DbPool)
     assert!(rows.is_empty());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn list_search_candidates_by_ids_queries_every_chunk(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-by-ids-chunks").await;
     let created_at = timestamp(5, 8);
@@ -479,7 +479,7 @@ async fn list_search_candidates_by_ids_queries_every_chunk(pool: DbPool) {
 
 /// Reads, search filters, history candidates and category counts follow
 /// the child-table category set.
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn reads_search_and_counts_source_from_child_categories(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "child-categories").await;
     let created_at = timestamp(3, 8);
@@ -689,7 +689,7 @@ fn sentinel(year: i32, micros: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + chrono::Duration::microseconds(micros)
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-sentinel-create").await;
     let created_at = sentinel(2020, 123_456);
@@ -787,7 +787,7 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
     assert_eq!(serving_row.1, DbTimestamp::from_datetime(created_at));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn create_with_unknown_nutrient_code_is_a_validation_error(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-unknown-nutrient").await;
     let product = product_fixture(
@@ -825,7 +825,7 @@ async fn create_with_unknown_nutrient_code_is_a_validation_error(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn external_upsert_preserves_created_at_and_advances_updated_at_only_when_changed(
     pool: DbPool,
 ) {
@@ -992,7 +992,7 @@ async fn upsert_probe(
         .unwrap()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn upsert_detects_null_transitions_on_nullable_scalars(pool: DbPool) {
     let initial = product_fixture(
         Uuid::new_v4(),
@@ -1102,7 +1102,7 @@ async fn upsert_detects_null_transitions_on_nullable_scalars(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn category_only_change_stamps_transaction_time_and_leaves_new_rows_alone(pool: DbPool) {
     let repository = SqliteProductRepo::new(pool.clone());
     let external_origin = |source_id: &str| ProductOrigin::External {
@@ -1193,7 +1193,7 @@ async fn category_only_change_stamps_transaction_time_and_leaves_new_rows_alone(
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-sentinel-update").await;
     let created_at = sentinel(2020, 111_222);
@@ -1296,7 +1296,7 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn list_by_ids_loads_full_aggregates_and_omits_missing_and_deleted(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-list-by-ids").await;
     let repository = SqliteProductRepo::new(pool.clone());

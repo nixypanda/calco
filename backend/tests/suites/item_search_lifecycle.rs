@@ -323,7 +323,7 @@ fn find_item<'a>(body: &'a Value, kind: &str, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("{kind} {id} missing from {body}"))
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn all_scope_returns_matching_meals_and_products_with_wire_shape(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -416,7 +416,7 @@ async fn all_scope_returns_matching_meals_and_products_with_wire_shape(pool: DbP
     assert_eq!(per_100g.get("fiber_g"), Some(&Value::Null));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn meal_without_total_quantity_serializes_the_key_as_null(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -442,7 +442,7 @@ async fn meal_without_total_quantity_serializes_the_key_as_null(pool: DbPool) {
     assert_eq!(meal.get("total_quantity"), Some(&Value::Null));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn all_scope_equal_tier_meal_sorts_before_product(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -469,7 +469,7 @@ async fn all_scope_equal_tier_meal_sorts_before_product(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn all_scope_name_prefix_product_sorts_above_equal_similarity_meal(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -501,7 +501,7 @@ async fn all_scope_name_prefix_product_sorts_above_equal_similarity_meal(pool: D
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn history_scope_orders_both_kinds_by_recency_and_hydrates_last_used(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -545,7 +545,7 @@ async fn history_scope_orders_both_kinds_by_recency_and_hydrates_last_used(pool:
     assert_string_amount(&product_last_used["quantity"]["amount"], "100");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn last_used_is_present_only_in_history_scope(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -583,7 +583,7 @@ async fn last_used_is_present_only_in_history_scope(pool: DbPool) {
     assert_eq!(my_meals["items"][0]["meal"]["id"], meal_id);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn all_scope_category_filter_with_empty_text_returns_products_and_no_meals(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -609,7 +609,7 @@ async fn all_scope_category_filter_with_empty_text_returns_products_and_no_meals
     assert!(body["next_offset"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn all_scope_exclude_category_filter_keeps_meals(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -653,7 +653,7 @@ async fn all_scope_exclude_category_filter_keeps_meals(pool: DbPool) {
     assert!(body.get("next_offset").is_some());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_meals_scope_with_include_category_filter_returns_empty_page(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -678,7 +678,7 @@ async fn my_meals_scope_with_include_category_filter_returns_empty_page(pool: Db
     assert_eq!(body, json!({ "items": [], "next_offset": null }));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn empty_query_without_filters_returns_empty_page_in_all_and_history(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -703,7 +703,7 @@ async fn empty_query_without_filters_returns_empty_page_in_all_and_history(pool:
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_foods_scope_text_searches_custom_products_only(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -724,7 +724,7 @@ async fn my_foods_scope_text_searches_custom_products_only(pool: DbPool) {
     assert!(body["items"][0]["last_used"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_meals_scope_text_searches_meals_only(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -748,7 +748,7 @@ async fn my_meals_scope_text_searches_meals_only(pool: DbPool) {
     assert!(body["items"][0]["last_used"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_foods_browse_orders_custom_foods_a_to_z_and_excludes_barcoded_external(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -796,7 +796,7 @@ fn bulk_names(start: usize, end: usize) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_foods_browse_pages_with_next_offset_and_200_ceiling(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, _user) = bootstrap_and_user(&router).await;
@@ -890,7 +890,7 @@ async fn my_foods_browse_pages_with_next_offset_and_200_ceiling(pool: DbPool) {
     assert!(body["next_offset"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn my_meals_browse_pages_with_next_offset(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -941,7 +941,7 @@ async fn my_meals_browse_pages_with_next_offset(pool: DbPool) {
     assert!(body["items"][0]["last_used"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn degraded_meal_has_null_nutrition_summary_and_neighbours_stay_hydrated(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -990,7 +990,7 @@ async fn degraded_meal_has_null_nutrition_summary_and_neighbours_stay_hydrated(p
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn limit_is_clamped_between_one_and_fifty(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -1046,7 +1046,7 @@ async fn limit_is_clamped_between_one_and_fifty(pool: DbPool) {
     assert_eq!(body["next_offset"], 25);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn invalid_scope_limit_or_offset_returns_validation_json_400(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -1083,7 +1083,7 @@ async fn invalid_scope_limit_or_offset_returns_validation_json_400(pool: DbPool)
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn missing_q_is_accepted(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -1103,7 +1103,7 @@ async fn missing_q_is_accepted(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn unauthenticated_search_returns_401(pool: DbPool) {
     let router = app(pool).await;
 
@@ -1122,7 +1122,7 @@ async fn unauthenticated_search_returns_401(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn response_always_serializes_last_used_and_next_offset_as_null_when_absent(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

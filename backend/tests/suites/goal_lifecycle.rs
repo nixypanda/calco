@@ -14,7 +14,7 @@ fn today_in_timezone(timezone: &str) -> String {
         .to_string()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn goal_defaults_and_save_flow(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

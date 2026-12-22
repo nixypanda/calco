@@ -51,10 +51,11 @@ impl Drop for TempDbFile {
 
 async fn setup_sqlite(label: &str) -> (TempDbFile, DbPool, Router) {
     let file = TempDbFile::new(label);
+    std::fs::File::create(&file.path).expect("create empty database file");
     let pool = calco_backend::db::connect_pool(&file.url())
         .await
         .expect("connect production sqlite pool");
-    sqlx::migrate!("migrations/sqlite")
+    sqlx::migrate!()
         .run(&pool)
         .await
         .expect("migrate sqlite file database");

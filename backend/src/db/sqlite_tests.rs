@@ -32,6 +32,10 @@ impl TempDbFile {
         Self { path }
     }
 
+    fn create(&self) {
+        std::fs::File::create(&self.path).expect("create empty database file");
+    }
+
     fn url(&self) -> String {
         format!("sqlite://{}", self.path.display())
     }
@@ -589,13 +593,18 @@ async fn amount_real_round_trip() {
 #[tokio::test]
 async fn pool_options_apply_to_every_connection() {
     let temp = TempDbFile::new("pool-options");
+    assert!(
+        connect_pool(&temp.url()).await.is_err(),
+        "a missing database file must fail startup"
+    );
+    assert!(
+        !temp.path().exists(),
+        "the pool must not create the database file"
+    );
+    temp.create();
     let pool = connect_pool(&temp.url())
         .await
         .expect("connect production sqlite pool");
-    assert!(
-        temp.path().exists(),
-        "create_if_missing must create the database file"
-    );
     assert!(
         pool.options().get_max_connections() >= 5,
         "production pool must allow at least 5 connections"
@@ -641,6 +650,7 @@ async fn pool_options_apply_to_every_connection() {
 #[tokio::test]
 async fn begin_write_is_begin_immediate() {
     let temp = TempDbFile::new("begin-write");
+    temp.create();
     let pool = connect_pool(&temp.url())
         .await
         .expect("connect production sqlite pool");
@@ -699,6 +709,7 @@ async fn begin_write_is_begin_immediate() {
 #[tokio::test]
 async fn begin_read_snapshot_sees_stable_snapshot_under_wal() {
     let temp = TempDbFile::new("read-snapshot");
+    temp.create();
     let pool = connect_pool(&temp.url())
         .await
         .expect("connect production sqlite pool");

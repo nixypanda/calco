@@ -70,7 +70,7 @@ async fn logs_on(router: &axum::Router, user: &str, log_date: &str) -> Vec<Value
     listed["items"].as_array().unwrap().clone()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_lifecycle_rejects_out_of_range_amount_with_422(pool: DbPool) {
     // Amounts beyond the decimal-equivalent range are rejected at
     // deserialization (axum's 422 rejection), never reaching arithmetic
@@ -103,7 +103,7 @@ async fn diary_lifecycle_rejects_out_of_range_amount_with_422(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn diary_lifecycle_create_read_list_update_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -224,7 +224,7 @@ async fn diary_lifecycle_create_read_list_update_delete(pool: DbPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn log_list_orders_by_meal_slot_then_created_at(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -315,7 +315,7 @@ async fn log_list_orders_by_meal_slot_then_created_at(pool: DbPool) {
     assert!(!listed_ids.contains(&other_user_log));
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn recent_latest_and_last_used_wire_shape(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -370,7 +370,7 @@ async fn recent_latest_and_last_used_wire_shape(pool: DbPool) {
     assert_eq!(slot_items[0]["id"], log_id);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -460,7 +460,7 @@ async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: Db
     assert_eq!(listed[0]["quantity"]["amount"], "220");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn deleted_keyed_log_frees_the_idempotency_key(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -493,7 +493,7 @@ async fn deleted_keyed_log_frees_the_idempotency_key(pool: DbPool) {
     assert_eq!(listed[0]["id"], recreated_id);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn idempotency_keys_are_scoped_per_profile(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -552,7 +552,7 @@ async fn idempotency_keys_are_scoped_per_profile(pool: DbPool) {
     assert_eq!(other_replay["id"], other_id);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn concurrent_keyed_creates_yield_one_log(pool: DbPool) {
     const REQUESTS: usize = 6;
 
@@ -635,7 +635,7 @@ async fn concurrent_keyed_creates_yield_one_log(pool: DbPool) {
     assert_eq!(logs_on(&router, &user, "2026-06-06").await.len(), 2);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn batch_log_creation_rejects_item_idempotency_keys(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -692,7 +692,7 @@ async fn batch_log_creation_rejects_item_idempotency_keys(pool: DbPool) {
     assert_eq!(logs_on(&router, &user, "2026-06-07").await.len(), 2);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn latest_slots_defaults_lookback_to_30_days_at_the_boundary(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -709,7 +709,7 @@ async fn latest_slots_defaults_lookback_to_30_days_at_the_boundary(pool: DbPool)
     assert_eq!(slots[0]["source_date"], "2026-05-23");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn batch_log_creation_rejects_empty_and_oversized_batches(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

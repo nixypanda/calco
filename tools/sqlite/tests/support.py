@@ -17,7 +17,7 @@ from typing import Iterator
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SHELL_INIT = REPO_ROOT / "tools" / "sqlite" / "shell-init.sql"
-SQLITE_MIGRATIONS = REPO_ROOT / "backend" / "migrations" / "sqlite"
+SQLITE_MIGRATIONS = REPO_ROOT / "backend" / "migrations"
 APP_TABLES = (
     "identities",
     "user_profiles",

@@ -148,7 +148,7 @@ mod tests {
         ));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn resolve_nutrient_ids_counts_snapshot_occurrences(pool: DbPool) {
         let mut tx = crate::db::begin_write(&pool).await.expect("begin write");
         let codes = vec!["ENERGY_KCAL".to_owned(), "ENERGY_KCAL".to_owned()];
@@ -162,7 +162,7 @@ mod tests {
         assert!(resolved.contains_key("ENERGY_KCAL"));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn resolve_nutrient_ids_reports_unknown_code_among_duplicates(pool: DbPool) {
         let mut tx = crate::db::begin_write(&pool).await.expect("begin write");
         let codes = vec![
@@ -184,7 +184,7 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn resolve_nutrient_ids_returns_empty_map_for_no_codes(pool: DbPool) {
         let mut tx = crate::db::begin_write(&pool).await.expect("begin write");
 
@@ -203,7 +203,7 @@ mod tests {
         Kind,
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn insert_chunked_accumulates_rows_and_reports_every_chunk_range(pool: DbPool) {
         let mut tx = crate::db::begin_write(&pool).await.expect("begin write");
         let ranges = std::cell::RefCell::new(Vec::new());

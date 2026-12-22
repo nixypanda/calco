@@ -103,7 +103,7 @@ async fn seed_log(router: &Router, cookie: &str, product_id: &str, log_date: &st
     log["id"].as_str().unwrap().to_string()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn create_and_list_keys_store_only_hashes(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -156,7 +156,7 @@ async fn create_and_list_keys_store_only_hashes(pool: DbPool) {
     assert!(expiring["expires_at"].is_string());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn api_key_validation_errors_map_to_bad_request(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -177,7 +177,7 @@ async fn api_key_validation_errors_map_to_bad_request(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn active_key_limit_maps_to_conflict(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -207,7 +207,7 @@ async fn active_key_limit_maps_to_conflict(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn revoke_key_removes_it_and_rejects_token(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -224,7 +224,7 @@ async fn revoke_key_removes_it_and_rejects_token(pool: DbPool) {
     assert_bearer_error(&router, request, "invalid_api_key").await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn read_key_can_read_user_data_but_cannot_write(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -441,7 +441,7 @@ async fn read_key_can_read_user_data_but_cannot_write(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn write_key_can_create_and_mutate_own_logs(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -482,7 +482,7 @@ async fn write_key_can_create_and_mutate_own_logs(pool: DbPool) {
     assert!(listed["items"].as_array().unwrap().is_empty());
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn api_key_access_stays_within_the_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -555,7 +555,7 @@ async fn api_key_access_stays_within_the_owner(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn api_key_management_is_owner_scoped(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -582,7 +582,7 @@ async fn api_key_management_is_owner_scoped(pool: DbPool) {
     let _: Value = get_json_bearer(&router, "/api/logs?log_date=2026-06-01", token_a).await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn admin_api_key_reads_app_data_but_not_admin_routes(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -594,7 +594,7 @@ async fn admin_api_key_reads_app_data_but_not_admin_routes(pool: DbPool) {
     assert_bearer_error(&router, request, "unauthorized").await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn bearer_key_owner_wins_over_cookie_and_read_key_stays_read_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -645,7 +645,7 @@ async fn bearer_key_owner_wins_over_cookie_and_read_key_stays_read_only(pool: Db
     assert_eq!(error["error"]["code"], "insufficient_scope");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -685,7 +685,7 @@ async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: Db
     assert_eq!(admin_users["users"].as_array().unwrap().len(), 2);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn malformed_or_invalid_bearer_does_not_fall_back_to_the_cookie(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

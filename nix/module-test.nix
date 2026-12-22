@@ -127,7 +127,7 @@ let
     (check (backend.cargoBuildFeatures == [ ]) "backend must not select cargo features")
     (check (backend.cargoBuildNoDefaultFeatures == false) "backend must build with default cargo features")
     (check (lib.any (input: (input.pname or "") == "sqlite") backend.buildInputs) "backend must link the nixpkgs SQLite library")
-    (check (lib.hasInfix "share/calco/migrations" backend.postInstall && lib.hasInfix "-sqlite $out/share/calco/migrations" backend.postInstall) "backend must ship the SQLite migrations")
+    (check (lib.hasInfix "share/calco/migrations" backend.postInstall && lib.hasInfix "-migrations $out/share/calco/migrations" backend.postInstall) "backend must ship the SQLite migrations")
     (check (!(lib.hasInfix "postgres" backend.postInstall)) "backend must not ship Postgres migrations")
     (check (
       sqliteMigrate.serviceConfig.ExecStart

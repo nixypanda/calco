@@ -41,7 +41,7 @@ async fn seed_identity_and_profile(pool: &DbPool) -> Uuid {
     user_id
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -135,7 +135,7 @@ async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     let now = DbTimestamp::now();
     for n in 1..=501i64 {
@@ -173,7 +173,7 @@ async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     assert_eq!(found_ids, expected_ids);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -242,7 +242,7 @@ async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();

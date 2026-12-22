@@ -56,7 +56,7 @@ async fn seed_product(router: &Router, user: &str) -> String {
     created["id"].as_str().unwrap().to_string()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn create_meal_with_unresolvable_product_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -75,7 +75,7 @@ async fn create_meal_with_unresolvable_product_returns_404_missing_components(po
     assert_not_found_error(&router, request, "missing_components").await;
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn update_meal_with_unresolvable_product_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -165,7 +165,7 @@ async fn create_meal_with_total(
     created["id"].as_str().unwrap().to_string()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn meal_list_keeps_healthy_and_degraded_entries_without_partial_totals(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -250,7 +250,7 @@ async fn meal_list_keeps_healthy_and_degraded_entries_without_partial_totals(poo
     );
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn degraded_saved_meal_nutrients_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -268,7 +268,7 @@ async fn degraded_saved_meal_nutrients_returns_404_missing_components(pool: DbPo
 
 /// The app reads saved recipes through `GET /api/meals/{id}` as well, so the
 /// same degraded state must be a structured 404 there too.
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn degraded_saved_meal_detail_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -279,7 +279,7 @@ async fn degraded_saved_meal_detail_returns_404_missing_components(pool: DbPool)
     assert_eq!(body["error"]["code"], "missing_components");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn degraded_saved_meal_can_be_repaired(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -306,7 +306,7 @@ async fn degraded_saved_meal_can_be_repaired(pool: DbPool) {
     assert_eq!(detail["id"], meal_id);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn degraded_saved_meal_can_be_deleted(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -317,7 +317,7 @@ async fn degraded_saved_meal_can_be_deleted(pool: DbPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn missing_meal_keeps_plain_404_not_found_semantics(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

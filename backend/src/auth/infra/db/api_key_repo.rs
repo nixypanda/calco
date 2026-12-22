@@ -252,7 +252,7 @@ mod tests {
     use super::*;
     use crate::auth::infra::db::{SqliteIdentityRepo, SqliteUserProfileRepo};
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn stale_record_used_does_not_unrevoke_an_api_key(pool: DbPool) {
         // Microsecond-aligned so the INTEGER µs round trip is exact.
         let now = DateTime::from_timestamp(1_780_000_000, 0).unwrap();
@@ -319,7 +319,7 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("api-key-sentinel").unwrap(),

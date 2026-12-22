@@ -1112,7 +1112,7 @@ mod tests {
         ids.iter().copied().map(FoodLogId).collect()
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-dates").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-filter-dates-other").await;
@@ -1203,7 +1203,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_by_filter_matches_product_or_meal_items(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-items").await;
         let product_a = seed_product_row(&pool, user_id, "Product A").await;
@@ -1346,7 +1346,7 @@ mod tests {
             .unwrap()
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_and_update_persist_supplied_timestamps(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-sentinel").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1400,7 +1400,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_with_unknown_nutrient_code_is_a_validation_error(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-unknown-nutrient").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1432,7 +1432,7 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn duplicate_key_maps_to_duplicate_and_writes_no_nutrients(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-duplicate").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1491,7 +1491,7 @@ mod tests {
         assert_eq!(survivor.idempotency_key(), Some("key-1"));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn same_primary_key_with_different_key_is_a_database_error(pool: DbPool) {
         // Non-arbiter unique violation: the primary key collides while the
         // idempotency key is new, so this must NOT map to
@@ -1525,7 +1525,7 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 1);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn unkeyed_logs_never_duplicate(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-unkeyed").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1555,7 +1555,7 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 2);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_many_duplicate_rolls_back_entire_transaction(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-batch-rollback").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1613,7 +1613,7 @@ mod tests {
         assert_eq!(nutrient_count(&pool, fresh_id).await, 0);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn unknown_user_remains_a_database_error(pool: DbPool) {
         let repository = SqliteFoodLogRepo::new(pool);
         let stamp = sentinel_dt(2026, 0);
@@ -1732,7 +1732,7 @@ mod tests {
         )
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_meal_recency_by_user_is_empty_without_logs(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-empty").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1747,7 +1747,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_meal_recency_by_user_returns_the_max_log_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-dates").await;
         let meal_id = seed_meal_row(&pool, user_id, "Recency Meal").await;
@@ -1780,7 +1780,7 @@ mod tests {
         assert_eq!(recency[0].last_logged_at, created_at);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_meal_recency_by_user_computes_backdated_maxima_independently(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-backdated").await;
         let meal_id = seed_meal_row(&pool, user_id, "Backdated Meal").await;
@@ -1823,7 +1823,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_meal_recency_by_user_excludes_other_users_and_products(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-owner").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-recency-other").await;
@@ -1865,7 +1865,7 @@ mod tests {
         assert_eq!(recency[0].last_log_date, date(2026, 12, 2));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_meal_recency_by_user_omits_deleted_meals(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-deleted").await;
         let deleted_meal_id = seed_meal_row(&pool, user_id, "Deleted Meal").await;
@@ -1906,7 +1906,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_product_recency_by_user_is_empty_without_logs(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-empty").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());
@@ -1921,7 +1921,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_product_recency_by_user_returns_max_log_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-dates").await;
         let product_id = seed_product_row(&pool, user_id, "Recency Product").await;
@@ -1962,7 +1962,7 @@ mod tests {
         assert_eq!(recency[0].last_logged_at, later_created);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_product_recency_by_user_computes_backdated_maxima_independently(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-backdated").await;
         let product_id = seed_product_row(&pool, user_id, "Backdated Product").await;
@@ -2013,7 +2013,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_product_recency_by_user_excludes_other_users_meals_and_ad_hoc(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-owner").await;
         let other_user_id =
@@ -2065,7 +2065,7 @@ mod tests {
         assert_eq!(recency[0].last_log_date, log_date);
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_product_recency_by_user_keeps_deleted_products(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-deleted").await;
         let product_id = seed_product_row(&pool, user_id, "Deleted Product").await;
@@ -2102,7 +2102,7 @@ mod tests {
         assert_eq!(recency[0].product_id, ProductId(product_id));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_returns_latest_log_per_item(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-items").await;
         let product_id = seed_product_row(&pool, user_id, "Latest Product").await;
@@ -2176,7 +2176,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_breaks_date_ties_with_created_at(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-ties").await;
         let product_id = seed_product_row(&pool, user_id, "Tied Product").await;
@@ -2209,7 +2209,7 @@ mod tests {
         assert_eq!(ids(&latest), expected_ids(&[later]));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_orders_timestamps_by_microsecond(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-micros").await;
         let product_id = seed_product_row(&pool, user_id, "Microsecond Product").await;
@@ -2242,7 +2242,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_omits_never_logged_items(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-absent").await;
         let logged_product = seed_product_row(&pool, user_id, "Logged").await;
@@ -2275,7 +2275,7 @@ mod tests {
         assert_eq!(ids(&latest), expected_ids(&[log_id]));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_excludes_other_users(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-owner").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-latest-other").await;
@@ -2312,7 +2312,7 @@ mod tests {
         assert_eq!(ids(&latest), expected_ids(&[owned_log]));
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn list_latest_by_user_and_items_returns_empty_for_empty_input(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-latest-empty").await;
         let repository = SqliteFoodLogRepo::new(pool.clone());

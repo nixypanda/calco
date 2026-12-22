@@ -457,7 +457,7 @@ class ToolingHygieneTests(unittest.TestCase):
             IMPORTERS_DIR / "tests" / "harness.py"
         ).read_text(encoding="utf-8")
         assert (
-            'SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations" / "sqlite"'
+            'SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations"'
             in source
         )
         assert '"sqlite://{self.path}"' in source

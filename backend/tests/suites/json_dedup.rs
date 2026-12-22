@@ -109,7 +109,7 @@ async fn seed_raw_error(
     .expect("seed raw import_errors row");
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn json_canonical_equality_table_matches_import_dedup(pool: DbPool) {
     assert!(
         PAIRS.len() >= 30,
@@ -228,7 +228,7 @@ fn json_canonical_rejects_invalid_json_and_excessive_depth() {
     }
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn import_payload_write_path_rejects_unsupported_json(pool: DbPool) {
     let repo = SqliteImportRepo::new(pool.clone());
     let job = ImportJob::new("OFF".into(), None);

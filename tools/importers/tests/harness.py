@@ -30,7 +30,7 @@ DATA_SOURCES_DIR = IMPORTERS_DIR / "data-sources"
 PERSONAL_DIR = IMPORTERS_DIR / "personal-data"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
-SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations" / "sqlite"
+SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations"
 
 sys.path.insert(0, str(PERSONAL_DIR / "src"))
 

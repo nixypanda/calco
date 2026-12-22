@@ -49,7 +49,7 @@ async fn seed_product(pool: &DbPool) -> Uuid {
     product_id
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn migration2_child_tables_exist_and_legacy_columns_are_absent(pool: DbPool) {
     let expected_tables = vec![
         "diary_preference_meal_slots",
@@ -108,7 +108,7 @@ async fn migration2_child_tables_exist_and_legacy_columns_are_absent(pool: DbPoo
     assert_eq!(legacy_index_count, 0);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn sqlite_test_pool_foreign_keys_enabled(pool: DbPool) {
     // Hold several pooled connections at once so a missing per-connection
     // pragma cannot hide behind connection reuse.
@@ -153,7 +153,7 @@ async fn sqlite_test_pool_foreign_keys_enabled(pool: DbPool) {
     drop(held);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn migration2_child_constraints_and_cascades(pool: DbPool) {
     let user_id = seed_profile(&pool).await;
     let product_id = seed_product(&pool).await;
@@ -246,7 +246,7 @@ async fn migration2_child_constraints_and_cascades(pool: DbPool) {
     assert_eq!(remaining_slots, 0);
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn migration2_staging_constraints_cascade_and_orphan_fks(pool: DbPool) {
     let now = DbTimestamp::now();
     let import_id = Uuid::new_v4();

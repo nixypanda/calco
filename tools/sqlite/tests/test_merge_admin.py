@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "sqlite" / "merge_admin.sh"
-MIGRATIONS = sorted((ROOT / "backend" / "migrations" / "sqlite").glob("*.sql"))
+MIGRATIONS = sorted((ROOT / "backend" / "migrations").glob("*.sql"))
 
 ADMIN, USER, USER_PROFILE = b"a" * 16, b"u" * 16, b"p" * 16
 

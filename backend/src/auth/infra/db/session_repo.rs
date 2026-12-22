@@ -171,7 +171,7 @@ mod tests {
 
     use super::*;
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn stale_record_seen_does_not_unrevoke_a_session(pool: DbPool) {
         let identity_id = Uuid::new_v4();
         let session_id = Uuid::new_v4();
@@ -270,7 +270,7 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test(migrations = "migrations/sqlite")]
+    #[sqlx::test]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let identity_id = Uuid::new_v4();
         let security_stamp = Uuid::new_v4();

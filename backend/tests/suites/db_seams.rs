@@ -154,7 +154,7 @@ fn component_product_ids(meal: &Value) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test(migrations = "migrations/sqlite")]
+#[sqlx::test]
 async fn no_database_defaults_are_relied_on(pool: DbPool) {
     assert_schema_defaults(&pool).await;
 

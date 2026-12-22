@@ -45,7 +45,7 @@ class DevDbTests(unittest.TestCase):
             for recipe in ("migrate-backend", "dev-backend"):
                 shown = support.run(["just", "--show", recipe], cwd=wt)
                 self.assertEqual(shown.returncode, 0, shown.stderr)
-                self.assertIn("sqlite://data/calco.db?mode=rwc", shown.stdout)
+                self.assertIn("default_database_url", shown.stdout)
             proc = support.run_just("migrate-backend", cwd=wt)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertTrue((wt / "data" / "calco.db").is_file())
@@ -65,9 +65,7 @@ class DevDbTests(unittest.TestCase):
             )
             self.assertFalse((wt / "backend" / "data" / "calco.db").exists())
             dev_show = support.run(["just", "--show", "dev-backend"], cwd=wt)
-            self.assertIn(
-                "sqlite://data/calco.db?mode=rwc", dev_show.stdout
-            )
+            self.assertIn("default_database_url", dev_show.stdout)
 
     def _assert_fresh_schema(self, db: Path) -> None:
         conn = sqlite3.connect(str(db))
@@ -132,7 +130,7 @@ class DevDbTests(unittest.TestCase):
                     "migrate",
                     "info",
                     "--source",
-                    "backend/migrations/sqlite",
+                    "backend/migrations",
                     "--database-url",
                     f"sqlite://{db.resolve()}",
                 ],
@@ -258,6 +256,39 @@ class DevDbTests(unittest.TestCase):
                 reset_no_data.stdout + reset_no_data.stderr,
             )
             self._assert_fresh_schema(db)
+
+    def test_db_reset_follows_override(self) -> None:
+        with support.fresh_worktree() as wt, tempfile.TemporaryDirectory(
+            prefix="calco-reset-override-"
+        ) as tmp:
+            dev_db = wt / "data" / "calco.db"
+            dev_db.parent.mkdir(parents=True, exist_ok=True)
+            dev_db.write_bytes(b"dev data")
+            other = Path(tmp) / "other.db"
+            other.write_bytes(b"stale, not sqlite")
+            for url in (f"sqlite://{other}?mode=rwc", f"sqlite:{other}"):
+                proc = support.run_just(
+                    "db-reset",
+                    cwd=wt,
+                    env=support.clean_env({"DATABASE_URL": url}),
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self._assert_fresh_schema(other)
+                self.assertEqual(dev_db.read_bytes(), b"dev data")
+
+    def test_db_reset_refuses_urls_without_a_file(self) -> None:
+        with support.fresh_worktree() as wt:
+            dev_db = wt / "data" / "calco.db"
+            dev_db.parent.mkdir(parents=True, exist_ok=True)
+            dev_db.write_bytes(b"dev data")
+            for url in ("sqlite::memory:", "postgres://localhost/calco", "sqlite://"):
+                proc = support.run_just(
+                    "db-reset",
+                    cwd=wt,
+                    env=support.clean_env({"DATABASE_URL": url}),
+                )
+                self.assertNotEqual(proc.returncode, 0, url)
+                self.assertEqual(dev_db.read_bytes(), b"dev data")
 
 
 class DbHelperTests(unittest.TestCase):
@@ -429,9 +460,7 @@ class StaticContractTests(unittest.TestCase):
             self.assertNotIn(forbidden, shown_dev.stdout)
         shown_backend = support.run(["just", "--show", "dev-backend"])
         self.assertEqual(shown_backend.returncode, 0, shown_backend.stderr)
-        self.assertIn(
-            "sqlite://data/calco.db?mode=rwc", shown_backend.stdout
-        )
+        self.assertIn("default_database_url", shown_backend.stdout)
         self.assertNotIn("--no-default-features", shown_backend.stdout)
         self.assertNotIn("engine-", shown_backend.stdout)
         listed = support.run(["just", "--list"])

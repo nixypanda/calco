@@ -29,7 +29,7 @@ from calco_db import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-BASELINE_SQL = REPO_ROOT / "backend" / "migrations" / "sqlite" / "0001_baseline.sql"
+BASELINE_SQL = REPO_ROOT / "backend" / "migrations" / "0001_baseline.sql"
 GOLDEN_ORACLE = (
     REPO_ROOT / "tools" / "importers" / "tests" / "golden" / "pg_trgm_oracle.json"
 )
