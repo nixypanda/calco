@@ -1021,6 +1021,7 @@ public extension DiaryDay {
 
         @Bindable private var store: StoreOf<DiaryDay>
 
+        @Environment(\.colorScheme) private var colorScheme
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2496,7 +2497,12 @@ public extension DiaryDay {
                 }
                 .listRowBackground(FamilyPalette.card)
             } else {
-                hero.listRowBackground(DiaryMealArtBackground(slot: slot))
+                hero
+                    .environment(\.colorScheme, slot.hasNightArt ? .dark : colorScheme)
+                    .listRowBackground(
+                        DiaryMealArtBackground(slot: slot)
+                            .environment(\.colorScheme, slot.hasNightArt ? .dark : colorScheme),
+                    )
             }
         }
 
@@ -2872,6 +2878,12 @@ private struct DiarySummaryPlate<Content: View>: View {
             content
         }
         .frame(width: size, height: size)
+    }
+}
+
+private extension MealSlot {
+    var hasNightArt: Bool {
+        self == .dinner || self == .lateNightSnack
     }
 }
 

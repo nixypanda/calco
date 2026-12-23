@@ -62,7 +62,7 @@ import Ui.Level as Level exposing (Level)
 import Ui.Ringo as Ringo
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
-import Ui.Theme exposing (Theme)
+import Ui.Theme as Theme exposing (Theme)
 import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
 import View.Nutrients
@@ -2028,7 +2028,7 @@ skeletonMealSlot env =
                 Just
                     { height = DesignTokens.heroHeaderHeight
                     , backgroundAttrs = [ Background.color env.theme.inset ]
-                    , fade = False
+                    , fade = Nothing
                     , contentPadding =
                         { top = DesignTokens.heroHeaderPaddingTop
                         , right = mealSlotHorizontalPadding env.device
@@ -2332,6 +2332,11 @@ logLatestLabel language source =
 mealSlotHeader : Env -> MacroMode -> SlotSection -> MacroTotals -> Element Msg
 mealSlotHeader env macroMode section totals =
     let
+        theme : Theme
+        theme =
+            Maybe.map (mealSlotHeaderTheme env) section.slot
+                |> Maybe.withDefault env.theme
+
         sectionKcal : Float
         sectionKcal =
             section.logs |> List.map (.nutrients >> Nutrition.caloriesFrom) |> List.sum
@@ -2341,25 +2346,32 @@ mealSlotHeader env macroMode section totals =
         , Element.padding DesignTokens.space12
         , Element.spacing DesignTokens.space12
         ]
-        [ Element.column [ Element.width Element.fill, Element.spacing 0 ]
-            [ Typography.sectionTitle env.theme (sectionTitle env.language section.slot)
+        [ Element.column
+            [ Element.width Element.fill, Element.spacing 0, UiCommon.minWidthZero ]
+            [ Typography.sectionTitle theme (sectionTitle env.language section.slot)
             , Input.button
-                [ Element.height (Element.px DesignTokens.minimumTargetSize)
+                [ Element.width Element.fill
+                , Element.height (Element.px DesignTokens.minimumTargetSize)
                 , Element.paddingEach { top = 0, right = 0, bottom = 0, left = 0 }
                 , UiCommon.testId "meal-macro-mode-toggle"
                 ]
                 { onPress = Just MacroModeToggled
                 , label =
-                    Element.el [ Element.centerY ]
-                        (Typography.mutedCaption env.theme
-                            (macroSummary env.language macroMode totals)
+                    Element.el [ Element.width Element.fill, Element.centerY ]
+                        (Element.paragraph
+                            [ Typography.caption
+                            , Font.color theme.text
+                            , Element.width Element.fill
+                            , UiCommon.minWidthZero
+                            ]
+                            [ Element.text (macroSummary env.language macroMode totals) ]
                         )
                 }
             ]
         , Element.el
             (Typography.numeral Typography.sizeSecondary
                 ++ [ Font.semiBold
-                   , Font.color env.theme.text2
+                   , Font.color theme.text
                    ]
             )
             (Element.text (I18n.t env.language (TidDiaryKcal (String.fromInt (round sectionKcal)))))
@@ -2392,7 +2404,7 @@ mealSlotCard env maybeSlot header bodyChildren =
                         Just
                             { height = DesignTokens.heroHeaderHeight
                             , backgroundAttrs = mealSlotBackground slot
-                            , fade = True
+                            , fade = Just (mealSlotHeaderTheme env slot)
                             , contentPadding =
                                 { top = DesignTokens.heroHeaderPaddingTop
                                 , right = mealSlotHorizontalPadding env.device
@@ -2426,6 +2438,28 @@ mealSlotBackground slot =
     , Element.htmlAttribute (Html.Attributes.style "background-position" (image.focusX ++ " top"))
     , Element.htmlAttribute (Html.Attributes.style "background-repeat" "no-repeat")
     ]
+
+
+{-| The night pictures are dark whatever the app theme, so their header text and
+fade always use the dark theme.
+-}
+mealSlotHeaderTheme : Env -> MealSlot -> Theme
+mealSlotHeaderTheme env slot =
+    case slot of
+        Dinner ->
+            Theme.forMode Theme.Dark
+
+        LateNightSnack ->
+            Theme.forMode Theme.Dark
+
+        Breakfast ->
+            env.theme
+
+        Lunch ->
+            env.theme
+
+        Snack ->
+            env.theme
 
 
 mealSlotImage : MealSlot -> { url : String, focusX : String }

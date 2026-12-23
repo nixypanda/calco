@@ -105,7 +105,7 @@ heroCard :
             Maybe
                 { height : Int
                 , backgroundAttrs : List (Element.Attribute msg)
-                , fade : Bool
+                , fade : Maybe Theme
                 , contentPadding : { top : Int, right : Int, bottom : Int, left : Int }
                 }
         }
@@ -128,11 +128,12 @@ heroCard theme config =
                          , Element.clip
                          , testId "surface-header"
                          ]
-                            ++ (if media.fade then
-                                    [ Element.inFront (headerFade theme) ]
+                            ++ (case media.fade of
+                                    Just fadeTheme ->
+                                        [ Element.inFront (headerFade fadeTheme) ]
 
-                                else
-                                    []
+                                    Nothing ->
+                                        []
                                )
                             ++ [ Element.inFront
                                     (Element.el
