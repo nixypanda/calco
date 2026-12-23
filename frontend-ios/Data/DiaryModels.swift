@@ -534,6 +534,14 @@ enum DiaryLabels {
 
 public extension LocalDiaryDate {
     func diaryDisplayTitle(locale: Locale = .current) -> String {
+        displayed(Date.FormatStyle().weekday(.wide).month(.wide).day(.defaultDigits), locale: locale)
+    }
+
+    func shortDisplayTitle(locale: Locale = .current) -> String {
+        displayed(Date.FormatStyle().day().month(.abbreviated).year(), locale: locale)
+    }
+
+    private func displayed(_ style: Date.FormatStyle, locale: Locale) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = locale
         let components = DateComponents(year: year, month: month, day: day)
@@ -542,12 +550,6 @@ public extension LocalDiaryDate {
         guard roundTrip.year == year, roundTrip.month == month, roundTrip.day == day else {
             return formatted
         }
-        return foundationDate.formatted(
-            Date.FormatStyle()
-                .weekday(.wide)
-                .month(.wide)
-                .day(.defaultDigits)
-                .locale(locale),
-        )
+        return foundationDate.formatted(style.locale(locale))
     }
 }

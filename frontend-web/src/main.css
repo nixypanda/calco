@@ -74,6 +74,17 @@ body {
   border-radius: var(--ui-radius-small);
 }
 
+/* elm-ui draws a text field's box on a wrapper it classes `focus-within`; the
+   <input> inside is narrower than the box, so the ring belongs on the wrapper.
+   No offset: the label sits 5px above. Important for the same reason as above. */
+.focus-within:not(.ui-unit-field *):has(:focus-visible) {
+  outline: 2px solid var(--ui-accent, #137a72) !important;
+}
+
+.focus-within :focus-visible {
+  outline: none !important;
+}
+
 .ui-select-backdrop.ui-select-backdrop {
   /* Doubled class: elm-ui appends its own single-class layout rules after this
      stylesheet, so a plain selector would leave this layer in normal flow.

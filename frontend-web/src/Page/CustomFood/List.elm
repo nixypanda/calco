@@ -180,31 +180,27 @@ bodyView env model =
 
 createActions : Env -> Element Msg
 createActions env =
-    Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ Element.el [ Element.width Element.fill ]
-            (Button.textButton env.device
-                env.theme
-                { tone = Button.Primary
-                , width = Button.FullWidth
-                , label = I18n.t env.language TidTitleCreateWithAi
-                , onPress = CreateWithAiClicked
-                , submitState = Just Button.Idle
-                , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
-                , trailing = Nothing
-                }
-            )
-        , Element.el [ Element.width Element.fill ]
-            (Button.textButton env.device
-                env.theme
-                { tone = Button.Ghost
-                , width = Button.FullWidth
-                , label = I18n.t env.language TidCustomFoodEnterManually
-                , onPress = CreateManuallyClicked
-                , submitState = Just Button.Idle
-                , submittingLabel = Just (I18n.t env.language TidCustomFoodEnterManually)
-                , trailing = Nothing
-                }
-            )
+    Button.wrappingRow
+        [ Button.textButton env.device
+            env.theme
+            { tone = Button.Primary
+            , width = Button.FullWidth
+            , label = I18n.t env.language TidTitleCreateWithAi
+            , onPress = CreateWithAiClicked
+            , submitState = Just Button.Idle
+            , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
+            , trailing = Nothing
+            }
+        , Button.textButton env.device
+            env.theme
+            { tone = Button.Ghost
+            , width = Button.FullWidth
+            , label = I18n.t env.language TidCustomFoodEnterManually
+            , onPress = CreateManuallyClicked
+            , submitState = Just Button.Idle
+            , submittingLabel = Just (I18n.t env.language TidCustomFoodEnterManually)
+            , trailing = Nothing
+            }
         ]
 
 

@@ -43,13 +43,20 @@ struct MacroSummary: View {
         at index: Int,
     ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(item.label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            HStack(spacing: Spacing.xs) {
+                if let color = item.color {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 8, height: 8)
+                }
+                Text(item.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityHidden(true)
             Text(item.value)
                 .numeral(.headline)
-                .foregroundStyle(item.color ?? .primary)
+                .foregroundStyle(.primary)
                 .accessibilityLabel("\(item.label), \(item.value)")
                 .accessibilityIdentifier(ifPresent: itemIdentifier(at: index))
         }

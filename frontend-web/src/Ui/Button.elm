@@ -9,6 +9,7 @@ module Ui.Button exposing
     , submittingOrIdle
     , textButton
     , textButtonWithAttributes
+    , wrappingRow
     )
 
 import Element exposing (Device, Element)
@@ -22,6 +23,21 @@ import Ui.DesignTokens exposing (radiusPill, space12, space16, space4, space8)
 import Ui.Icon as Icon exposing (Icon)
 import Ui.Theme exposing (Theme, transparent)
 import Ui.Typography as Typography
+
+
+{-| Side-by-side full-width buttons that stack once a label would not fit.
+-}
+wrappingRow : List (Element msg) -> Element msg
+wrappingRow buttons =
+    Element.wrappedRow [ Element.width Element.fill, Element.spacing space12 ]
+        (List.map
+            (Element.el
+                [ Element.width Element.fill
+                , Element.htmlAttribute (Html.Attributes.style "min-width" "max-content")
+                ]
+            )
+            buttons
+        )
 
 
 type SubmitState

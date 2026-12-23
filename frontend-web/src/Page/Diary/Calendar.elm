@@ -591,7 +591,17 @@ dayLabel env selected day date maybeSummary =
                     , Font.semiBold
                     , Font.color env.theme.text2
                     ]
-                    (Element.text (compactCalories summary.energyKcal))
+                    (Element.text
+                        (compactCaloriesTo
+                            (if UiCommon.isSmall env.device then
+                                1
+
+                             else
+                                2
+                            )
+                            summary.energyKcal
+                        )
+                    )
 
             Nothing ->
                 Element.el [ Element.height (Element.px 14) ] Element.none
@@ -612,9 +622,14 @@ summaryFor date summaries =
 
 
 compactCalories : Float -> String
-compactCalories calories =
+compactCalories =
+    compactCaloriesTo 2
+
+
+compactCaloriesTo : Int -> Float -> String
+compactCaloriesTo decimals calories =
     if calories >= 1000 then
-        Number.toFixedTrimmed 2 (calories / 1000) ++ "k"
+        Number.toFixedTrimmed decimals (calories / 1000) ++ "k"
 
     else
         String.fromInt (round calories)

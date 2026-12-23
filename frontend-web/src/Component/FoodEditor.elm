@@ -2111,9 +2111,8 @@ servingsCard env form units =
 categoryInputView : Env -> Bool -> CategoryInput -> Element Msg
 categoryInputView env open input =
     Element.column [ Element.width Element.fill ]
-        [ Element.row
+        [ Element.column
             [ Element.width Element.fill
-            , UiCommon.minWidthZero
             , Element.spacing DesignTokens.space4
             ]
             [ UiInput.fieldLabel env.theme (I18n.t env.language TidFoodEditorCategories)

@@ -1005,22 +1005,27 @@ public extension FoodSearch {
 
         private func resultsView(_ items: [LogItemSearchResult]) -> some View {
             LazyVStack(spacing: 0) {
-                ForEach(items, id: \.listID) { result in
-                    SearchResultRow(
-                        result: result,
-                        showsKindPill: catalog.scope != .myMeals,
-                        onSelect: {
-                            dismissSearchKeyboard()
-                            store.send(.selectSearchResult(result))
-                        },
-                    )
-                    .onAppear {
-                        if result.listID == items.last?.listID {
-                            store.send(.catalog(.loadMoreRequested))
+                LazyVStack(spacing: 0) {
+                    ForEach(items, id: \.listID) { result in
+                        SearchResultRow(
+                            result: result,
+                            showsKindPill: catalog.scope != .myMeals,
+                            onSelect: {
+                                dismissSearchKeyboard()
+                                store.send(.selectSearchResult(result))
+                            },
+                        )
+                        .onAppear {
+                            if result.listID == items.last?.listID {
+                                store.send(.catalog(.loadMoreRequested))
+                            }
+                        }
+                        if result.listID != items.last?.listID {
+                            Divider().padding(.leading)
                         }
                     }
-                    Divider().padding(.leading)
                 }
+                .searchCard()
                 loadMoreFooter
             }
             .accessibilityIdentifier("search.results")
@@ -1074,6 +1079,7 @@ public extension FoodSearch {
                     }
                 }
             }
+            .searchCard()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "search.loading"))
             .accessibilityIdentifier("search.loading")
@@ -1115,10 +1121,15 @@ public extension FoodSearch {
         private func recentsList(_ items: [RecentLogItem], isLoading: Bool = false) -> some View {
             LazyVStack(spacing: 0) {
                 recentsHeader(isLoading: isLoading)
-                ForEach(items) { item in
-                    recentRow(item)
-                    Divider().padding(.leading)
+                LazyVStack(spacing: 0) {
+                    ForEach(items) { item in
+                        recentRow(item)
+                        if item.id != items.last?.id {
+                            Divider().padding(.leading)
+                        }
+                    }
                 }
+                .searchCard()
             }
             .accessibilityIdentifier("search.recents")
         }
@@ -1149,27 +1160,30 @@ public extension FoodSearch {
         /// A recents refresh with no prior rows keeps the real section header
         /// and three representative rows instead of a full-region spinner.
         private var recentsPlaceholder: some View {
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 recentsHeader()
-                ForEach(0 ..< 3, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text("Placeholder")
-                            .font(.body)
-                        Text("Placeholder")
-                            .font(.subheadline)
-                        Text("Placeholder")
-                            .font(.subheadline)
-                        Text("Placeholder")
-                            .font(.caption)
-                    }
-                    .padding(.horizontal)
-                    .padding(.vertical, Spacing.s)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .redacted(reason: .placeholder)
-                    if index < 2 {
-                        Divider().padding(.leading)
+                VStack(spacing: 0) {
+                    ForEach(0 ..< 3, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            Text("Placeholder")
+                                .font(.body)
+                            Text("Placeholder")
+                                .font(.subheadline)
+                            Text("Placeholder")
+                                .font(.subheadline)
+                            Text("Placeholder")
+                                .font(.caption)
+                        }
+                        .padding(.horizontal)
+                        .padding(.vertical, Spacing.s)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .redacted(reason: .placeholder)
+                        if index < 2 {
+                            Divider().padding(.leading)
+                        }
                     }
                 }
+                .searchCard()
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "search.loading"))
@@ -1203,7 +1217,7 @@ public extension FoodSearch {
                     Text(
                         String(
                             format: String(localized: "search.recents.lastUsed"),
-                            item.lastUsedDate.formatted,
+                            item.lastUsedDate.shortDisplayTitle(),
                         ),
                     )
                     .font(.caption)
@@ -1574,5 +1588,14 @@ private struct InlineSearchBar: UIViewRepresentable {
             searchBar.searchTextField.resignFirstResponder()
             parent.onSubmit()
         }
+    }
+}
+
+private extension View {
+    func searchCard() -> some View {
+        background(FamilyPalette.card)
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous))
+            .padding(.horizontal)
+            .padding(.top, Spacing.s)
     }
 }

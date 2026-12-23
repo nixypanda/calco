@@ -106,7 +106,7 @@ errorRetry theme language device config =
     Surface.card theme
         [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
             (Ringo.view theme (Ringo.config config.pose 120))
-        , subsectionTitle theme config.title
+        , Element.el [ Element.centerX ] (subsectionTitle theme config.title)
         , errorBanner theme config.message
         , Button.textButton device
             theme
@@ -144,7 +144,8 @@ statePanel theme language config =
         (Surface.cardFill theme
             [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
                 (Ringo.view theme (Ringo.config config.pose 120))
-            , subsectionTitle theme (I18n.t language config.title)
+            , Element.el [ Element.centerX ]
+                (subsectionTitle theme (I18n.t language config.title))
             , Element.paragraph
                 [ Font.color theme.muted
                 , Font.center

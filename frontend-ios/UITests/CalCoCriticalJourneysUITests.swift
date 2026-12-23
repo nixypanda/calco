@@ -7132,7 +7132,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(labelWithoutName.localizedCaseInsensitiveContains("Native QA"),
                       "The recent row did not announce a brand separate from the product name: \(recentLabel)")
         XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("100 g"))
-        let historicalDay = Self.isoDay(historicalDayDate(fromFixtureToday: baseline.today))
+        let historicalDay = historicalDayDate(fromFixtureToday: baseline.today)
+            .formatted(.dateTime.day().month(.abbreviated).year())
         XCTAssertTrue(recentLabel.contains(historicalDay),
                       "The recent row did not show its last-used date: \(recentLabel)")
 

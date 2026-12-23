@@ -1156,31 +1156,27 @@ adHocLogView env =
     Surface.formSection env.theme
         (I18n.t env.language TidFoodSearchAdHocTitle)
         [ Typography.mutedParagraph env.theme (I18n.t env.language TidFoodSearchAdHocDescription)
-        , Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-            [ Element.el [ Element.width Element.fill ]
-                (Button.textButton env.device
-                    env.theme
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label = I18n.t env.language TidTitleCreateWithAi
-                    , onPress = CreateAiLogClicked
-                    , submitState = Just Button.Idle
-                    , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
-                    , trailing = Nothing
-                    }
-                )
-            , Element.el [ Element.width Element.fill ]
-                (Button.textButton env.device
-                    env.theme
-                    { tone = Button.Ghost
-                    , width = Button.FullWidth
-                    , label = I18n.t env.language TidFoodSearchEnterManually
-                    , onPress = CreateAdHocLogClicked
-                    , submitState = Just Button.Idle
-                    , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
-                    , trailing = Nothing
-                    }
-                )
+        , Button.wrappingRow
+            [ Button.textButton env.device
+                env.theme
+                { tone = Button.Primary
+                , width = Button.FullWidth
+                , label = I18n.t env.language TidTitleCreateWithAi
+                , onPress = CreateAiLogClicked
+                , submitState = Just Button.Idle
+                , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
+                , trailing = Nothing
+                }
+            , Button.textButton env.device
+                env.theme
+                { tone = Button.Ghost
+                , width = Button.FullWidth
+                , label = I18n.t env.language TidFoodSearchEnterManually
+                , onPress = CreateAdHocLogClicked
+                , submitState = Just Button.Idle
+                , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
+                , trailing = Nothing
+                }
             ]
         ]
 

@@ -97,7 +97,7 @@ struct SearchResultRow: View {
                 .foregroundStyle(.secondary)
             Text(String(
                 format: String(localized: "search.recents.lastUsed"),
-                lastUsed.date.formatted,
+                lastUsed.date.shortDisplayTitle(),
             ))
             .font(.caption)
             .foregroundStyle(.tertiary)
