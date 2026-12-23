@@ -20,6 +20,7 @@ import Data.Route as Route
 import Data.User as User exposing (User)
 import Element exposing (Element)
 import I18n
+import Lib.Date as LocalDate
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Button as Button
@@ -456,7 +457,7 @@ userCard env status loadedUser =
         { header =
             Just
                 (Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-                    [ Typography.sectionTitle env.theme loadedUser.user.displayName
+                    [ Typography.truncatedHeader env.theme loadedUser.user.displayName
                     , Typography.mutedParagraph env.theme loadedUser.user.username
                     ]
                 )
@@ -468,7 +469,11 @@ userCard env status loadedUser =
             , Surface.detailRow env.theme
                 env.language
                 (I18n.t env.language TidCommonCreated)
-                (Element.el [ Typography.caption ] (Element.text loadedUser.user.createdAt))
+                (Element.el [ Typography.caption ]
+                    (Element.text
+                        (LocalDate.displayTimestamp env.language loadedUser.user.createdAt)
+                    )
+                )
             , Surface.hairline env.theme
             , Element.column [ Element.spacing DesignTokens.space8, Element.width Element.fill ]
                 [ Typography.wrappedListItemTitle env.theme

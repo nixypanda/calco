@@ -211,9 +211,9 @@ displayError language error =
                 I18n.t language TidApiErrorServer
 
             else
-                -- Backend-supplied message is rendered verbatim until the error
-                -- contract exposes stable codes that the frontend can map.
-                message
+                -- Auth sends its code as the message, so those are worded here. Other
+                -- backend messages are rendered verbatim until their codes are stable.
+                authErrorText language code |> Maybe.withDefault message
 
         RateLimited maybeSeconds ->
             case maybeSeconds of
@@ -225,6 +225,49 @@ displayError language error =
 
         BadBody ->
             I18n.t language TidApiErrorBadBody
+
+
+authErrorText : Language -> String -> Maybe String
+authErrorText language code =
+    case code of
+        "invalid_credentials" ->
+            Just (I18n.t language TidApiErrorInvalidCredentials)
+
+        "invalid_password" ->
+            Just (I18n.t language TidApiErrorInvalidPassword)
+
+        "identity_disabled" ->
+            Just (I18n.t language TidApiErrorIdentityDisabled)
+
+        "admin_already_exists" ->
+            Just (I18n.t language TidApiErrorAdminAlreadyExists)
+
+        "cannot_disable_admin" ->
+            Just (I18n.t language TidApiErrorCannotDisableAdmin)
+
+        "username_taken" ->
+            Just (I18n.t language TidApiErrorUsernameTaken)
+
+        "api_key_limit_reached" ->
+            Just (I18n.t language TidApiErrorApiKeyLimitReached)
+
+        "api_key_not_found" ->
+            Just (I18n.t language TidApiErrorApiKeyNotFound)
+
+        "invalid_api_key_name" ->
+            Just (I18n.t language TidApiErrorInvalidApiKeyName)
+
+        "invalid_api_key_scope" ->
+            Just (I18n.t language TidApiErrorInvalidApiKeyScope)
+
+        "invalid_api_key_expiry" ->
+            Just (I18n.t language TidApiErrorInvalidApiKeyExpiry)
+
+        "insufficient_scope" ->
+            Just (I18n.t language TidApiErrorInsufficientScope)
+
+        _ ->
+            Nothing
 
 
 failure :

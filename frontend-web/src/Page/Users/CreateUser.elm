@@ -5,6 +5,7 @@ module Page.Users.CreateUser exposing
     , OutMsg(..)
     , Problem(..)
     , init
+    , subscriptions
     , update
     , view
     )
@@ -15,6 +16,7 @@ import Data.Route as Route
 import Data.User as User
 import Element exposing (Element)
 import I18n
+import Lib.EnterKey as EnterKey
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
@@ -175,6 +177,19 @@ createUserPayload form =
                 else
                     Ok request
             )
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if isSubmitting model then
+        Sub.none
+
+    else
+        EnterKey.onEnterInField Submitted
 
 
 

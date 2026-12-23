@@ -2,13 +2,25 @@ module Translations.Ids exposing (TranslationId(..))
 
 
 type TranslationId
-    = TidApiErrorBadBody
+    = TidApiErrorAdminAlreadyExists
+    | TidApiErrorApiKeyLimitReached
+    | TidApiErrorApiKeyNotFound
+    | TidApiErrorBadBody
     | TidApiErrorBadUrl
+    | TidApiErrorCannotDisableAdmin
+    | TidApiErrorIdentityDisabled
+    | TidApiErrorInsufficientScope
+    | TidApiErrorInvalidApiKeyExpiry
+    | TidApiErrorInvalidApiKeyName
+    | TidApiErrorInvalidApiKeyScope
+    | TidApiErrorInvalidCredentials
+    | TidApiErrorInvalidPassword
     | TidApiErrorNetwork
     | TidApiErrorRateLimited
     | TidApiErrorRateLimitedSeconds String
     | TidApiErrorServer
     | TidApiErrorTimeout
+    | TidApiErrorUsernameTaken
     | TidApiKeysConfirmRevoke
     | TidApiKeysCopied
     | TidApiKeysCopy

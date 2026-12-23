@@ -40,6 +40,20 @@ tests =
                                 |> Expect.equal
                                     (BootstrapSetup.CreateAdminSucceeded loginSession)
                         )
+        , test "Enter stops being listened for once a request is running" <|
+            \_ ->
+                Story.start ( BootstrapSetup.init, BootstrapSetup.NoOp )
+                    |> step (formMsg (CredentialForm.UsernameChanged "alice"))
+                    |> step (formMsg (CredentialForm.PasswordChanged "long-enough"))
+                    |> finish
+                        (\( filled, _ ) ->
+                            let
+                                ( submitting, _, _ ) =
+                                    BootstrapSetup.update (formMsg CredentialForm.Submitted) filled
+                            in
+                            BootstrapSetup.subscriptions submitting
+                                |> Expect.notEqual (BootstrapSetup.subscriptions filled)
+                        )
         ]
 
 

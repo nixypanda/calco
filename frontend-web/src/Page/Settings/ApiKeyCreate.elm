@@ -610,7 +610,7 @@ scopeOption env disabled selected scope =
             , onPress = ScopeChanged scope
             , disabled = disabled
             }
-        , Typography.mutedCaption env.theme (creatableScopeDescription env.language scope)
+        , Typography.mutedCaptionParagraph env.theme (creatableScopeDescription env.language scope)
         ]
 
 

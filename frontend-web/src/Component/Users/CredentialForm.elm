@@ -6,6 +6,7 @@ module Component.Users.CredentialForm exposing
     , OutMsg(..)
     , init
     , markFailed
+    , subscriptions
     , update
     , view
     )
@@ -13,6 +14,7 @@ module Component.Users.CredentialForm exposing
 import Api.Client as Client
 import Element exposing (Element)
 import I18n
+import Lib.EnterKey as EnterKey
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.DesignTokens as DesignTokens
@@ -114,6 +116,19 @@ markFailed error model =
 
         _ ->
             model
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if isSubmitting model then
+        Sub.none
+
+    else
+        EnterKey.onEnterInField Submitted
 
 
 

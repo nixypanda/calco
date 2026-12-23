@@ -6,11 +6,44 @@ import Translations.Ids exposing (TranslationId(..))
 enUsTranslations : TranslationId -> String
 enUsTranslations tid =
     case tid of
+        TidApiErrorAdminAlreadyExists ->
+            "An admin account already exists. Log in instead."
+
+        TidApiErrorApiKeyLimitReached ->
+            "You already have the most active API keys allowed. Revoke one first."
+
+        TidApiErrorApiKeyNotFound ->
+            "That API key no longer exists. Reload the page to see the current list."
+
         TidApiErrorBadBody ->
             "The server returned an unexpected response. Refresh the page and try again."
 
         TidApiErrorBadUrl ->
             "Could not connect to the server. Refresh the page and try again."
+
+        TidApiErrorCannotDisableAdmin ->
+            "An admin account can't be disabled."
+
+        TidApiErrorIdentityDisabled ->
+            "This account is disabled. Ask an admin to enable it."
+
+        TidApiErrorInsufficientScope ->
+            "You don't have permission to do that."
+
+        TidApiErrorInvalidApiKeyExpiry ->
+            "Choose a different expiry for this API key."
+
+        TidApiErrorInvalidApiKeyName ->
+            "That key name can't be used. Try a shorter one."
+
+        TidApiErrorInvalidApiKeyScope ->
+            "Choose what this API key can access."
+
+        TidApiErrorInvalidCredentials ->
+            "Wrong username or password."
+
+        TidApiErrorInvalidPassword ->
+            "Use a password of 8 to 256 characters."
 
         TidApiErrorNetwork ->
             "Could not reach the server. Check your connection and try again."
@@ -26,6 +59,9 @@ enUsTranslations tid =
 
         TidApiErrorTimeout ->
             "The server took too long to respond. Try again."
+
+        TidApiErrorUsernameTaken ->
+            "That username is already taken."
 
         TidApiKeysConfirmRevoke ->
             "Revoke key"

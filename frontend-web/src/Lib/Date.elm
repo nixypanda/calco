@@ -5,6 +5,7 @@ module Lib.Date exposing
     , compare
     , decoder
     , display
+    , displayTimestamp
     , equals
     , format
     , fromParts
@@ -88,6 +89,16 @@ display language (LocalDate date) =
         ++ String.fromInt date.day
         ++ ", "
         ++ String.fromInt date.year
+
+
+displayTimestamp : Language -> String -> String
+displayTimestamp language raw =
+    case fromString (String.left 10 raw) of
+        Just date ->
+            display language date
+
+        Nothing ->
+            raw
 
 
 addDays : Int -> LocalDate -> LocalDate

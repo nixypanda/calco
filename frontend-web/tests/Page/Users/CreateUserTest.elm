@@ -38,6 +38,21 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal CreateUser.SessionExpired
                         )
+        , test "Enter stops being listened for once a request is running" <|
+            \_ ->
+                Story.start ( CreateUser.init, CreateUser.NoOp )
+                    |> step (CreateUser.UsernameChanged "alice")
+                    |> step (CreateUser.DisplayNameChanged "Alice")
+                    |> step (CreateUser.PasswordChanged "secret")
+                    |> finish
+                        (\( filled, _ ) ->
+                            let
+                                ( submitting, _, _ ) =
+                                    CreateUser.update CreateUser.Submitted filled
+                            in
+                            CreateUser.subscriptions submitting
+                                |> Expect.notEqual (CreateUser.subscriptions filled)
+                        )
         ]
 
 

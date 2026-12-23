@@ -14,7 +14,7 @@ import Api.Client as Client exposing (ApiError(..))
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
 import Support.Fuzz as FuzzSupport
-import Test exposing (Test, describe, fuzz)
+import Test exposing (Test, describe, fuzz, fuzz2)
 import Translations.Util exposing (Language(..))
 
 
@@ -29,7 +29,11 @@ type alias Model =
 
 tests : Test
 tests =
-    describe "Api.Client" [ unauthorizedExpiresSession, displayErrorIsNeverBlank ]
+    describe "Api.Client"
+        [ unauthorizedExpiresSession
+        , displayErrorIsNeverBlank
+        , authCodesAreNeverShown
+        ]
 
 
 {-| Allowed 401 exception: `isUnauthorized` is true exactly for status 401, and
@@ -90,6 +94,38 @@ displayErrorIsNeverBlank =
     fuzz displayErrorInput "displayError never returns a blank message" <|
         \error ->
             Client.displayError EN_US error |> String.trim |> Expect.notEqual ""
+
+
+{-| Auth responses carry their code as the message too, so an unmapped code
+would reach the login screen as `invalid_credentials`.
+-}
+authCodesAreNeverShown : Test
+authCodesAreNeverShown =
+    fuzz2
+        (Fuzz.oneOfValues
+            [ "invalid_credentials"
+            , "invalid_password"
+            , "identity_disabled"
+            , "admin_already_exists"
+            , "cannot_disable_admin"
+            , "username_taken"
+            , "api_key_limit_reached"
+            , "api_key_not_found"
+            , "invalid_api_key_name"
+            , "invalid_api_key_scope"
+            , "invalid_api_key_expiry"
+            , "insufficient_scope"
+            ]
+        )
+        (Fuzz.oneOfValues [ EN_US, HI_IN ])
+        "displayError words auth codes in the reader's language"
+    <|
+        \code language ->
+            Client.displayError language (BadStatus 400 code code)
+                |> Expect.all
+                    [ Expect.notEqual code
+                    , Expect.notEqual (Client.displayError language (BadStatus 500 "unknown" ""))
+                    ]
 
 
 displayErrorInput : Fuzzer ApiError

@@ -116,6 +116,20 @@ tests =
                             |> Query.count (Expect.equal 0)
                     ]
                     ()
+        , test "Enter stops being listened for once a request is running" <|
+            \_ ->
+                Story.start ( AuthLogin.init False, AuthLogin.NoOp )
+                    |> step (formMsg (CredentialForm.UsernameChanged "alice"))
+                    |> step (formMsg (CredentialForm.PasswordChanged "secret"))
+                    |> finish
+                        (\( filled, _ ) ->
+                            let
+                                ( submitting, _, _ ) =
+                                    AuthLogin.update (formMsg CredentialForm.Submitted) filled
+                            in
+                            AuthLogin.subscriptions submitting
+                                |> Expect.notEqual (AuthLogin.subscriptions filled)
+                        )
         ]
 
 

@@ -6,11 +6,44 @@ import Translations.Ids exposing (TranslationId(..))
 hiInTranslations : TranslationId -> String
 hiInTranslations tid =
     case tid of
+        TidApiErrorAdminAlreadyExists ->
+            "एडमिन खाता पहले से मौजूद है। इसके बजाय लॉग इन करें।"
+
+        TidApiErrorApiKeyLimitReached ->
+            "आपके पास पहले से अधिकतम सक्रिय API कुंजियाँ हैं। पहले एक रद्द करें।"
+
+        TidApiErrorApiKeyNotFound ->
+            "यह API कुंजी अब मौजूद नहीं है। वर्तमान सूची देखने के लिए पेज फिर से लोड करें।"
+
         TidApiErrorBadBody ->
             "सर्वर ने एक अप्रत्याशित प्रतिक्रिया लौटाई। पृष्ठ को रीफ़्रेश करें और दोबारा प्रयास करें।"
 
         TidApiErrorBadUrl ->
             "सर्वर से कनेक्ट नहीं हो सका। पृष्ठ को रीफ़्रेश करें और दोबारा प्रयास करें।"
+
+        TidApiErrorCannotDisableAdmin ->
+            "एडमिन खाते को अक्षम नहीं किया जा सकता।"
+
+        TidApiErrorIdentityDisabled ->
+            "यह खाता अक्षम है। इसे सक्षम करने के लिए एडमिन से कहें।"
+
+        TidApiErrorInsufficientScope ->
+            "आपके पास यह करने की अनुमति नहीं है।"
+
+        TidApiErrorInvalidApiKeyExpiry ->
+            "इस API कुंजी के लिए कोई दूसरी समाप्ति अवधि चुनें।"
+
+        TidApiErrorInvalidApiKeyName ->
+            "इस कुंजी नाम का उपयोग नहीं किया जा सकता। कोई छोटा नाम आज़माएँ।"
+
+        TidApiErrorInvalidApiKeyScope ->
+            "चुनें कि यह API कुंजी क्या एक्सेस कर सकती है।"
+
+        TidApiErrorInvalidCredentials ->
+            "उपयोगकर्ता नाम या पासवर्ड गलत है।"
+
+        TidApiErrorInvalidPassword ->
+            "8 से 256 अक्षरों का पासवर्ड चुनें।"
 
         TidApiErrorNetwork ->
             "सर्वर तक पहुँच नहीं सका। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
@@ -26,6 +59,9 @@ hiInTranslations tid =
 
         TidApiErrorTimeout ->
             "सर्वर ने उत्तर देने में बहुत समय लिया। दोबारा प्रयास करें।"
+
+        TidApiErrorUsernameTaken ->
+            "यह उपयोगकर्ता नाम पहले से लिया जा चुका है।"
 
         TidApiKeysConfirmRevoke ->
             "कुंजी रद्द करें"

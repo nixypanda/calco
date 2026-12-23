@@ -309,9 +309,9 @@ dismissPaneTransient pane =
             pane
 
 
-{-| Subscriptions owned by the mounted panes. Only an open settings language
-menu subscribes to scroll and resize so it can be re-measured; every other route
-returns `Sub.none`.
+{-| Subscriptions owned by the mounted panes: an open settings language menu
+follows scroll and resize so it can be re-measured, and the credential forms
+listen for Enter.
 -}
 paneSubscriptions : Model -> Sub Msg
 paneSubscriptions model =
@@ -328,6 +328,15 @@ paneSubscriptionsFor pane =
                 (Sub.map GotSettingsLandingMsg
                     (SettingsLanding.subscriptions settings)
                 )
+
+        LoginPane login ->
+            Just (Sub.map GotLoginMsg (AuthLogin.subscriptions login))
+
+        SetupPane setup ->
+            Just (Sub.map GotSetupMsg (BootstrapSetup.subscriptions setup))
+
+        AdminCreateUserPane createUser ->
+            Just (Sub.map GotAdminCreateUserMsg (AdminCreateUser.subscriptions createUser))
 
         _ ->
             Nothing

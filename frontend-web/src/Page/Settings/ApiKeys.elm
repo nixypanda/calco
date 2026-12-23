@@ -463,15 +463,20 @@ keyRowFrame env config =
 
 keyMeta : Language -> ApiKey -> String
 keyMeta language key =
+    let
+        displayDate : String -> String
+        displayDate =
+            LocalDate.displayTimestamp language
+    in
     Text.dotSeparated
         [ Just
             (I18n.t language
-                (TidApiKeysCreatedOn (formatTimestamp language key.createdAt))
+                (TidApiKeysCreatedOn (displayDate key.createdAt))
             )
         , Just
             (case key.lastUsedAt of
                 Just timestamp ->
-                    I18n.t language (TidApiKeysLastUsed (formatTimestamp language timestamp))
+                    I18n.t language (TidApiKeysLastUsed (displayDate timestamp))
 
                 Nothing ->
                     I18n.t language TidApiKeysNeverUsed
@@ -479,22 +484,12 @@ keyMeta language key =
         , Just
             (case key.expiresAt of
                 Just timestamp ->
-                    I18n.t language (TidApiKeysExpires (formatTimestamp language timestamp))
+                    I18n.t language (TidApiKeysExpires (displayDate timestamp))
 
                 Nothing ->
                     I18n.t language TidApiKeysNeverExpires
             )
         ]
-
-
-formatTimestamp : Language -> String -> String
-formatTimestamp language raw =
-    case LocalDate.fromString (String.left 10 raw) of
-        Just date ->
-            LocalDate.display language date
-
-        Nothing ->
-            raw
 
 
 scopeLabel : Language -> ApiKeyScope -> String

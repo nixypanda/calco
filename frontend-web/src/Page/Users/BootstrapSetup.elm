@@ -3,6 +3,7 @@ module Page.Users.BootstrapSetup exposing
     , Msg(..)
     , OutMsg(..)
     , init
+    , subscriptions
     , update
     , view
     )
@@ -89,6 +90,15 @@ update msg model =
 
         CreateAdminCompleted (Err error) ->
             ( CredentialForm.markFailed error model, Cmd.none, NoOp )
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.map FormMsg (CredentialForm.subscriptions model)
 
 
 

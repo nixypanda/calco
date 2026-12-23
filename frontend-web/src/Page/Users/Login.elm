@@ -3,6 +3,7 @@ module Page.Users.Login exposing
     , Msg(..)
     , OutMsg(..)
     , init
+    , subscriptions
     , update
     , view
     )
@@ -105,6 +106,15 @@ update msg model =
             , Cmd.none
             , NoOp
             )
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.map FormMsg (CredentialForm.subscriptions model.form)
 
 
 
