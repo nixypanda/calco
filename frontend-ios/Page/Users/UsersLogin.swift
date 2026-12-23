@@ -246,7 +246,12 @@ struct UsersLoginPresentation: Equatable {
 
 extension UsersLogin {
     struct Content: View {
+        private enum Field { case server, username, password }
+
         @Bindable var store: StoreOf<UsersLogin>
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @FocusState private var focusedField: Field?
         private var failureMessage: String? {
             guard case let .failed(failure) = store.phase else { return nil }
             switch failure {
@@ -276,108 +281,125 @@ extension UsersLogin {
             }
         }
 
+        private func revealPassword(_ proxy: ScrollViewProxy) {
+            guard focusedField == .username, !dynamicTypeSize.isAccessibilitySize else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.standard)) {
+                proxy.scrollTo(Field.password, anchor: .bottom)
+            }
+        }
+
         var body: some View {
             let presentation = store.presentation
             NavigationStack {
-                Form {
-                    Section {
-                        VStack(spacing: Spacing.m) {
-                            RingoView(
-                                pose: presentation.ringoPose,
-                                size: UsersLoginPresentation.ringoSize,
-                            )
-                            if presentation.notice == .expiredSession {
-                                Notice(
-                                    message: String(
-                                        localized: "auth.login.expired",
-                                        comment: "Shown on sign-in when the session expired",
-                                    ),
-                                    tone: .info,
-                                    messageIdentifier: "auth.login.expired",
+                ScrollViewReader { proxy in
+                    Form {
+                        Section {
+                            VStack(spacing: Spacing.m) {
+                                RingoView(
+                                    pose: presentation.ringoPose,
+                                    size: UsersLoginPresentation.ringoSize,
                                 )
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-
-                    Section {
-                        TextField(
-                            String(localized: "auth.login.server",
-                                   comment: "Login form server field label"),
-                            text: Binding(
-                                get: { store.server },
-                                set: { store.send(.serverChanged($0)) },
-                            ),
-                            prompt: Text(verbatim: "https://your-server.example"),
-                        )
-                        .textContentType(.URL)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("auth.login.server")
-
-                        TextField(
-                            String(localized: "auth.login.username",
-                                   comment: "Login form username field label"),
-                            text: Binding(
-                                get: { store.username },
-                                set: { store.send(.usernameChanged($0)) },
-                            ),
-                        )
-                        .textContentType(.username)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("auth.login.username")
-
-                        SecureField(
-                            String(localized: "auth.login.password",
-                                   comment: "Login form password field label"),
-                            text: Binding(
-                                get: { store.password },
-                                set: { store.send(.passwordChanged($0)) },
-                            ),
-                        )
-                        .textContentType(.password)
-                        .accessibilityIdentifier("auth.login.password")
-                    } footer: {
-                        if let message = failureMessage {
-                            Notice(
-                                message: message,
-                                tone: .error,
-                                messageIdentifier: "auth.login.error",
-                            )
-                        }
-                    }
-                    .listRowBackground(FamilyPalette.card)
-
-                    Section {
-                        Button {
-                            store.send(.submit)
-                        } label: {
-                            HStack(spacing: Spacing.s) {
-                                if store.isSubmitting {
-                                    ProgressView()
+                                if presentation.notice == .expiredSession {
+                                    Notice(
+                                        message: String(
+                                            localized: "auth.login.expired",
+                                            comment: "Shown on sign-in when the session expired",
+                                        ),
+                                        tone: .info,
+                                        messageIdentifier: "auth.login.expired",
+                                    )
                                 }
-                                Text(
-                                    store.isSubmitting
-                                        ? String(localized: "auth.login.submitting",
-                                                 comment: "Submit button label while signing in")
-                                        : String(localized: "auth.login.submit",
-                                                 comment: "Login submit button label"),
+                            }
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                        }
+
+                        Section {
+                            TextField(
+                                String(localized: "auth.login.server",
+                                       comment: "Login form server field label"),
+                                text: Binding(
+                                    get: { store.server },
+                                    set: { store.send(.serverChanged($0)) },
+                                ),
+                                prompt: Text(verbatim: "https://your-server.example"),
+                            )
+                            .textContentType(.URL)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .focused($focusedField, equals: .server)
+                            .accessibilityIdentifier("auth.login.server")
+
+                            TextField(
+                                String(localized: "auth.login.username",
+                                       comment: "Login form username field label"),
+                                text: Binding(
+                                    get: { store.username },
+                                    set: { store.send(.usernameChanged($0)) },
+                                ),
+                            )
+                            .textContentType(.username)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .focused($focusedField, equals: .username)
+                            .accessibilityIdentifier("auth.login.username")
+
+                            SecureField(
+                                String(localized: "auth.login.password",
+                                       comment: "Login form password field label"),
+                                text: Binding(
+                                    get: { store.password },
+                                    set: { store.send(.passwordChanged($0)) },
+                                ),
+                            )
+                            .textContentType(.password)
+                            .focused($focusedField, equals: .password)
+                            .id(Field.password)
+                            .accessibilityIdentifier("auth.login.password")
+                        } footer: {
+                            if let message = failureMessage {
+                                Notice(
+                                    message: message,
+                                    tone: .error,
+                                    messageIdentifier: "auth.login.error",
                                 )
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.isSubmitting)
-                        .accessibilityIdentifier("auth.login.submit")
+                        .listRowBackground(FamilyPalette.card)
+
+                        Section {
+                            Button {
+                                store.send(.submit)
+                            } label: {
+                                HStack(spacing: Spacing.s) {
+                                    if store.isSubmitting {
+                                        ProgressView()
+                                    }
+                                    Text(
+                                        store.isSubmitting
+                                            ? String(localized: "auth.login.submitting",
+                                                     comment: "Submit button label while signing in")
+                                            : String(localized: "auth.login.submit",
+                                                     comment: "Login submit button label"),
+                                    )
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(store.isSubmitting)
+                            .accessibilityIdentifier("auth.login.submit")
+                        }
+                        .listRowBackground(FamilyPalette.card)
                     }
-                    .listRowBackground(FamilyPalette.card)
+                    .scrollContentBackground(.hidden)
+                    .background { FamilyPalette.paper.ignoresSafeArea(.all) }
+                    .onChange(of: focusedField) { revealPassword(proxy) }
+                    .onReceive(
+                        NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification),
+                    ) { _ in revealPassword(proxy) }
                 }
-                .scrollContentBackground(.hidden)
-                .background(FamilyPalette.paper)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()

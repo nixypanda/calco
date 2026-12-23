@@ -2781,13 +2781,13 @@ public extension DiaryDay {
                     Section(String(localized: "diary.latest.sourceSection")) {
                         LabeledContent(
                             String(localized: "diary.latest.destination"),
-                            value: "\(review.destinationDate.formatted), "
+                            value: "\(review.destinationDate.shortDisplayTitle()), "
                                 + DiaryLabels.mealSlotName(review.destinationSlot),
                         )
                         .accessibilityIdentifier("diary.latest.review")
                         LabeledContent(
                             String(localized: "diary.latest.source"),
-                            value: review.sourceDate.formatted,
+                            value: review.sourceDate.shortDisplayTitle(),
                         )
                     }
                     Section(String(localized: "diary.latest.items")) {
@@ -3006,7 +3006,7 @@ private struct DiaryMealHeroText: View {
             if let macros {
                 Text(macros)
                     .numeral(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityLabel(spokenMacros ?? macros)
