@@ -15,12 +15,14 @@ module Ui.Skeleton exposing
     , fieldWithoutLabel
     , icon
     , input
+    , lineBox
     , pageHeader
     , paragraphLine
     , row
     , searchField
     , selectField
     , stat
+    , suffixField
     )
 
 import Element exposing (Element)
@@ -32,7 +34,6 @@ import Ui.Common exposing (dataAttribute, skeletonRegion, testId, toCssColor, ui
 import Ui.DesignTokens
     exposing
         ( radiusControl
-        , radiusHairline
         , radiusPill
         , radiusSmall
         , space12
@@ -43,6 +44,7 @@ import Ui.DesignTokens
 import Ui.Page as UiPage
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
+import Ui.Typography exposing (sizeBody, sizeCaption)
 
 
 {-| The page-level loading wrapper. It owns the one `role="status"` per pane
@@ -84,16 +86,26 @@ elLine theme config =
         Element.none
 
 
-{-| A bar exactly `size + spacing` pixels high, mirroring an elm-ui paragraph
-line whose default spacing is 5. This models a line plus one inter-line gap; for
-a single-line paragraph the measured line box is closer to `size + 1` (17px for
-a 16px paragraph, 25px for a 24px paragraph), so use `elLine` with the measured
-single-line height for one-line cases and `paragraphLine` for genuine
-multi-line blocks.
+{-| The measured height of a one-line paragraph: 17px for 16px text.
 -}
-paragraphLine : Theme -> { size : Int, spacing : Int, width : Element.Length } -> Element msg
+lineBox : Int -> Int
+lineBox size =
+    size + 1
+
+
+{-| elm-ui's default gap between paragraph lines.
+-}
+paragraphLineGap : Int
+paragraphLineGap =
+    5
+
+
+{-| One line of a multi-line paragraph including the gap below it. For a
+one-line paragraph use `elLine` with `lineBox`.
+-}
+paragraphLine : Theme -> { size : Int, width : Element.Length } -> Element msg
 paragraphLine theme config =
-    elLine theme { size = config.size + config.spacing, width = config.width }
+    elLine theme { size = config.size + paragraphLineGap, width = config.width }
 
 
 {-| A non-interactive page-header placeholder. It delegates to
@@ -187,7 +199,7 @@ checkboxRow theme =
             [ Element.width Element.fill
             , Element.centerY
             ]
-            (elLine theme { size = 16, width = Element.fill })
+            (elLine theme { size = sizeBody, width = Element.fill })
         ]
 
 
@@ -200,7 +212,7 @@ dot theme =
         [ Element.width (Element.px 4)
         , Element.height (Element.px 24)
         , Background.color theme.inset
-        , Border.rounded radiusHairline
+        , Border.rounded radiusPill
         , uiClass "ui-skeleton"
         , skeletonRegion
         ]
@@ -224,15 +236,33 @@ badge theme =
         Element.none
 
 
-{-| A labelled text-control placeholder. `gap` is the measured space between
-the 13px label line and the 44px control: text inputs use 7 (64px wrapper),
-suffix inputs use 4 (61px wrapper). The inner control is inset horizontally to
-match `Ui.Input`'s 10px padding plus 1px border; selects use `selectField` and
+{-| The measured space between an `Input.labelAbove` label and its control.
+-}
+labelGap : Int
+labelGap =
+    7
+
+
+{-| A labelled text-control placeholder (64px high). The inner control is inset horizontally to
+match `Ui.Input`'s 12px padding plus 1px border; selects use `selectField` and
 stay full width.
 -}
-field : Theme -> { labelWidth : Element.Length, gap : Int } -> Element msg
+field : Theme -> { labelWidth : Element.Length } -> Element msg
 field theme config =
-    fieldWithKind theme 13 config Nothing textControlInset
+    fieldWithKind theme
+        { labelHeight = sizeCaption, labelWidth = config.labelWidth, gap = labelGap }
+        Nothing
+        textControlInset
+
+
+{-| An input with a unit suffix lays out its own label with a `space4` gap.
+-}
+suffixField : Theme -> { labelWidth : Element.Length } -> Element msg
+suffixField theme config =
+    fieldWithKind theme
+        { labelHeight = sizeCaption, labelWidth = config.labelWidth, gap = space4 }
+        Nothing
+        textControlInset
 
 
 {-| A search-input placeholder. `UiInput.searchInput` uses a 16px body label
@@ -241,7 +271,10 @@ instead of the 13px caption used by ordinary fields, so the wrapper is 67px
 -}
 searchField : Theme -> Element msg
 searchField theme =
-    fieldWithKind theme 16 { labelWidth = Element.px 80, gap = 7 } Nothing textControlInset
+    fieldWithKind theme
+        { labelHeight = sizeBody, labelWidth = Element.px 80, gap = labelGap }
+        Nothing
+        textControlInset
 
 
 {-| A select/dropdown placeholder: label 13, 4px gap and a 44px trigger. The
@@ -250,19 +283,22 @@ same control type instead of inferring it from spacing.
 -}
 selectField : Theme -> { labelWidth : Element.Length } -> Element msg
 selectField theme config =
-    fieldWithKind theme 13 { labelWidth = config.labelWidth, gap = 4 } (Just "select") 0
+    fieldWithKind theme
+        { labelHeight = sizeCaption, labelWidth = config.labelWidth, gap = space4 }
+        (Just "select")
+        0
 
 
 {-| A control placeholder with no visible label. The loaded category input is
 `Input.labelAbove` with an empty label, which measures as the label gap plus the
 44px control (51px).
 -}
-fieldWithoutLabel : Theme -> { gap : Int } -> Element msg
-fieldWithoutLabel theme config =
+fieldWithoutLabel : Theme -> Element msg
+fieldWithoutLabel theme =
     Element.column
         [ Element.width Element.fill
         , Element.paddingEach
-            { top = config.gap
+            { top = labelGap
             , right = 0
             , bottom = 0
             , left = 0
@@ -275,12 +311,11 @@ fieldWithoutLabel theme config =
 
 fieldWithKind :
     Theme
-    -> Int
-    -> { labelWidth : Element.Length, gap : Int }
+    -> { labelHeight : Int, labelWidth : Element.Length, gap : Int }
     -> Maybe String
     -> Int
     -> Element msg
-fieldWithKind theme labelHeight config kind controlInset =
+fieldWithKind theme config kind controlInset =
     Element.column
         ([ Element.width Element.fill
          , Element.spacing config.gap
@@ -297,7 +332,7 @@ fieldWithKind theme labelHeight config kind controlInset =
         )
         [ Element.el
             [ Element.width config.labelWidth
-            , Element.height (Element.px labelHeight)
+            , Element.height (Element.px config.labelHeight)
             , Background.color theme.inset
             , Border.rounded radiusSmall
             , uiClass "ui-skeleton"
@@ -307,13 +342,13 @@ fieldWithKind theme labelHeight config kind controlInset =
         ]
 
 
-{-| The text-control inset: `Ui.Input` pads the input by 10px on each side and
-adds a 1px border, so the border box is inset by 11px. Select triggers are not
+{-| The text-control inset: `Ui.Input` pads the input by 12px on each side and
+adds a 1px border, so the border box is inset by 13px. Select triggers are not
 inset; callers pass 0.
 -}
 textControlInset : Int
 textControlInset =
-    11
+    space12 + 1
 
 
 control : Theme -> Int -> Element msg
@@ -341,7 +376,7 @@ measured outer height.
 -}
 input : Theme -> Element msg
 input theme =
-    field theme { labelWidth = Element.px 80, gap = 7 }
+    field theme { labelWidth = Element.px 80 }
 
 
 {-| A removable-chip placeholder: a 44px-tall target around a pill, matching
@@ -446,9 +481,9 @@ stat theme =
         , skeletonRegion
         , testId "stat"
         ]
-        [ elLine theme { size = 14, width = Element.fill }
-        , elLine theme { size = 17, width = Element.fill }
-        , elLine theme { size = 14, width = Element.fill }
+        [ elLine theme { size = lineBox sizeCaption, width = Element.fill }
+        , elLine theme { size = lineBox sizeBody, width = Element.fill }
+        , elLine theme { size = lineBox sizeCaption, width = Element.fill }
         ]
 
 

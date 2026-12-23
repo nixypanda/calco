@@ -3,6 +3,7 @@ module Ui.Chip exposing
     , chip
     , chips
     , coloredPill
+    , countBadge
     , removableChip
     , statusBadge
     )
@@ -19,10 +20,10 @@ import I18n
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Common exposing (uiClass)
-import Ui.DesignTokens exposing (minimumTargetSize, radiusPill, space8)
+import Ui.DesignTokens exposing (minimumTargetSize, radiusPill, space4, space8)
 import Ui.Icon as Icon
 import Ui.Theme exposing (Theme)
-import Ui.Typography exposing (caption)
+import Ui.Typography as Typography exposing (caption)
 
 
 chipBackground : Theme -> Bool -> Element.Color
@@ -59,7 +60,7 @@ removableChip theme language config =
         [ Background.color (chipBackground theme False)
         , Font.color (chipForeground theme False)
         , Border.rounded radiusPill
-        , Element.paddingEach { top = 0, right = 4, bottom = 0, left = 10 }
+        , Element.paddingEach { top = 0, right = space4, bottom = 0, left = space8 }
         , Element.spacing space8
         , caption
         , Font.medium
@@ -127,18 +128,18 @@ chips theme strings =
 
 coloredPill : { label : String, bg : Element.Color, fg : Element.Color } -> Element msg
 coloredPill config =
-    pill 10 config
+    pill Typography.sizeCaption config
 
 
 pill : Int -> { label : String, bg : Element.Color, fg : Element.Color } -> Element msg
-pill horizontalPadding config =
+pill size config =
     Element.el
         [ Background.color config.bg
         , Font.color config.fg
         , Border.rounded radiusPill
         , Element.paddingEach
-            { top = 4, right = horizontalPadding, bottom = 4, left = horizontalPadding }
-        , caption
+            { top = space4, right = space8, bottom = space4, left = space8 }
+        , Font.size size
         , Font.medium
         ]
         (Element.text config.label)
@@ -146,7 +147,13 @@ pill horizontalPadding config =
 
 badge : Theme -> String -> Element msg
 badge theme label =
-    pill 8 { label = label, bg = theme.inset, fg = theme.text }
+    pill Typography.sizeCaption { label = label, bg = theme.inset, fg = theme.text }
+
+
+countBadge : Theme -> Int -> Element msg
+countBadge theme count =
+    pill Typography.sizeEyebrow
+        { label = String.fromInt count, bg = theme.inset, fg = theme.text }
 
 
 statusBadge : Theme -> String -> Element msg

@@ -400,11 +400,11 @@ skeletonView env =
                         , Element.spacing DesignTokens.space4
                         ]
                         [ Skeleton.elLine env.theme
-                            { size = 24, width = Element.fill }
+                            { size = Typography.sizeSectionTitle, width = Element.fill }
                         , -- The loaded username is a one-line paragraph; its measured
                           -- line box is 17px for the 16px body size in this app.
                           Skeleton.elLine env.theme
-                            { size = 17, width = Element.fill }
+                            { size = Skeleton.lineBox Typography.sizeBody, width = Element.fill }
                         ]
                     )
             , body =
@@ -418,7 +418,7 @@ skeletonView env =
                     { labelWidth = Element.px 64
                     , value =
                         Skeleton.elLine env.theme
-                            { size = 13, width = Element.px 120 }
+                            { size = Typography.sizeCaption, width = Element.px 120 }
                     }
                 , Surface.hairline env.theme
                 , Element.column
@@ -426,9 +426,9 @@ skeletonView env =
                     , Element.spacing DesignTokens.space8
                     ]
                     [ Skeleton.elLine env.theme
-                        { size = 17, width = Element.fill }
+                        { size = Skeleton.lineBox Typography.sizeBody, width = Element.fill }
                     , Skeleton.field env.theme
-                        { labelWidth = Element.px 80, gap = 7 }
+                        { labelWidth = Element.px 80 }
                     , Skeleton.button env.theme
                     ]
                 ]
@@ -445,7 +445,7 @@ detailRowSkeleton theme config =
         , Element.spacing DesignTokens.space4
         , UiCommon.testId "detail-row"
         ]
-        [ Skeleton.elLine theme { size = 13, width = config.labelWidth }
+        [ Skeleton.elLine theme { size = Typography.sizeCaption, width = config.labelWidth }
         , Element.el [ Element.width Element.fill ] config.value
         ]
 
@@ -593,4 +593,4 @@ responsiveHeaderSkeleton env =
         Skeleton.icon env.theme
 
     else
-        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }
+        Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 180 }

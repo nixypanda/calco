@@ -98,7 +98,7 @@ skeleton theme config =
                 [ Element.width (Element.fillPortion 1)
                 , equalColumn
                 ]
-                (Skeleton.elLine theme { size = 13, width = Element.fill })
+                (Skeleton.elLine theme { size = Typography.sizeCaption, width = Element.fill })
     in
     Element.column
         [ Element.width Element.fill

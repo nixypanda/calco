@@ -11,6 +11,7 @@ import NoMissingTypeAnnotationInLetIn
 import NoMissingTypeExpose
 import NoModuleOnExposedNames
 import NoRedundantlyQualifiedType
+import NoRawDesignValues
 import NoRecursiveUpdate
 import NoSimpleLetBody
 import NoUnused.CustomTypeConstructorArgs
@@ -73,6 +74,10 @@ config =
     , NoUnused.Variables.rule
     , Simplify.rule Simplify.defaults
     , NoMissingSubscriptionsCall.rule
+    , NoRawDesignValues.rule
+        |> Review.Rule.ignoreErrorsForFiles
+            [ "src/Ui/DesignTokens.elm", "src/Ui/Ringo.elm", "src/Ui/Typography.elm" ]
+        |> Review.Rule.ignoreErrorsForDirectories [ "tests/" ]
     , NoRecursiveUpdate.rule
     , NoUselessSubscriptions.rule
     ]

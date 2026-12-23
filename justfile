@@ -31,13 +31,13 @@ dev:
 build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend test-sqlite-tools
+test: test-backend test-frontend test-sqlite-tools test-ios-scripts
 
 # Format all source files in place.
 format: format-backend format-frontend format-frontend-ios
 
 # Check the backend, web frontend, and native Swift formatting.
-check: check-backend check-frontend check-frontend-ios-format
+check: check-backend check-frontend check-frontend-ios-format test-ios-scripts
 
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
@@ -174,8 +174,13 @@ check-frontend-line-length:
     fi
 
 [working-directory("frontend-web")]
-check-frontend-review:
+check-frontend-review: test-frontend-review-rules
     elm-review
+
+# Run the tests of the local elm-review rules.
+[working-directory("frontend-web/review")]
+test-frontend-review-rules:
+    elm-test
 
 # Run frontend coverage.
 [working-directory("frontend-web")]
@@ -230,7 +235,7 @@ dev-frontend-ipados LABEL:
 build-frontend-ios-ipa *ARGS:
     python3 frontend-ios/scripts/build_ipa.py "$@"
 
-# Run the native helper-script tests (device resolution, IPA packaging, dry-run).
+# Run the native design-system source checks and helper-script tests (no Xcode needed).
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 

@@ -42,7 +42,7 @@ completionDropdown env config options =
             , Element.htmlAttribute (Html.Attributes.attribute "id" config.id)
             ]
             (UiInput.completionDropdown env.theme
-                { height = completionDropdownHeight env.device options
+                { maxHeight = completionDropdownMaxHeight env.device
                 , rows = List.indexedMap (completionRow env.theme config) options
                 }
             )
@@ -233,13 +233,15 @@ resultRow env config =
         }
 
 
-completionDropdownHeight : Device -> List Completion -> Int
-completionDropdownHeight device options =
+{-| Both limits cut through a row, which shows that the list scrolls.
+-}
+completionDropdownMaxHeight : Device -> Int
+completionDropdownMaxHeight device =
     if UiCommon.isSmall device then
-        min 264 (8 + List.length options * 44)
+        264
 
     else
-        min 224 (8 + List.length options * 38)
+        224
 
 
 completionRow :
@@ -267,7 +269,7 @@ completionRow theme config index completion =
             , trailing =
                 case completion of
                     CategoryCompletion _ count ->
-                        Just (Chip.badge theme (String.fromInt count))
+                        Just (Chip.countBadge theme count)
 
                     OperatorCompletion _ ->
                         Nothing

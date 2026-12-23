@@ -1382,13 +1382,13 @@ public extension FoodAssistant {
 
         private func scrollToBottom(using proxy: ScrollViewProxy) {
             hasUnreadResponse = false
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.standard)) {
                 proxy.scrollTo("assistant.bottom", anchor: .bottom)
             }
         }
 
         private func labeledValue(_ label: String, _ value: String) -> some View {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(label)
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: Spacing.m)
@@ -1400,7 +1400,7 @@ public extension FoodAssistant {
 
         /// A labelled metric: the value uses the shared rounded numeral.
         private func labeledNumeral(_ label: String, _ value: String) -> some View {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(label)
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: Spacing.m)

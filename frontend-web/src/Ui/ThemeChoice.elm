@@ -29,7 +29,7 @@ import Ui.Common exposing (dataAttribute, testId, uiClass)
 import Ui.DesignTokens
     exposing
         ( minimumTargetSize
-        , radiusCard
+        , radiusControl
         , radiusPill
         , space12
         , space4
@@ -288,7 +288,7 @@ menu theme language config =
         , Element.padding space8
         , Element.spacing space4
         , Background.color theme.card
-        , Border.rounded radiusCard
+        , Border.rounded radiusControl
         , Border.width 1
         , Border.color theme.divider
         , Element.htmlAttribute (Html.Attributes.id menuId)

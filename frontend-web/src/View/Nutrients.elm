@@ -307,7 +307,7 @@ titleCase word =
             word
 
 
-{-| The shared nutrition-card loading body. It mirrors `nutritionCard`: a 20px
+{-| The shared nutrition-card loading body. It mirrors `nutritionCard`: a card-title
 header line, the responsive macro breakdown, a hairline, and the nutrient
 table. It is an in-place sub-skeleton, not a page-level status region.
 -}
@@ -320,7 +320,12 @@ skeletonCard env =
         ]
         (Surface.section env.theme
             { header =
-                Just (Skeleton.elLine env.theme { size = 20, width = Element.px 160 })
+                Just
+                    (Skeleton.elLine env.theme
+                        { size = Typography.sizeCardTitle
+                        , width = Element.px 160
+                        }
+                    )
             , body =
                 [ Element.column
                     [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
@@ -343,7 +348,12 @@ macroLegendSkeleton env =
     let
         lines : List (Element msg)
         lines =
-            List.repeat 3 (Skeleton.elLine env.theme { size = 16, width = Element.fill })
+            List.repeat 3
+                (Skeleton.elLine env.theme
+                    { size = Typography.sizeBody
+                    , width = Element.fill
+                    }
+                )
     in
     if UiCommon.isSmall env.device then
         Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ] lines
@@ -365,9 +375,9 @@ skeletonTableHeader theme =
         , Element.paddingXY 0 DesignTokens.space8
         , Element.spacing DesignTokens.space8
         ]
-        [ Skeleton.elLine theme { size = 16, width = Element.px 120 }
-        , Skeleton.elLine theme { size = 16, width = Element.px 48 }
-        , Skeleton.elLine theme { size = 16, width = Element.px 28 }
+        [ Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 120 }
+        , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 48 }
+        , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 28 }
         ]
 
 
@@ -378,9 +388,9 @@ skeletonTableRow theme =
         , Element.paddingXY 0 DesignTokens.space8
         , Element.spacing DesignTokens.space8
         ]
-        [ Skeleton.elLine theme { size = 16, width = Element.fill }
-        , Skeleton.elLine theme { size = 16, width = Element.px 56 }
-        , Skeleton.elLine theme { size = 16, width = Element.px 32 }
+        [ Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
+        , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 56 }
+        , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 32 }
         ]
 
 

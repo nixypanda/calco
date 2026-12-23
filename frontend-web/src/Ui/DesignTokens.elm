@@ -9,12 +9,12 @@ module Ui.DesignTokens exposing
     , plateRadiusSmall
     , radiusCard
     , radiusControl
-    , radiusHairline
     , radiusPill
     , radiusSmall
     , space12
     , space16
     , space2
+    , space20
     , space24
     , space4
     , space8
@@ -44,7 +44,7 @@ heroHeaderPaddingTop =
 
 heroHeaderPaddingBottom : Int
 heroHeaderPaddingBottom =
-    20
+    space20
 
 
 heroHeaderPaddingXWide : Int
@@ -54,7 +54,7 @@ heroHeaderPaddingXWide =
 
 heroHeaderPaddingXSmall : Int
 heroHeaderPaddingXSmall =
-    16
+    space16
 
 
 
@@ -86,6 +86,11 @@ space16 =
     16
 
 
+space20 : Int
+space20 =
+    20
+
+
 space24 : Int
 space24 =
     24
@@ -93,11 +98,6 @@ space24 =
 
 
 -- Border radius scale
-
-
-radiusHairline : Int
-radiusHairline =
-    2
 
 
 radiusSmall : Int

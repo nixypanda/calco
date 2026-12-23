@@ -822,7 +822,7 @@ skeletonView env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.fill }
+                        { size = Typography.sizeCardTitle, width = Element.fill }
                     )
             , body =
                 List.intersperse (Surface.hairline env.theme)
@@ -840,8 +840,8 @@ skeletonView env =
         ]
 
 
-{-| Mirrors `headerView`: a 4x24 macro dot and a 25px title line
-(`Typography.truncatedHeader` measures 25px for its 24px paragraph). The loaded
+{-| Mirrors `headerView`: a 4x24 macro dot and a 23px title line
+(`Typography.truncatedHeader` measures 23px for its 22px paragraph). The loaded
 header has no subtitle or actions. The dot is data-derived in the loaded page
 (only shown when a nutrition summary exists); the skeleton renders the common
 dot-present case as a 4px-wide over-approximation.
@@ -850,7 +850,11 @@ headerSkeleton : Theme -> Element msg
 headerSkeleton theme =
     Skeleton.pageHeader
         { leading = Just (Skeleton.dot theme)
-        , title = Skeleton.elLine theme { size = 25, width = Element.fill }
+        , title =
+            Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeSectionTitle
+                , width = Element.fill
+                }
         , subtitle = []
         , actions = []
         }
@@ -879,8 +883,8 @@ componentSkeleton theme =
             , Element.spacing DesignTokens.space4
             , Element.alignTop
             ]
-            [ Skeleton.elLine theme { size = 16, width = Element.fill }
-            , Skeleton.elLine theme { size = 16, width = Element.fill }
+            [ Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
+            , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
             ]
         ]
 
@@ -894,6 +898,6 @@ quantitySkeleton theme =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space12
         ]
-        [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
+        [ Skeleton.field theme { labelWidth = Element.px 80 }
         , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]

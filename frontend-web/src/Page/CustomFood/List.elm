@@ -273,9 +273,16 @@ foodRowSkeleton env =
         { leading = [ Skeleton.dot env.theme ]
         , -- The loaded title is a single-line 16px paragraph; its measured line
           -- box is 17px in this app.
-          title = Skeleton.elLine env.theme { size = 17, width = Element.fill }
+          title =
+            Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
         , subtitle =
-            [ Skeleton.elLine env.theme { size = 17, width = Element.fill }
+            [ Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
             , Skeleton.categoryChipRow env.theme { count = 3 }
             ]
         , trailing = []

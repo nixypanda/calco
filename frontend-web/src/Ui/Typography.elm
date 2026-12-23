@@ -17,6 +17,16 @@ module Ui.Typography exposing
     , secondaryNumeral
     , secondaryPageTitle
     , sectionTitle
+    , sizeBody
+    , sizeButton
+    , sizeCaption
+    , sizeCardTitle
+    , sizeEyebrow
+    , sizeHeroNumeral
+    , sizePageTitle
+    , sizeSecondary
+    , sizeSecondaryNumeral
+    , sizeSectionTitle
     , subsectionTitle
     , tableHeader
     , truncatedHeader
@@ -46,19 +56,73 @@ fontFamily =
         ]
 
 
+
+-- Type sizes (design-spec §4)
+
+
+sizePageTitle : Int
+sizePageTitle =
+    34
+
+
+sizeSectionTitle : Int
+sizeSectionTitle =
+    22
+
+
+sizeCardTitle : Int
+sizeCardTitle =
+    18
+
+
+sizeBody : Int
+sizeBody =
+    16
+
+
+sizeSecondary : Int
+sizeSecondary =
+    14
+
+
+sizeCaption : Int
+sizeCaption =
+    13
+
+
+sizeEyebrow : Int
+sizeEyebrow =
+    12
+
+
+sizeButton : Int
+sizeButton =
+    15
+
+
+sizeHeroNumeral : Int
+sizeHeroNumeral =
+    52
+
+
+sizeSecondaryNumeral : Int
+sizeSecondaryNumeral =
+    28
+
+
 body : Element.Attribute msg
 body =
-    Font.size 16
+    Font.size sizeBody
 
 
 caption : Element.Attribute msg
 caption =
-    Font.size 13
+    Font.size sizeCaption
 
 
 buttonLabel : List (Element.Attribute msg)
 buttonLabel =
-    [ Font.size 15, Font.semiBold ]
+    [ Font.size sizeButton, Font.semiBold ]
 
 
 
@@ -75,12 +139,24 @@ numeral size =
 
 heroNumeral : Theme -> String -> Element msg
 heroNumeral theme value =
-    Element.el (numeral 52 ++ [ Font.bold, Font.color theme.text ]) (Element.text value)
+    Element.el
+        (numeral sizeHeroNumeral
+            ++ [ Font.bold
+               , Font.color theme.text
+               ]
+        )
+        (Element.text value)
 
 
 secondaryNumeral : Theme -> String -> Element msg
 secondaryNumeral theme value =
-    Element.el (numeral 28 ++ [ Font.bold, Font.color theme.text ]) (Element.text value)
+    Element.el
+        (numeral sizeSecondaryNumeral
+            ++ [ Font.bold
+               , Font.color theme.text
+               ]
+        )
+        (Element.text value)
 
 
 {-| The small uppercase label above a metric or a page title.
@@ -88,7 +164,7 @@ secondaryNumeral theme value =
 eyebrow : Theme -> String -> Element msg
 eyebrow theme label =
     Element.el
-        [ Font.size 12
+        [ Font.size sizeEyebrow
         , Font.semiBold
         , Font.color theme.muted
         , uiClass "ui-eyebrow"
@@ -98,32 +174,17 @@ eyebrow theme label =
 
 decimalNumber : String -> Element msg
 decimalNumber value =
-    Element.el (numeral 16 ++ [ Font.alignRight ]) (Element.text value)
+    Element.el (numeral sizeBody ++ [ Font.alignRight ]) (Element.text value)
 
 
 
 -- Titles
 
 
-sizePageTitle : Element.Attribute msg
-sizePageTitle =
-    Font.size 34
-
-
-sizeSectionTitle : Element.Attribute msg
-sizeSectionTitle =
-    Font.size 22
-
-
-sizeSubsectionTitle : Element.Attribute msg
-sizeSubsectionTitle =
-    Font.size 20
-
-
 pageTitle : Theme -> String -> Element msg
 pageTitle theme label =
     Element.el
-        [ sizePageTitle
+        [ Font.size sizePageTitle
         , Font.bold
         , Font.letterSpacing -0.68
         , Font.color theme.text
@@ -138,7 +199,7 @@ chrome bar already provides the page's h1.
 secondaryPageTitle : Theme -> String -> Element msg
 secondaryPageTitle theme label =
     Element.el
-        [ sizePageTitle
+        [ Font.size sizePageTitle
         , Font.bold
         , Font.letterSpacing -0.68
         , Font.color theme.text
@@ -153,21 +214,21 @@ compact bar size.
 screenTitle : Theme -> String -> Element msg
 screenTitle theme label =
     Element.el
-        [ sizeSubsectionTitle, Font.bold, Font.color theme.text, Region.heading 1 ]
+        [ Font.size sizeCardTitle, Font.bold, Font.color theme.text, Region.heading 1 ]
         (Element.text label)
 
 
 sectionTitle : Theme -> String -> Element msg
 sectionTitle theme label =
     Element.el
-        [ sizeSectionTitle, Font.bold, Font.color theme.text, Region.heading 2 ]
+        [ Font.size sizeSectionTitle, Font.bold, Font.color theme.text, Region.heading 2 ]
         (Element.text label)
 
 
 subsectionTitle : Theme -> String -> Element msg
 subsectionTitle theme label =
     Element.el
-        [ sizeSubsectionTitle, Font.bold, Font.color theme.text, Region.heading 3 ]
+        [ Font.size sizeCardTitle, Font.semiBold, Font.color theme.text, Region.heading 3 ]
         (Element.text label)
 
 
@@ -213,7 +274,7 @@ tableHeader theme label =
 truncatedHeader : Theme -> String -> Element msg
 truncatedHeader theme heading =
     Element.paragraph
-        [ sizeSectionTitle
+        [ Font.size sizeSectionTitle
         , Font.bold
         , Font.color theme.text
         , Region.heading 2

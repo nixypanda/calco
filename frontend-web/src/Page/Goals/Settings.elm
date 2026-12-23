@@ -505,11 +505,13 @@ skeletonView env =
                     (Surface.sectionHeader
                         { title =
                             Skeleton.elLine env.theme
-                                { size = 24, width = Element.px 160 }
+                                { size = Typography.sizeSectionTitle, width = Element.px 160 }
                         , description =
                             Just
                                 (Skeleton.elLine env.theme
-                                    { size = 17, width = Element.fill }
+                                    { size = Skeleton.lineBox Typography.sizeBody
+                                    , width = Element.fill
+                                    }
                                 )
                         , trailing = Nothing
                         }
@@ -517,7 +519,7 @@ skeletonView env =
             , body =
                 List.repeat 4
                     (Skeleton.field env.theme
-                        { labelWidth = Element.px 80, gap = 7 }
+                        { labelWidth = Element.px 80 }
                     )
             , footer = Nothing
             }
@@ -532,4 +534,4 @@ responsiveHeaderSkeleton env =
         Skeleton.icon env.theme
 
     else
-        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }
+        Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 180 }

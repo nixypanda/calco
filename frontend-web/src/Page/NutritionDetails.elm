@@ -309,7 +309,7 @@ dateHeaderSkeleton env =
                         { leading = Just (Skeleton.icon env.theme)
                         , title =
                             Skeleton.elLine env.theme
-                                { size = 24, width = Element.fill }
+                                { size = Typography.sizeSectionTitle, width = Element.fill }
                         , subtitle = []
                         , actions = [ Skeleton.icon env.theme ]
                         }
@@ -370,7 +370,7 @@ coverageBannerSkeleton env =
             ]
             (List.repeat lineCount
                 (Skeleton.elLine env.theme
-                    { size = 17, width = Element.fill }
+                    { size = Skeleton.lineBox Typography.sizeBody, width = Element.fill }
                 )
             )
         )
@@ -393,7 +393,7 @@ overviewSkeleton env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.px 120 }
+                        { size = Typography.sizeCardTitle, width = Element.px 120 }
                     )
             , body =
                 [ Element.wrappedRow
@@ -415,7 +415,7 @@ nutrientSectionSkeleton env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.px 160 }
+                        { size = Typography.sizeCardTitle, width = Element.px 160 }
                     )
             , body =
                 List.repeat 4 (nutrientRowSkeleton env.theme)
@@ -434,8 +434,8 @@ nutrientRowSkeleton theme =
         [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
         [ Element.row
             [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-            [ Skeleton.elLine theme { size = 16, width = Element.fill }
-            , Skeleton.elLine theme { size = 16, width = Element.px 56 }
+            [ Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
+            , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 56 }
             ]
         , Element.el
             [ Element.width Element.fill
@@ -446,7 +446,7 @@ nutrientRowSkeleton theme =
             ]
             Element.none
         , Skeleton.elLine theme
-            { size = 13, width = Element.fillPortion 2 }
+            { size = Typography.sizeCaption, width = Element.fillPortion 2 }
         ]
 
 
@@ -458,15 +458,15 @@ referenceSkeleton env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.px 160 }
+                        { size = Typography.sizeCardTitle, width = Element.px 160 }
                     )
             , body =
                 [ Skeleton.elLine env.theme
-                    { size = 17, width = Element.fill }
+                    { size = Skeleton.lineBox Typography.sizeBody, width = Element.fill }
                 , Skeleton.elLine env.theme
-                    { size = 17, width = Element.fillPortion 2 }
+                    { size = Skeleton.lineBox Typography.sizeBody, width = Element.fillPortion 2 }
                 , Skeleton.elLine env.theme
-                    { size = 17, width = Element.px 160 }
+                    { size = Skeleton.lineBox Typography.sizeBody, width = Element.px 160 }
                 ]
             , footer = Nothing
             }
@@ -544,7 +544,7 @@ overviewItem env nutrient =
         ]
         [ Element.paragraph [ Font.color env.theme.muted, Typography.caption ]
             [ Element.text nutrient.name ]
-        , Element.paragraph (Font.bold :: Typography.numeral 16)
+        , Element.paragraph (Font.bold :: Typography.numeral Typography.sizeBody)
             [ Element.text (knownAmountLabel nutrient) ]
         , Element.paragraph [ Font.color env.theme.muted, Typography.caption ]
             [ Element.text (coverageLabel env.language nutrient) ]
@@ -668,7 +668,7 @@ nutrientRow env expandedAdvice nutrient =
                             [ Element.width Element.fill, Font.bold, Typography.body ]
                             [ Element.text nutrient.name ]
                         , Element.el
-                            (Typography.numeral 16
+                            (Typography.numeral Typography.sizeBody
                                 ++ [ Element.alignRight, Font.color env.theme.text2 ]
                             )
                             (Element.text (amountLabel env.language nutrient))

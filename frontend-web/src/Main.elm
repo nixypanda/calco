@@ -1084,7 +1084,7 @@ uiLayout theme extraAttrs content =
         , Background.color theme.paper
         , Typography.fontFamily
         , Font.color theme.text
-        , Font.size 16
+        , Font.size Typography.sizeBody
         , uiClass "ui-theme-root"
         ]
         [ Element.el ([ Element.width Element.fill, Element.height Element.fill ] ++ extraAttrs)

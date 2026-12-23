@@ -112,6 +112,11 @@ private extension WidgetRenderingMode {
 
 /// Draws edge to edge, so every measure is a fraction of the widget's side.
 private struct DaySummarySmall: View {
+    private static let caloriesSize: CGFloat = 17
+    private static let statusSize: CGFloat = 10
+    private static let macroSizeLimit: CGFloat = 12
+    private static let macroSizeFraction: CGFloat = 0.077
+
     let layout: WidgetDayLayout
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -130,34 +135,34 @@ private struct DaySummarySmall: View {
             )
             .position(x: proxy.size.width - side * 0.345, y: proxy.size.height - side * 0.4)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xxs) {
                     Text(DaySummaryAccessibility.number(layout.eatenKcal))
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .font(.system(size: Self.caloriesSize, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(FamilyPalette.text)
                         .widgetAccentable()
                         .layoutPriority(1)
-                    Spacer(minLength: 2)
+                    Spacer(minLength: Spacing.xxs)
                     Text(DaySummaryAccessibility.statusText(for: layout))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: Self.statusSize, weight: .semibold))
                         .foregroundStyle(calories.textColor)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     ForEach(layout.stats, id: \.macro.rawValue) { stat in
                         macro(stat, side: side)
                     }
                 }
                 .frame(width: side * 0.24, alignment: .leading)
             }
-            .padding(13)
+            .padding(Spacing.m)
         }
     }
 
     private func macro(_ stat: WidgetDayLayout.Stat, side: CGFloat) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Spacing.xs) {
             // Tinted and clear modes flatten the dot colours, so the letter identifies the macro there.
             if renderingMode == .fullColor {
                 Circle()
@@ -169,7 +174,7 @@ private struct DaySummarySmall: View {
             Text(DaySummaryAccessibility.number(stat.eatenG))
                 .monospacedDigit()
         }
-        .font(.system(size: min(12, side * 0.077), weight: .bold, design: .rounded))
+        .font(.system(size: min(Self.macroSizeLimit, side * Self.macroSizeFraction), weight: .bold, design: .rounded))
         .foregroundStyle(FamilyPalette.text)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
@@ -177,20 +182,22 @@ private struct DaySummarySmall: View {
 }
 
 private struct DaySummaryMedium: View {
+    private static let caloriesSize: CGFloat = 28
+
     let layout: WidgetDayLayout
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: Spacing.m) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(String(localized: "meals.nutrient.energy"))
                     .font(.caption2.weight(.semibold))
                     .textCase(.uppercase)
                     .tracking(0.5)
                     .foregroundStyle(FamilyPalette.text2)
                 Text(DaySummaryAccessibility.number(layout.eatenKcal))
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: Self.caloriesSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(FamilyPalette.text)
                     .lineLimit(1)
@@ -216,7 +223,7 @@ private struct DaySummaryMedium: View {
             )
             .frame(width: 92, height: 92)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 ForEach(layout.stats, id: \.macro.rawValue) { stat in
                     DaySummaryMacroRow(stat: stat)
                 }
@@ -244,6 +251,8 @@ private struct DaySummaryCaloriesBar: View {
 }
 
 private struct DaySummaryMacroRow: View {
+    private static let textSize: CGFloat = 12
+
     let stat: WidgetDayLayout.Stat
 
     /// Every row reserves the width of the widest usual amount, so all three
@@ -251,7 +260,7 @@ private struct DaySummaryMacroRow: View {
     private static let widestAmount = DaySummaryAccessibility.macroAmount(eatenG: 888, targetG: 888)
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Spacing.xs) {
             Circle()
                 .fill(MacroPalette.color(stat.macro))
                 .frame(width: 9, height: 9)
@@ -266,7 +275,7 @@ private struct DaySummaryMacroRow: View {
                         .minimumScaleFactor(0.6)
                 }
         }
-        .font(.system(size: 12, weight: .semibold))
+        .font(.system(size: Self.textSize, weight: .semibold))
         .monospacedDigit()
         .lineLimit(1)
         .fixedSize()
@@ -277,7 +286,7 @@ private struct DaySummarySignedOut: View {
     let centered: Bool
 
     var body: some View {
-        VStack(alignment: centered ? .center : .leading, spacing: 8) {
+        VStack(alignment: centered ? .center : .leading, spacing: Spacing.s) {
             RingoView(pose: .signedOut, size: 56, animated: false)
             Text(String(localized: "widget.daySummary.signedOut"))
                 .font(.subheadline)
@@ -346,7 +355,7 @@ private struct DaySummaryFamilyPreview: View {
     var body: some View {
         DaySummaryFamilyContent(
             family: family,
-            margins: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
+            margins: EdgeInsets(top: Spacing.l, leading: Spacing.l, bottom: Spacing.l, trailing: Spacing.l),
             entry: entry,
         )
         .dynamicTypeSize(.xxLarge)

@@ -988,6 +988,12 @@ public extension DiaryDay {
             case next
         }
 
+        /// Tuned to the day-swipe gesture, so not on the shared `Motion` scale.
+        private enum PagerMotion {
+            static let commit: TimeInterval = 0.24
+            static let settleResponse: TimeInterval = 0.28
+        }
+
         /// Transient day-paging state. It lives on `Content`, above the
         /// `switch phase` in `body` (BRIEF C8): a phase change between
         /// `.initialLoading` and `.loaded` gives the List a new identity, and
@@ -1032,7 +1038,7 @@ public extension DiaryDay {
         private let selectedLogID: String?
 
         private var valueTransition: Animation? {
-            reduceMotion ? nil : .easeInOut(duration: 0.18)
+            reduceMotion ? nil : .easeInOut(duration: Motion.standard)
         }
 
         private var usesAccessibilityLayout: Bool {
@@ -1535,14 +1541,14 @@ public extension DiaryDay {
             let generation = pager.generation
             if reduceMotion {
                 // Fade the incoming page to fully opaque, then swap.
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(.easeOut(duration: Motion.standard)) {
                     pager.progress = 1
                 } completion: {
                     guard pager.generation == generation else { return }
                     finishCommitPager()
                 }
             } else {
-                withAnimation(.easeOut(duration: 0.24)) {
+                withAnimation(.easeOut(duration: PagerMotion.commit)) {
                     pager.offset = destination
                 } completion: {
                     guard pager.generation == generation else { return }
@@ -1593,13 +1599,13 @@ public extension DiaryDay {
                 pager.scrollProxy = nil
             }
             if reduceMotion {
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(.easeOut(duration: Motion.standard)) {
                     pager.progress = 0
                 } completion: {
                     clearPreviews()
                 }
             } else {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                withAnimation(.spring(response: PagerMotion.settleResponse, dampingFraction: 0.9)) {
                     pager.offset = 0
                 } completion: {
                     // Keep the preview under the spring-back; a new drag bumps the
@@ -1895,7 +1901,7 @@ public extension DiaryDay {
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         dateButton(page)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        HStack {
+                        HStack(spacing: 0) {
                             previousButton(page)
                             Spacer(minLength: Spacing.m)
                             nextButton(page)
@@ -2497,7 +2503,7 @@ public extension DiaryDay {
         private func unslottedSectionHeader(_ section: DiarySection) -> some View {
             // The header is the first row of its section, so the inset-grouped
             // List masks its top corners with the same radius as meal hero rows.
-            HStack {
+            HStack(spacing: 0) {
                 Text(String(localized: "diary.unslotted"))
                     .font(.headline)
                     .foregroundStyle(.primary)
@@ -2854,7 +2860,7 @@ private struct DiarySummaryPlate<Content: View>: View {
     }
 
     private var radius: CGFloat {
-        size >= 120 ? 28 : 20
+        size >= 120 ? CornerRadius.plateLarge : CornerRadius.plateSmall
     }
 
     var body: some View {
@@ -2971,7 +2977,7 @@ private struct DiaryMealHeroText: View {
             AdaptiveLabeledRow(
                 usesAccessibilityLayout,
                 horizontal: {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
                         titleText
                         Spacer(minLength: Spacing.s)
                         caloriesLabel

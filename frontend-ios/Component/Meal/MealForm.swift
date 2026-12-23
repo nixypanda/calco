@@ -1255,7 +1255,7 @@ public extension MealForm {
                     focusedField = nil
                     selectingIngredient = row.id
                 } label: {
-                    HStack {
+                    HStack(spacing: 0) {
                         Text(row.hasSelection ? row.displayName : String(localized: "meals.editor.searchFood"))
                         Spacer(minLength: Spacing.s)
                         Image(systemName: "chevron.right")

@@ -93,7 +93,7 @@ just dev-frontend-ipados air       # iPad Air 11-inch (M4)
 just build-frontend-ios-ipa        # signed Release .ipa
 just format-frontend-ios           # also in just format/check
 just check-frontend-ios-lint       # separate gate
-just test-ios-scripts              # helper-script tests
+just test-ios-scripts              # design-scale and helper-script checks; in just test/check
 ```
 
 These don't start the backend; run `just dev-backend` first. More in the

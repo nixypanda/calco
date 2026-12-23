@@ -103,6 +103,7 @@ import Ui.Ringo as Ringo
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme as Theme
+import Ui.Typography as Typography
 import Ui.Workspace as Workspace
 
 
@@ -1262,15 +1263,15 @@ genericPaneSkeleton env =
         { header =
             Just
                 (Skeleton.elLine env.theme
-                    { size = 24, width = Element.fill }
+                    { size = Typography.sizeSectionTitle, width = Element.fill }
                 )
         , body =
             [ Skeleton.paragraphLine env.theme
-                { size = 16, spacing = 5, width = Element.fill }
+                { size = Typography.sizeBody, width = Element.fill }
             , Skeleton.paragraphLine env.theme
-                { size = 16, spacing = 5, width = Element.fill }
+                { size = Typography.sizeBody, width = Element.fill }
             , Skeleton.paragraphLine env.theme
-                { size = 16, spacing = 5, width = Element.fill }
+                { size = Typography.sizeBody, width = Element.fill }
             ]
         , footer = Nothing
         }

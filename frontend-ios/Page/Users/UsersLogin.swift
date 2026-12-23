@@ -356,7 +356,7 @@ extension UsersLogin {
                         Button {
                             store.send(.submit)
                         } label: {
-                            HStack {
+                            HStack(spacing: Spacing.s) {
                                 if store.isSubmitting {
                                     ProgressView()
                                 }

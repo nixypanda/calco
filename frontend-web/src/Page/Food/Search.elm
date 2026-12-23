@@ -896,7 +896,7 @@ skeletonView env =
             Element.none
 
           else
-            Skeleton.elLine env.theme { size = 34, width = Element.px 160 }
+            Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 160 }
         , searchControlsSkeleton env
         , recentsSectionSkeleton env
         ]
@@ -943,7 +943,7 @@ resultsSectionSkeleton env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.px 120 }
+                        { size = Typography.sizeCardTitle, width = Element.px 120 }
                     )
             , body = List.repeat 3 (resultRowSkeleton env.theme)
             , footer = Nothing
@@ -956,10 +956,13 @@ resultRowSkeleton theme =
     Skeleton.row
         { leading = [ Skeleton.dot theme ]
         , title =
-            Skeleton.elLine theme { size = 17, width = Element.fill }
+            Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
         , subtitle =
             [ Skeleton.elLine theme
-                { size = 17, width = Element.fillPortion 2 }
+                { size = Skeleton.lineBox Typography.sizeBody, width = Element.fillPortion 2 }
             ]
         , trailing = []
         }
@@ -978,7 +981,7 @@ recentsSectionSkeleton env =
                 { header =
                     Just
                         (Skeleton.elLine env.theme
-                            { size = 24, width = Element.px 120 }
+                            { size = Typography.sizeSectionTitle, width = Element.px 120 }
                         )
                 , body = List.repeat 3 (recentRowSkeleton env.theme)
                 , footer = Nothing
@@ -999,10 +1002,15 @@ recentRowSkeleton theme =
         [ Skeleton.row
             { leading = []
             , title =
-                Skeleton.elLine theme { size = 17, width = Element.fill }
+                Skeleton.elLine theme
+                    { size = Skeleton.lineBox Typography.sizeBody
+                    , width = Element.fill
+                    }
             , subtitle =
                 [ Skeleton.elLine theme
-                    { size = 14, width = Element.fillPortion 2 }
+                    { size = Skeleton.lineBox Typography.sizeCaption
+                    , width = Element.fillPortion 2
+                    }
                 ]
             , trailing = []
             }
@@ -1035,7 +1043,7 @@ barcodeSectionSkeleton env =
             { header =
                 Just
                     (Skeleton.elLine env.theme
-                        { size = 20, width = Element.px 120 }
+                        { size = Typography.sizeCardTitle, width = Element.px 120 }
                     )
             , body = List.repeat 2 (resultRowSkeleton env.theme)
             , footer = Nothing

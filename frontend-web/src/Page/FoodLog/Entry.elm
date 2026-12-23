@@ -885,12 +885,12 @@ skeletonView env maybeLog =
                 [ { title =
                         Just
                             (Skeleton.elLine env.theme
-                                { size = 20, width = Element.fill }
+                                { size = Typography.sizeCardTitle, width = Element.fill }
                             )
                   , body =
                         [ Skeleton.selectField env.theme { labelWidth = Element.px 80 }
                         , quantitySkeleton env.theme
-                        , Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+                        , Skeleton.field env.theme { labelWidth = Element.px 80 }
                         ]
                   }
                 ]
@@ -900,8 +900,8 @@ skeletonView env maybeLog =
         ]
 
 
-{-| Mirrors `itemHeaderElement`: a 4x24 macro dot, a 25px title line
-(`Typography.truncatedHeader` measures 25px for its 24px paragraph) and a muted
+{-| Mirrors `itemHeaderElement`: a 4x24 macro dot, a 23px title line
+(`Typography.truncatedHeader` measures 23px for its 22px paragraph) and a muted
 subtitle whose Phone line count follows the log's brand. The title uses the
 snapshot name so the page never collapses to a 16px bar while product detail
 loads.
@@ -910,7 +910,11 @@ panelHeaderSkeleton : Env -> Maybe FoodLog -> Element msg
 panelHeaderSkeleton env maybeLog =
     Skeleton.pageHeader
         { leading = Just (Skeleton.dot env.theme)
-        , title = Skeleton.elLine env.theme { size = 25, width = Element.fill }
+        , title =
+            Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeSectionTitle
+                , width = Element.fill
+                }
         , subtitle = subtitlePlaceholders env (phoneSubtitleLines maybeLog)
         , actions = []
         }
@@ -939,7 +943,10 @@ subtitlePlaceholders env lineCount =
     let
         line : Element msg
         line =
-            Skeleton.elLine env.theme { size = 17, width = Element.fill }
+            Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
     in
     if UiCommon.isSmall env.device && lineCount >= 2 then
         [ Element.column
@@ -960,7 +967,7 @@ quantitySkeleton theme =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space12
         ]
-        [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
+        [ Skeleton.field theme { labelWidth = Element.px 80 }
         , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]
 
@@ -971,4 +978,4 @@ responsiveHeaderSkeleton env =
         Skeleton.icon env.theme
 
     else
-        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }
+        Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 180 }

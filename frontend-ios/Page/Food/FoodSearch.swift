@@ -1283,7 +1283,7 @@ public extension FoodSearch {
             case .idle:
                 EmptyView()
             case .preparing:
-                HStack {
+                HStack(spacing: Spacing.s) {
                     ProgressView()
                     Text("barcode.camera.starting")
                 }

@@ -416,7 +416,7 @@ monthView env model selectedDate month =
                     , trailing =
                         Just
                             (Element.el
-                                (Typography.numeral 14
+                                (Typography.numeral Typography.sizeSecondary
                                     ++ [ Font.semiBold, Font.color env.theme.text2 ]
                                 )
                                 (Element.text (compactCalories (monthTotal month model.summaries)))
@@ -573,7 +573,10 @@ dayLabel env selected day date maybeSummary =
                         , label = dayAriaLabel env.language date maybeSummary
                         , center =
                             Html.span
-                                [ Attr.style "font-size" "13px", Attr.style "font-weight" "600" ]
+                                [ Attr.style "font-size"
+                                    (String.fromInt Typography.sizeCaption ++ "px")
+                                , Attr.style "font-weight" "600"
+                                ]
                                 [ Html.text (String.fromInt day) ]
                         }
 

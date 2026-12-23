@@ -29,6 +29,7 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
+import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
 import View.Nutrients
@@ -444,15 +445,24 @@ skeletonView env =
         ]
 
 
-{-| Mirrors `View.Product.foodHeader`: a 4x24 macro dot, a 25px title line
-(`Typography.truncatedHeader` measures 25px for its 24px paragraph) and a 17px
+{-| Mirrors `View.Product.foodHeader`: a 4x24 macro dot, a 23px title line
+(`Typography.truncatedHeader` measures 23px for its 22px paragraph) and a 17px
 single-line meta subtitle.
 -}
 customFoodHeaderSkeleton : Theme -> Element msg
 customFoodHeaderSkeleton theme =
     Skeleton.pageHeader
         { leading = Just (Skeleton.dot theme)
-        , title = Skeleton.elLine theme { size = 25, width = Element.fill }
-        , subtitle = [ Skeleton.elLine theme { size = 17, width = Element.fill } ]
+        , title =
+            Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeSectionTitle
+                , width = Element.fill
+                }
+        , subtitle =
+            [ Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
+            ]
         , actions = []
         }

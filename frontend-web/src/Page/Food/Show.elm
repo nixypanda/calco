@@ -617,12 +617,12 @@ skeletonView env lookupNote =
                 [ { title =
                         Just
                             (Skeleton.elLine env.theme
-                                { size = 20, width = Element.fill }
+                                { size = Typography.sizeCardTitle, width = Element.fill }
                             )
                   , body =
                         [ Skeleton.selectField env.theme { labelWidth = Element.px 80 }
                         , quantitySkeleton env.theme
-                        , Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+                        , Skeleton.field env.theme { labelWidth = Element.px 80 }
                         ]
                   }
                 ]
@@ -632,16 +632,25 @@ skeletonView env lookupNote =
         ]
 
 
-{-| Mirrors `View.Product.foodHeaderElement`: a 4x24 macro dot, a 25px title
-line (`Typography.truncatedHeader` is a 24px paragraph with elm-ui's 1.05
-line-height, measured at 25px) and a 17px single-line meta subtitle.
+{-| Mirrors `View.Product.foodHeaderElement`: a 4x24 macro dot, a 23px title
+line (`Typography.truncatedHeader` is a 22px paragraph with elm-ui's 1.05
+line-height, measured at 23px) and a 17px single-line meta subtitle.
 -}
 foodHeaderSkeleton : Theme -> Element msg
 foodHeaderSkeleton theme =
     Skeleton.pageHeader
         { leading = Just (Skeleton.dot theme)
-        , title = Skeleton.elLine theme { size = 25, width = Element.fill }
-        , subtitle = [ Skeleton.elLine theme { size = 17, width = Element.fill } ]
+        , title =
+            Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeSectionTitle
+                , width = Element.fill
+                }
+        , subtitle =
+            [ Skeleton.elLine theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
+            ]
         , actions = []
         }
 
@@ -655,7 +664,7 @@ quantitySkeleton theme =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space12
         ]
-        [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
+        [ Skeleton.field theme { labelWidth = Element.px 80 }
         , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]
 
@@ -666,4 +675,4 @@ responsiveHeaderSkeleton env =
         Skeleton.icon env.theme
 
     else
-        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }
+        Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 180 }

@@ -426,12 +426,12 @@ skeletonView env =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ Surface.formSection env.theme
             (I18n.t env.language TidFoodEditorBasicInfo)
-            [ Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
-            , Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+            [ Skeleton.field env.theme { labelWidth = Element.px 80 }
+            , Skeleton.field env.theme { labelWidth = Element.px 80 }
             ]
         , Surface.formSection env.theme
             (I18n.t env.language TidMealTotal)
-            [ Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+            [ Skeleton.field env.theme { labelWidth = Element.px 80 }
             , Skeleton.selectField env.theme { labelWidth = Element.px 80 }
             ]
         , Surface.section env.theme
@@ -465,7 +465,7 @@ componentRowSkeleton theme =
             [ Element.width Element.fill
             , Element.spacing DesignTokens.space8
             ]
-            [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
+            [ Skeleton.field theme { labelWidth = Element.px 80 }
             , Skeleton.selectField theme { labelWidth = Element.px 80 }
             , Element.el [ Element.centerY ] (Skeleton.icon theme)
             ]

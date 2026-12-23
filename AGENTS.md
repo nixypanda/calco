@@ -45,7 +45,7 @@ a file (`DATABASE_URL=sqlite://data/calco.db`); there is no database service.
 ```bash
 just migrate-backend       # create/apply the SQLite dev DB
 just dev                   # backend (3001) + web (1234)
-just test                  # backend + web + SQLite tooling tests
+just test                  # backend, web, SQLite tooling, iOS source checks
 just test-backend
 just test-frontend
 just test-frontend-ios     # needs Xcode; not in `just test`

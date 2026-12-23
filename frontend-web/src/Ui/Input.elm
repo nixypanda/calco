@@ -52,7 +52,7 @@ import Ui.DesignTokens
         )
 import Ui.Icon as Icon
 import Ui.Theme exposing (Theme)
-import Ui.Typography exposing (body, caption, numeral)
+import Ui.Typography exposing (body, caption, numeral, sizeBody)
 
 
 type alias InputConfig msg =
@@ -136,7 +136,7 @@ mobile.
 numericInput : Theme -> InputConfig msg -> Element msg
 numericInput theme config =
     textInput theme
-        ([ inputMode "decimal", Font.alignLeft ] ++ numeral 16)
+        ([ inputMode "decimal", Font.alignLeft ] ++ numeral sizeBody)
         { config | onChange = config.onChange << Number.normalizeDecimalSeparator }
 
 
@@ -158,9 +158,9 @@ textInput theme extraAttrs config =
              , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
-                , right = 10
+                , right = space12
                 , bottom = fieldVerticalPadding
-                , left = 10
+                , left = space12
                 }
              , uiClass "ui-motion"
              , testId "field-control"
@@ -203,9 +203,9 @@ searchInput theme config =
              , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
-                , right = 12
+                , right = space12
                 , bottom = fieldVerticalPadding
-                , left = 12
+                , left = space12
                 }
              , uiClass "ui-motion"
              , testId "field-control"
@@ -229,9 +229,9 @@ passwordInput theme config =
              , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
-                , right = 10
+                , right = space12
                 , bottom = fieldVerticalPadding
-                , left = 10
+                , left = space12
                 }
              , uiClass "ui-motion"
              , testId "field-control"
@@ -285,7 +285,7 @@ decimalInputWithSuffix theme config =
                  , inputMode "decimal"
                  , Element.htmlAttribute (Html.Attributes.attribute "aria-describedby" unitId)
                  ]
-                    ++ numeral 16
+                    ++ numeral sizeBody
                 )
                 { onChange = config.onChange << Number.normalizeDecimalSeparator
                 , text = config.text
@@ -328,9 +328,12 @@ decimalInputWithSuffix theme config =
 -- Dropdowns
 
 
-completionDropdown : Theme -> { height : Int, rows : List (Element msg) } -> Element msg
+{-| The list grows with its rows, so a row of any height stays fully visible
+until `maxHeight` starts scrolling.
+-}
+completionDropdown : Theme -> { maxHeight : Int, rows : List (Element msg) } -> Element msg
 completionDropdown theme config =
-    optionList theme { maxHeight = Just config.height, rows = config.rows }
+    optionList theme { maxHeight = Just config.maxHeight, rows = config.rows }
 
 
 optionList : Theme -> { maxHeight : Maybe Int, rows : List (Element msg) } -> Element msg
@@ -351,7 +354,9 @@ optionList theme config =
              ]
                 ++ (case config.maxHeight of
                         Just height ->
-                            [ Element.height (Element.px height), Element.scrollbarY ]
+                            [ Element.height (Element.shrink |> Element.maximum height)
+                            , Element.scrollbarY
+                            ]
 
                         Nothing ->
                             []
@@ -456,7 +461,7 @@ optionRowView theme config =
     in
     Input.button
         ([ Element.width Element.fill
-         , Element.paddingXY space12 10
+         , Element.paddingXY space12 space12
          , Border.rounded radiusControl
 
          -- Selected rows use the soft accent fill with accentInk text, which
@@ -690,10 +695,10 @@ selectDropdownLabelHidden device theme language config =
         menuOverlayOffset =
             case config.menuPlacement of
                 MenuAbove ->
-                    Element.moveUp 4
+                    Element.moveUp (toFloat space4)
 
                 MenuBelow ->
-                    Element.moveDown 4
+                    Element.moveDown (toFloat space4)
 
         optionsElement : Element msg
         optionsElement =
@@ -814,7 +819,7 @@ selectDropdownView device theme language config =
         optionsElement : Element msg
         optionsElement =
             Element.el
-                [ Element.moveDown 4
+                [ Element.moveDown (toFloat space4)
                 , Element.htmlAttribute (Html.Attributes.style "z-index" "20")
                 ]
                 (optionList theme
@@ -959,7 +964,7 @@ dropdownOption :
 dropdownOption theme config =
     Element.el
         ([ Element.width Element.fill
-         , Element.paddingXY space12 10
+         , Element.paddingXY space12 space12
          , Border.rounded radiusControl
          , Background.color
             (if config.selected then

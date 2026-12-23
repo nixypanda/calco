@@ -31,7 +31,7 @@ import Ui.DesignTokens
         ( plateRadiusLarge
         , plateRadiusSmall
         , radiusCard
-        , radiusHairline
+        , radiusPill
         , space12
         , space16
         , space2
@@ -487,7 +487,7 @@ accentDotLabeled config =
         [ Element.width (Element.px 4)
         , Element.height (Element.px 24)
         , Background.color config.color
-        , Border.rounded radiusHairline
+        , Border.rounded radiusPill
         , Element.htmlAttribute (Html.Attributes.attribute "role" "img")
         , Region.description config.label
         , Element.htmlAttribute (Html.Attributes.attribute "title" config.label)

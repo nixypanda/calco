@@ -185,7 +185,7 @@ skeletonView env =
         { header =
             Just
                 (Skeleton.elLine env.theme
-                    { size = 24, width = Element.px 120 }
+                    { size = Typography.sizeSectionTitle, width = Element.px 120 }
                 )
         , body =
             List.map (\_ -> userRowSkeleton env) (List.range 1 3)
@@ -204,7 +204,16 @@ userRowSkeleton env =
         { leading = []
         , -- The loaded username and display name are single-line 16px
           -- paragraphs; each measured line box is 17px.
-          title = Skeleton.elLine env.theme { size = 17, width = Element.fill }
-        , subtitle = [ Skeleton.elLine env.theme { size = 17, width = Element.fill } ]
+          title =
+            Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
+        , subtitle =
+            [ Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
+            ]
         , trailing = [ Skeleton.badge env.theme ]
         }

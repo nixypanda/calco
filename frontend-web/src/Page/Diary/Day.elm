@@ -1392,6 +1392,11 @@ caloriesBlock env calories target status =
         ]
 
 
+onTargetSize : Int
+onTargetSize =
+    18
+
+
 calorieStatusLine : Env -> Level.CalorieStatus -> Element Msg
 calorieStatusLine env status =
     let
@@ -1403,7 +1408,11 @@ calorieStatusLine env status =
         withUnit color value unit =
             Element.row [ Element.spacing DesignTokens.space4, Element.centerY ]
                 [ Element.el
-                    (Typography.numeral 28 ++ [ Font.bold, Font.color color ])
+                    (Typography.numeral Typography.sizeSecondaryNumeral
+                        ++ [ Font.bold
+                           , Font.color color
+                           ]
+                    )
                     (Element.text value)
                 , Element.el [ Typography.body, Font.color color ]
                     (Element.text (" " ++ unit))
@@ -1417,7 +1426,7 @@ calorieStatusLine env status =
 
         Level.OnTarget ->
             Element.el
-                [ Font.size 20, Font.semiBold, Font.color theme.accentInk ]
+                [ Font.size onTargetSize, Font.semiBold, Font.color theme.accentInk ]
                 (Element.text (I18n.t env.language TidDiaryOnTarget))
 
         Level.Over _ over ->
@@ -1643,7 +1652,7 @@ macroModeToggle env mode =
         { onPress = Just MacroModeToggled
         , label =
             Element.el
-                [ Font.size 12
+                [ Font.size Typography.sizeEyebrow
                 , Font.semiBold
                 , Font.color env.theme.accentInk
                 , Element.centerX
@@ -1685,12 +1694,18 @@ macroLegendRow env mode macro label value target =
             else
                 macroValue theme (formatWhole value)
                     :: (if target > 0 then
-                            [ Element.el [ Font.size 14, Font.color theme.muted ]
+                            [ Element.el
+                                [ Font.size Typography.sizeSecondary
+                                , Font.color theme.muted
+                                ]
                                 (Element.text (" / " ++ formatWhole target ++ " g"))
                             ]
 
                         else
-                            [ Element.el [ Font.size 14, Font.color theme.muted ]
+                            [ Element.el
+                                [ Font.size Typography.sizeSecondary
+                                , Font.color theme.muted
+                                ]
                                 (Element.text " g")
                             ]
                        )
@@ -1709,7 +1724,10 @@ macroLegendRow env mode macro label value target =
             ]
             Element.none
         , Element.el
-            [ Element.width Element.fill, Font.size 14, Font.color theme.muted ]
+            [ Element.width Element.fill
+            , Font.size Typography.sizeSecondary
+            , Font.color theme.muted
+            ]
             (Element.text label)
         , Element.row [ Element.spacing 0, Element.centerY ] valueNodes
         ]
@@ -1718,7 +1736,7 @@ macroLegendRow env mode macro label value target =
 macroValue : Theme -> String -> Element msg
 macroValue theme value =
     Element.el
-        (Typography.numeral 14 ++ [ Font.semiBold, Font.color theme.text ])
+        (Typography.numeral Typography.sizeSecondary ++ [ Font.semiBold, Font.color theme.text ])
         (Element.text value)
 
 
@@ -1835,8 +1853,8 @@ skeletonDateHeader env =
         titleBlock =
             Element.column
                 [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-                [ Skeleton.elLine theme { size = 12, width = Element.px 140 }
-                , Skeleton.elLine theme { size = 34, width = Element.px 180 }
+                [ Skeleton.elLine theme { size = Typography.sizeEyebrow, width = Element.px 140 }
+                , Skeleton.elLine theme { size = Typography.sizePageTitle, width = Element.px 180 }
                 ]
 
         controls : Element msg
@@ -1866,9 +1884,12 @@ skeletonSummary env =
         calories =
             Element.column
                 [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ Skeleton.elLine theme { size = 12, width = Element.px 80 }
-                , Skeleton.elLine theme { size = 44, width = Element.px 160 }
-                , Skeleton.elLine theme { size = 16, width = Element.px 120 }
+                [ Skeleton.elLine theme { size = Typography.sizeEyebrow, width = Element.px 80 }
+                , Skeleton.elLine theme
+                    { size = Typography.sizeHeroNumeral
+                    , width = Element.px 160
+                    }
+                , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.px 120 }
                 , skeletonProgressBar theme 12
                 ]
 
@@ -1917,8 +1938,8 @@ skeletonSummary env =
                 , UiCommon.testId "macro-row-skeleton"
                 ]
                 [ legendDot
-                , Skeleton.elLine theme { size = 14, width = Element.fill }
-                , Skeleton.elLine theme { size = 14, width = Element.px 64 }
+                , Skeleton.elLine theme { size = Typography.sizeSecondary, width = Element.fill }
+                , Skeleton.elLine theme { size = Typography.sizeSecondary, width = Element.px 64 }
                 ]
 
         legend : Element msg
@@ -1933,7 +1954,7 @@ skeletonSummary env =
                     )
                 , Element.spacing DesignTokens.space8
                 ]
-                (Skeleton.elLine theme { size = 12, width = Element.px 70 }
+                (Skeleton.elLine theme { size = Typography.sizeEyebrow, width = Element.px 70 }
                     :: List.repeat 3 legendRow
                 )
 
@@ -2026,11 +2047,18 @@ skeletonSlotHeader theme =
         , Element.padding DesignTokens.space12
         , Element.spacing DesignTokens.space12
         ]
-        [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-            [ Skeleton.elLine theme { size = 24, width = Element.px 100 }
-            , Skeleton.elLine theme { size = 13, width = Element.px 120 }
+        [ Element.column [ Element.width Element.fill, Element.spacing 0 ]
+            [ Skeleton.elLine theme { size = Typography.sizeSectionTitle, width = Element.px 100 }
+            , Element.el [ Element.height (Element.px DesignTokens.minimumTargetSize) ]
+                (Element.el [ Element.centerY ]
+                    (Skeleton.elLine theme
+                        { size = Typography.sizeCaption
+                        , width = Element.px 120
+                        }
+                    )
+                )
             ]
-        , Skeleton.elLine theme { size = 13, width = Element.px 40 }
+        , Skeleton.elLine theme { size = Typography.sizeSecondary, width = Element.px 40 }
         ]
 
 
@@ -2329,7 +2357,11 @@ mealSlotHeader env macroMode section totals =
                 }
             ]
         , Element.el
-            (Typography.numeral 14 ++ [ Font.semiBold, Font.color env.theme.text2 ])
+            (Typography.numeral Typography.sizeSecondary
+                ++ [ Font.semiBold
+                   , Font.color env.theme.text2
+                   ]
+            )
             (Element.text (I18n.t env.language (TidDiaryKcal (String.fromInt (round sectionKcal)))))
         ]
 
@@ -2460,10 +2492,16 @@ logRow env log =
                     , Element.centerY
                     ]
                     [ Element.el
-                        (Typography.numeral 13 ++ [ Font.color env.theme.muted ])
+                        (Typography.numeral Typography.sizeCaption
+                            ++ [ Font.color env.theme.muted ]
+                        )
                         (Element.text (Nutrition.displayQuantityText log.quantity))
                     , Element.el
-                        (Typography.numeral 14 ++ [ Font.semiBold, Font.color env.theme.text ])
+                        (Typography.numeral Typography.sizeSecondary
+                            ++ [ Font.semiBold
+                               , Font.color env.theme.text
+                               ]
+                        )
                         (Element.text
                             (I18n.t env.language
                                 (TidDiaryKcal

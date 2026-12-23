@@ -42,8 +42,8 @@ Run from the repository root inside `nix develop`.
 | `just check-frontend-ios-lint` | SwiftLint with configured rules (not part of `just check`) |
 | `just scan-frontend-ios-unused` | Advisory Outskirts unused-code audit; builds test bundles, does not run them |
 
-`just check` includes the format check, but not builds, native tests or
-SwiftLint.
+`just check` includes the format check and the script tests, but not builds,
+native tests or SwiftLint.
 
 ## Build and test commands (iOS)
 

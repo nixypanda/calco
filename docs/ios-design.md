@@ -26,11 +26,15 @@ to CalCo.
 
 Layout uses `Shared/Geometry.swift` (design-spec §5): `Spacing` (`xxs` 2,
 `xs` 4, `s` 8, `m` 12, `l` 16, `xl` 20, `xxl` 24) and `CornerRadius` (`small`
-8, `control` 12, `card` 16). `scripts/test_design_system.py` rejects literal
-values in spacing, padding, margin and corner arguments, a `VStack` with no
-`spacing`, and fixed font sizes. It cannot see a literal hidden behind a named
-constant, and it ignores `.frame` and `.offset`. Plain `.padding()` stays: it is the system
-default. The widget and Ringo are exempt, because they draw at fixed sizes.
+8, `control` 12, `card` 16, `plateSmall` 20, `plateLarge` 28). Durations come
+from `Shared/Motion.swift` (design-spec §7). `scripts/test_design_system.py`
+rejects literal values in spacing, padding, margin, offset, corner, font size
+and animation duration arguments, and a stack with no `spacing`, in the app and
+the widget. The app must also use scalable text styles; the widget may use a
+named fixed size, because its space is fixed. The check cannot see a literal
+hidden behind a named constant, and it ignores `.frame`. Plain `.padding()`
+stays: it is the system default. Ringo is exempt, because he is drawn at fixed
+sizes.
 
 | Gap | Token |
 | --- | --- |

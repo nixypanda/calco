@@ -287,7 +287,7 @@ skeletonView env =
                     (Surface.sectionHeader
                         { title =
                             Skeleton.elLine env.theme
-                                { size = 24, width = Element.px 140 }
+                                { size = Typography.sizeSectionTitle, width = Element.px 140 }
                         , description =
                             Just
                                 (Typography.mutedParagraph env.theme
@@ -313,4 +313,4 @@ responsiveHeaderSkeleton env =
         Skeleton.icon env.theme
 
     else
-        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }
+        Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 180 }

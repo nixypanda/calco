@@ -36,7 +36,7 @@ struct NutritionSummaryRow<Badge: View>: View {
         if stacksTrailing {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 titleColumn
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Spacer(minLength: Spacing.s)
                     trailingColumn
                 }

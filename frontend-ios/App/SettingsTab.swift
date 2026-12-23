@@ -491,7 +491,7 @@ public extension SettingsTab {
             action: @escaping () -> Void,
         ) -> some View {
             Button(action: action) {
-                HStack {
+                HStack(spacing: 0) {
                     Label(title, systemImage: icon)
                     Spacer()
                     if showsChevron {

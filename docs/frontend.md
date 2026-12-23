@@ -280,7 +280,9 @@ Extend the `Ui/` helpers before styling a one-off. The only literal colours
 outside `Ui/Theme.elm` are the document shell (`main.css`, `index.html`,
 `index.js`, all equal to a token) and Ringo's own palette in `Ui/Ringo.elm`.
 `Ui.Theme.withAlpha` and `transparent` cover derived tones. Type roles follow
-design-spec §4 and are in `Ui.Typography`.
+design-spec §4 and are in `Ui.Typography`, spacing and radii (§5) in
+`Ui.DesignTokens`, and durations (§7) in the `--ui-motion-*` properties of
+`main.css`. The local elm-review rule `NoRawDesignValues` rejects raw values.
 
 Tokens (`Ui.Theme.Theme`, light and dark):
 

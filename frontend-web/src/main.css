@@ -1,6 +1,17 @@
 /* Document shell
    These rules style the browser-owned page chrome outside elm-ui's component tree. */
 :root {
+  --ui-space-4: 4px;
+  --ui-space-12: 12px;
+  --ui-space-20: 20px;
+  --ui-radius-small: 8px;
+  --ui-radius-pill: 999px;
+  --ui-size-secondary: 14px;
+  --ui-size-caption: 13px;
+  --ui-motion-color: 160ms;
+  --ui-motion-standard: 180ms;
+  --ui-motion-surface: 220ms;
+  --ui-motion-shimmer: 1.2s;
   /* Document-level defaults belong in CSS so the HTML shell stays minimal. */
   color-scheme: light;
   color: #1b1f1d;
@@ -60,7 +71,7 @@ body {
      accent halo is painted by containers that own focus (.ui-unit-field). */
   outline: 2px solid var(--ui-accent, #137a72) !important;
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--ui-radius-small);
 }
 
 .ui-select-backdrop.ui-select-backdrop {
@@ -115,20 +126,20 @@ body {
    much easier to reason about here than as generated Elm style strings. */
 .ui-motion {
   transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    box-shadow 180ms ease,
-    opacity 180ms ease,
-    transform 180ms ease;
+    background-color var(--ui-motion-color) ease,
+    border-color var(--ui-motion-color) ease,
+    color var(--ui-motion-color) ease,
+    box-shadow var(--ui-motion-standard) ease,
+    opacity var(--ui-motion-standard) ease,
+    transform var(--ui-motion-standard) ease;
 }
 
 .ui-surface {
   transition:
-    background-color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 220ms ease,
-    transform 220ms ease;
+    background-color var(--ui-motion-color) ease,
+    border-color var(--ui-motion-color) ease,
+    box-shadow var(--ui-motion-surface) ease,
+    transform var(--ui-motion-surface) ease;
 }
 
 .ui-pressable {
@@ -143,16 +154,18 @@ body {
   flex: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
-  border-radius: 999px;
-  animation: ui-spin 0.8s linear infinite;
+  border-radius: var(--ui-radius-pill);
+  --ui-spinner-turn: 0.8s;
+
+  animation: ui-spin var(--ui-spinner-turn) linear infinite;
 }
 
 .ui-modal-backdrop {
-  animation: ui-fade-in 160ms ease-out;
+  animation: ui-fade-in var(--ui-motion-color) ease-out;
 }
 
 .ui-modal-card {
-  animation: ui-modal-in 180ms ease-out;
+  animation: ui-modal-in var(--ui-motion-standard) ease-out;
 }
 
 .ui-visually-hidden.ui-visually-hidden {
@@ -186,7 +199,7 @@ body {
     color-mix(in srgb, var(--ui-text) 8%, transparent) 50%,
     transparent 100%
   );
-  animation: ui-shimmer 1.2s ease-in-out infinite;
+  animation: ui-shimmer var(--ui-motion-shimmer) ease-in-out infinite;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -211,13 +224,15 @@ body {
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--ui-accent);
-  border-radius: 999px;
+  border-radius: var(--ui-radius-pill);
   background: var(--ui-card);
   color: var(--ui-accent);
   cursor: pointer;
   font: inherit;
   font-weight: 600;
-  transition: background-color 160ms ease, transform 160ms ease;
+  transition:
+    background-color var(--ui-motion-color) ease,
+    transform var(--ui-motion-standard) ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -257,7 +272,7 @@ body {
   /* Chips render through Element.html, so CSS is the cleanest home for their box model. */
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--ui-space-4);
   width: 100%;
 }
 
@@ -267,11 +282,11 @@ body {
   align-items: center;
   justify-content: center;
   height: 22px;
-  padding: 0 12px;
-  border-radius: 999px;
+  padding: 0 var(--ui-space-12);
+  border-radius: var(--ui-radius-pill);
   background-color: var(--ui-inset);
   color: var(--ui-text);
-  font-size: 14px;
+  font-size: var(--ui-size-secondary);
   font-family: inherit;
   line-height: 1;
   max-width: 100%;
@@ -290,7 +305,7 @@ body {
   display: inline-block;
   width: 64px;
   height: 22px;
-  border-radius: 999px;
+  border-radius: var(--ui-radius-pill);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -331,7 +346,7 @@ body {
 /* Hero cards get the roomier desktop inset from the geometry spec. */
 @media (min-width: 600px) {
   .ui-hero-card-body {
-    padding: 0 20px 20px !important;
+    padding: 0 var(--ui-space-20) var(--ui-space-20) !important;
   }
 }
 
@@ -347,7 +362,7 @@ body {
   background: transparent;
   color: var(--ui-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: var(--ui-size-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
   resize: none;
@@ -367,9 +382,9 @@ body {
   left: 0;
   width: 20px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--ui-radius-pill);
   background-color: var(--ui-card);
-  transition: transform 180ms ease;
+  transition: transform var(--ui-motion-standard) ease;
 }
 
 .ui-toggle-on .ui-toggle-thumb {

@@ -18,7 +18,7 @@ import Element.Font as Font
 import Element.Input as Input
 import Html.Attributes
 import Ui.Common exposing (hoverEffect, isSmall, testId, uiClass)
-import Ui.DesignTokens exposing (radiusPill, space12, space4, space8)
+import Ui.DesignTokens exposing (radiusPill, space12, space16, space4, space8)
 import Ui.Icon as Icon exposing (Icon)
 import Ui.Theme exposing (Theme, transparent)
 import Ui.Typography as Typography
@@ -68,6 +68,13 @@ submittingOrIdle isSubmitting =
 textButton : Device -> Theme -> ButtonConfig msg -> Element msg
 textButton device theme config =
     textButtonWithAttributes device theme [] config
+
+
+{-| Centres the 15px label line in the 44px button.
+-}
+labelVerticalPadding : Int
+labelVerticalPadding =
+    13
 
 
 {-| Same as `textButton`, with caller-supplied attributes on the actual button.
@@ -221,7 +228,12 @@ textButtonWithAttributes device theme extraAttrs config =
             , Border.rounded radiusPill
             , widthAttr
             , Element.height (Element.px 44)
-            , Element.paddingEach { top = 13, right = 16, bottom = 13, left = 16 }
+            , Element.paddingEach
+                { top = labelVerticalPadding
+                , right = space16
+                , bottom = labelVerticalPadding
+                , left = space16
+                }
             , Element.alpha
                 (if isActive then
                     1

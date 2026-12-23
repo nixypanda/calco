@@ -129,7 +129,7 @@ barAttrs : Env -> List (Element.Attribute msg)
 barAttrs env =
     [ Element.width Element.fill
     , Element.height (Element.px 58)
-    , Element.paddingXY 20 0
+    , Element.paddingXY DesignTokens.space20 0
     , Element.spacing DesignTokens.space12
     , Background.color env.theme.card
     , Border.widthEach { top = 0, right = 0, bottom = 1, left = 0 }
@@ -158,7 +158,7 @@ brandLink env onNavigate =
             Element.row [ Element.spacing DesignTokens.space8, Element.centerY ]
                 [ brandImage
                 , Element.el
-                    [ Font.size 18, Font.bold, Font.color env.theme.text ]
+                    [ Font.size Typography.sizeCardTitle, Font.bold, Font.color env.theme.text ]
                     (Element.text "CalCo")
                 ]
         }
@@ -249,9 +249,9 @@ navLink env route onNavigate destination =
     in
     Input.button
         ([ Element.height (Element.px 40)
-         , Element.paddingXY 14 0
+         , Element.paddingXY DesignTokens.space12 0
          , Border.rounded DesignTokens.radiusPill
-         , Font.size 15
+         , Font.size Typography.sizeButton
          , Font.color
             (if selected then
                 env.theme.accentInk
@@ -514,7 +514,7 @@ profileTrigger env expanded onPress onClose label =
          , Element.height (Element.px 40)
          , Background.color env.theme.accentSoft
          , Font.color env.theme.accentInk
-         , Font.size 16
+         , Font.size Typography.sizeBody
          , Font.semiBold
          , Font.center
          , Border.rounded DesignTokens.radiusPill
@@ -591,7 +591,7 @@ languageToggle env onSetLanguage =
         , Background.color env.theme.card
         , Font.color env.theme.text
         , Font.medium
-        , Font.size 14
+        , Font.size Typography.sizeSecondary
         , Region.description description
         , Element.htmlAttribute (Html.Attributes.title description)
         , UiCommon.testId "language-toggle"
@@ -758,7 +758,7 @@ bottomNavTab theme config =
                     (Icon.view { icon = config.icon, size = 22, color = foreground })
                 , Element.el
                     [ Element.centerX
-                    , Font.size 12
+                    , Font.size Typography.sizeEyebrow
                     , if config.active then
                         Font.semiBold
 
@@ -810,7 +810,7 @@ profileMenuRow env config =
         , Element.paddingXY DesignTokens.space8 0
         , Border.rounded DesignTokens.radiusPill
         , Font.color env.theme.text
-        , Font.size 14
+        , Font.size Typography.sizeSecondary
         , Font.medium
         , UiCommon.uiClass "ui-motion ui-pressable"
         ]
@@ -837,7 +837,7 @@ menuCard theme config =
         , Element.padding DesignTokens.space12
         , Element.spacing DesignTokens.space12
         , Background.color theme.card
-        , Border.rounded DesignTokens.radiusCard
+        , Border.rounded DesignTokens.radiusControl
         , Border.width 1
         , Border.color theme.divider
         , Element.htmlAttribute (Html.Attributes.id profileMenuId)
@@ -859,7 +859,7 @@ signOutRow env onLogout =
         , Element.paddingXY DesignTokens.space8 0
         , Border.rounded DesignTokens.radiusPill
         , Font.color env.theme.dangerFg
-        , Font.size 14
+        , Font.size Typography.sizeSecondary
         , Font.medium
         , UiCommon.uiClass "ui-motion ui-pressable"
         , UiCommon.testId "profile-menu-logout"

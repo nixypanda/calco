@@ -586,9 +586,16 @@ keyRowSkeleton : Env -> Element msg
 keyRowSkeleton env =
     keyRowFrame env
         { rootAttrs = [ UiCommon.skeletonRegion ]
-        , title = Skeleton.elLine env.theme { size = 17, width = Element.fill }
+        , title =
+            Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
         , subtitle =
-            [ Skeleton.elLine env.theme { size = 17, width = Element.fill }
+            [ Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeBody
+                , width = Element.fill
+                }
             , keyMetaSkeleton env
             ]
         , trailing =
@@ -597,6 +604,13 @@ keyRowSkeleton env =
                 { width = Element.px 80, height = 48 }
             ]
         }
+
+
+{-| Two wrapped caption lines measure 32px together.
+-}
+wrappedMetaLineHeight : Int
+wrappedMetaLineHeight =
+    16
 
 
 {-| The en-US meta line wraps to two lines at Phone width. On wider screens it
@@ -611,10 +625,10 @@ keyMetaSkeleton env =
             , Element.spacing 0
             ]
             (List.repeat 2
-                (Skeleton.paragraphLine env.theme
-                    { size = 13, spacing = 3, width = Element.fill }
+                (Skeleton.elLine env.theme
+                    { size = wrappedMetaLineHeight, width = Element.fill }
                 )
             )
 
     else
-        Skeleton.elLine env.theme { size = 13, width = Element.fill }
+        Skeleton.elLine env.theme { size = Typography.sizeCaption, width = Element.fill }

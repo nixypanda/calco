@@ -59,7 +59,7 @@ tests =
                 Expect.all
                     [ \_ -> expectFontSize 34 (Typography.pageTitle Theme.light "Title")
                     , \_ -> expectFontSize 22 (Typography.sectionTitle Theme.light "Section")
-                    , \_ -> expectFontSize 20 (Typography.subsectionTitle Theme.light "Subsection")
+                    , \_ -> expectFontSize 18 (Typography.subsectionTitle Theme.light "Subsection")
                     , \_ -> expectFontSize 16 (Element.el [ Typography.body ] (Element.text "Body"))
                     , \_ ->
                         expectFontSize 13

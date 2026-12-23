@@ -28,7 +28,7 @@ struct ServingRowEditor: View {
     }
 
     var body: some View {
-        let content = HStack {
+        let content = HStack(spacing: Spacing.s) {
             TextField(String(localized: "library.editor.serving.unit"), text: Binding(
                 get: { row.unit },
                 set: { onUnitChange($0) },

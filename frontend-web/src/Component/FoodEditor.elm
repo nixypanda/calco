@@ -1579,8 +1579,8 @@ basicInfoSkeleton : Env -> Element msg
 basicInfoSkeleton env =
     Surface.formSection env.theme
         (I18n.t env.language TidFoodEditorBasicInfo)
-        [ Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
-        , Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+        [ Skeleton.field env.theme { labelWidth = Element.px 80 }
+        , Skeleton.field env.theme { labelWidth = Element.px 80 }
         , categorySkeleton env
         ]
 
@@ -1598,12 +1598,15 @@ categorySkeleton env =
             , UiCommon.minWidthZero
             , Element.spacing DesignTokens.space4
             ]
-            [ Skeleton.elLine env.theme { size = 13, width = Element.px 90 }
-            , Skeleton.elLine env.theme { size = 14, width = Element.px 150 }
+            [ Skeleton.elLine env.theme { size = Typography.sizeCaption, width = Element.px 90 }
+            , Skeleton.elLine env.theme
+                { size = Skeleton.lineBox Typography.sizeCaption
+                , width = Element.px 150
+                }
             ]
         , Element.row [ Element.width Element.fill ]
             [ Element.el [ Element.width Element.fill ]
-                (Skeleton.fieldWithoutLabel env.theme { gap = 7 })
+                (Skeleton.fieldWithoutLabel env.theme)
             , Element.el
                 [ Element.paddingEach
                     { top = DesignTokens.space4
@@ -1614,7 +1617,7 @@ categorySkeleton env =
                 ]
                 (Skeleton.icon env.theme)
             ]
-        , Skeleton.elLine env.theme { size = 13, width = Element.px 120 }
+        , Skeleton.elLine env.theme { size = Typography.sizeCaption, width = Element.px 120 }
         , Skeleton.chipRow env.theme { count = 2 }
         ]
 
@@ -1629,8 +1632,14 @@ nutrientsSkeleton env =
                     , UiCommon.minWidthZero
                     , Element.spacing DesignTokens.space8
                     ]
-                    [ Skeleton.elLine env.theme { size = 20, width = Element.fill }
-                    , Skeleton.elLine env.theme { size = 14, width = Element.fill }
+                    [ Skeleton.elLine env.theme
+                        { size = Typography.sizeCardTitle
+                        , width = Element.fill
+                        }
+                    , Skeleton.elLine env.theme
+                        { size = Skeleton.lineBox Typography.sizeCaption
+                        , width = Element.fill
+                        }
                     ]
                 )
         , body =
@@ -1645,7 +1654,13 @@ nutrientsSkeleton env =
 servingsSkeleton : Env -> Element msg
 servingsSkeleton env =
     Surface.section env.theme
-        { header = Just (Skeleton.elLine env.theme { size = 20, width = Element.px 120 })
+        { header =
+            Just
+                (Skeleton.elLine env.theme
+                    { size = Typography.sizeCardTitle
+                    , width = Element.px 120
+                    }
+                )
         , body =
             [ Element.column
                 [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
@@ -1664,7 +1679,10 @@ defaultPortionSkeleton env =
     Surface.formSection env.theme
         (I18n.t env.language TidFoodEditorDefaultPortion)
         [ defaultPortionFieldsSkeleton env
-        , Skeleton.elLine env.theme { size = 14, width = Element.fill }
+        , Skeleton.elLine env.theme
+            { size = Skeleton.lineBox Typography.sizeCaption
+            , width = Element.fill
+            }
         ]
 
 
@@ -1680,7 +1698,7 @@ editorRowSkeleton env =
 
         amountField : Element msg
         amountField =
-            Skeleton.field env.theme { labelWidth = Element.px 80, gap = 4 }
+            Skeleton.suffixField env.theme { labelWidth = Element.px 80 }
 
         action : Element msg
         action =
@@ -1728,7 +1746,7 @@ defaultPortionFieldsSkeleton env =
 
         quantityField : Element msg
         quantityField =
-            Skeleton.field env.theme { labelWidth = Element.px 80, gap = 7 }
+            Skeleton.field env.theme { labelWidth = Element.px 80 }
     in
     if UiCommon.isSmall env.device then
         Element.column attributes [ unitField, quantityField ]
