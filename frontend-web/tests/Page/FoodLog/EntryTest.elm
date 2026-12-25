@@ -2,6 +2,7 @@ module Page.FoodLog.EntryTest exposing (tests)
 
 import Api.Client as Client
 import Api.Foods exposing (UnitItem)
+import Api.Logs as Logs
 import Component.FoodLogForm as FoodLogForm
 import Data.Food exposing (ProductDetail)
 import Data.FoodLog as FoodLog exposing (FoodLog)
@@ -95,6 +96,40 @@ tests =
                         |> step (FoodLogEntry.FormMsg (FoodLogForm.AmountChanged "0.1"))
                         |> expectCalories (Just "200")
             ]
+        , test "history offers quick amounts without touching the saved portion" <|
+            \_ ->
+                let
+                    history : Journey
+                    history =
+                        foodLoaded
+                            |> step
+                                (FoodLogEntry.LastUsedLoaded "log-1"
+                                    (Ok { items = [ recentItem ] })
+                                )
+                in
+                Expect.all
+                    [ \_ -> history |> expectCalories (Just "120")
+                    , \_ ->
+                        history
+                            |> finish
+                                (\( model, _ ) ->
+                                    FoodLogEntry.contentView ErrorState.viewEnv model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                                        |> Query.has [ Selector.text "3 serving" ]
+                                )
+                    , \_ ->
+                        foodLoaded
+                            |> step
+                                (FoodLogEntry.LastUsedLoaded "log-1"
+                                    (Err Fixtures.unauthorized)
+                                )
+                            |> finish
+                                (\( _, outMsg ) ->
+                                    outMsg |> Expect.equal FoodLogEntry.SessionExpired
+                                )
+                    ]
+                    ()
         , test "a user deletes a food log" <|
             \_ ->
                 mealLoaded
@@ -179,6 +214,17 @@ editedFood =
         ]
     , servings = [ { unit = "serving", gramsPerUnit = "50" } ]
     , allowedUnits = []
+    }
+
+
+recentItem : Logs.RecentItem
+recentItem =
+    { item = FoodLog.ProductLogItem { id = "food-1", name = "Apple", brand = Just "Local" }
+    , lastUsedDate = sampleDate
+    , mealSlot = Just Lunch
+    , quantity = { amount = "3", unit = "serving" }
+    , nutritionSummary = Nutrition.emptySummary
+    , topQuantities = [ { quantity = { amount = "3", unit = "serving" }, logCount = 2 } ]
     }
 
 

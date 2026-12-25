@@ -82,6 +82,7 @@ type alias LoadedModel =
     , food : ProductDetail
     , units : List UnitItem
     , form : FoodLogForm.Model
+    , quantityEdited : Bool
     , lastUsed : Maybe RecentItem
     , lookupNote : Maybe String
     }
@@ -228,7 +229,11 @@ update msg model =
         FormMsg subMsg ->
             case model of
                 Loaded loaded ->
-                    ( Loaded { loaded | form = FoodLogForm.update subMsg loaded.form }
+                    ( Loaded
+                        { loaded
+                            | form = FoodLogForm.update subMsg loaded.form
+                            , quantityEdited = loaded.quantityEdited || editsQuantity subMsg
+                        }
                     , Cmd.none
                     , NoOp
                     )
@@ -398,6 +403,7 @@ completeLoading loading =
                 , units = units
                 , form =
                     initialForm loading.lastUsed loading.mealSlot food
+                , quantityEdited = False
                 , lastUsed = loading.lastUsed
                 , lookupNote = loading.lookupNote
                 }
@@ -416,28 +422,35 @@ setLastUsed item model =
             Loading { loading | lastUsed = Just item }
 
         Loaded loaded ->
-            let
-                untouched : FoodLogForm.Model
-                untouched =
-                    initialForm loaded.lastUsed loaded.mealSlot loaded.food
-            in
             Loaded
                 { loaded
                     | lastUsed = Just item
                     , form =
-                        if
-                            (loaded.form.amount == untouched.amount)
-                                && (loaded.form.unit == untouched.unit)
-                                && not (isSubmitting loaded.form)
-                        then
-                            FoodLogForm.applyQuantityDefault item.quantity loaded.form
+                        if loaded.quantityEdited || isSubmitting loaded.form then
+                            loaded.form
 
                         else
-                            loaded.form
+                            FoodLogForm.applyQuantityDefault item.quantity loaded.form
                 }
 
         LoadFailed _ ->
             model
+
+
+editsQuantity : FoodLogForm.Msg -> Bool
+editsQuantity msg =
+    case msg of
+        FoodLogForm.AmountChanged _ ->
+            True
+
+        FoodLogForm.UnitChanged _ ->
+            True
+
+        FoodLogForm.QuickAmountPicked _ ->
+            True
+
+        _ ->
+            False
 
 
 initialForm : Maybe RecentItem -> Maybe MealSlot -> ProductDetail -> FoodLogForm.Model
@@ -629,7 +642,7 @@ foodNutrientsForDisplay food form =
     Nutrition.nutrientsForQuantity { amount = form.amount, unit = form.unit }
         food.servings
         food.nutrients
-        |> Maybe.withDefault (View.Product.foodNutrientsPer100g food)
+        |> Maybe.withDefault []
 
 
 {-| The page body below `contentView`'s column. `Page.bootstrapView` calls the

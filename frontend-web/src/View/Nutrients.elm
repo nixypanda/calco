@@ -470,6 +470,15 @@ grams of each macro. Every screen that shows a food uses this same block.
 composition : Env -> List NutrientAmount -> Element msg
 composition env nutrients =
     let
+        -- Nothing is known without a valid amount, which is not the same as zero.
+        known : a -> Maybe a
+        known value =
+            if List.isEmpty nutrients then
+                Nothing
+
+            else
+                Just value
+
         portions : MacroPortions
         portions =
             macroPortions nutrients
@@ -477,7 +486,10 @@ composition env nutrients =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ Element.row [ Element.spacing DesignTokens.space4 ]
             [ Typography.secondaryNumeral env.theme
-                (Number.toFixedTrimmed 0 (Nutrition.caloriesFrom nutrients))
+                (known (Nutrition.caloriesFrom nutrients)
+                    |> Maybe.map (Number.toFixedTrimmed 0)
+                    |> Maybe.withDefault "–"
+                )
             , Element.el [ Typography.body, Font.color env.theme.muted, Element.alignBottom ]
                 (Element.text "kcal")
             ]
@@ -486,20 +498,17 @@ composition env nutrients =
             [ macroColumn env
                 { color = env.theme.protein
                 , name = TidNutrientProtein
-                , pct = portions.proteinPct
-                , grams = portions.protein
+                , amounts = known ( portions.proteinPct, portions.protein )
                 }
             , macroColumn env
                 { color = env.theme.carbs
                 , name = TidNutrientCarbs
-                , pct = portions.carbsPct
-                , grams = portions.carbs
+                , amounts = known ( portions.carbsPct, portions.carbs )
                 }
             , macroColumn env
                 { color = env.theme.fat
                 , name = TidNutrientFat
-                , pct = portions.fatPct
-                , grams = portions.fat
+                , amounts = known ( portions.fatPct, portions.fat )
                 }
             ]
         ]
@@ -507,9 +516,18 @@ composition env nutrients =
 
 macroColumn :
     Env
-    -> { color : Element.Color, name : TranslationId, pct : Int, grams : Float }
+    -> { color : Element.Color, name : TranslationId, amounts : Maybe ( Int, Float ) }
     -> Element msg
 macroColumn env macro =
+    let
+        ( share, grams ) =
+            case macro.amounts of
+                Just ( pct, value ) ->
+                    ( " " ++ String.fromInt pct ++ "%", Number.toFixedTrimmed 1 value ++ " g" )
+
+                Nothing ->
+                    ( "", "–" )
+    in
     Element.column
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space4
@@ -519,10 +537,10 @@ macroColumn env macro =
         [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
             [ legendDot macro.color
             , Typography.mutedCaptionParagraph env.theme
-                (I18n.t env.language macro.name ++ " " ++ String.fromInt macro.pct ++ "%")
+                (I18n.t env.language macro.name ++ share)
             ]
         , Element.el (Font.semiBold :: Typography.numeral Typography.sizeBody)
-            (Element.text (Number.toFixedTrimmed 1 macro.grams ++ " g"))
+            (Element.text grams)
         ]
 
 

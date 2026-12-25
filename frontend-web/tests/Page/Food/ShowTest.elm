@@ -88,6 +88,10 @@ tests =
                         baseLoaded
                             |> step (FoodShow.FormMsg (FoodLogForm.AmountChanged "75"))
                             |> expectAmount "75"
+                    , \_ ->
+                        baseLoaded
+                            |> step (FoodShow.FormMsg (FoodLogForm.AmountChanged "100"))
+                            |> expectAmount "100"
                     ]
                     ()
         , test "a failed save can be retried" <|
