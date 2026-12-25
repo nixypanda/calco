@@ -39,7 +39,7 @@ public struct FoodLogCreate {
         public let baseURL: URL?
         public let foodName: String?
         public let initialQuantity: NutritionQuantity?
-        public let shortcuts: [NutritionQuantity]
+        public var history: [NutritionQuantity]
         public let lookupNote: String?
 
         public var load: FoodDetailLoadState = .loading
@@ -91,7 +91,7 @@ public struct FoodLogCreate {
             self.baseURL = baseURL
             self.foodName = foodName
             self.initialQuantity = initialQuantity
-            self.shortcuts = shortcuts
+            history = shortcuts
             self.lookupNote = lookupNote
             mealSlot = slot
         }
@@ -102,6 +102,10 @@ public struct FoodLogCreate {
 
         public var availableUnits: [FoodUnit] {
             sourceUnits(food: food, units: units)
+        }
+
+        var quickAmounts: [NutritionQuantity] {
+            CalCo.quickAmounts(food: food, history: history)
         }
 
         public var amountValidationMessage: String? {
@@ -370,6 +374,7 @@ public struct FoodLogCreate {
                       context == state.requestContext else { return .none }
                 switch result {
                 case let .success(lastUsed):
+                    state.history = lastUsed?.topQuantities.map(\.quantity) ?? []
                     applyLastUsed(lastUsed, to: &state)
                 case let .failure(failure):
                     switch failure {
@@ -635,6 +640,7 @@ public extension FoodLogCreate {
     struct Content: View {
         @Bindable public var store: StoreOf<FoodLogCreate>
         @Environment(\.dismiss) private var dismiss
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @FocusState private var focusedField: LogFormField?
         /// Set when hosted in a pane rather than a sheet, where `dismiss` is a no-op.
         private let onCancel: (() -> Void)?
@@ -655,6 +661,7 @@ public extension FoodLogCreate {
                                 placement: .row,
                             )
                             .accessibilityIdentifier("foodDetail.loading")
+                            .listRowBackground(FamilyPalette.card)
                         case let .failed(message):
                             Section {
                                 let mascot = store.loadFailureMascot ?? .serverError
@@ -668,12 +675,19 @@ public extension FoodLogCreate {
                                     title: mascot.ringoErrorTitle,
                                 ))
                             }
+                            .listRowBackground(FamilyPalette.card)
                         case .loaded:
                             loadedContent
                         }
                     }
-                    .listRowBackground(FamilyPalette.card)
                 }
+                .listSectionSpacing(Spacing.s)
+                .contentMargins(.top, 0, for: .scrollContent)
+                .keepsCompositionVisible(
+                    whileTypingAmount: focusedField == .amount,
+                    quickAmountCount: store.quickAmounts.count,
+                    isAmountValid: store.amountValidationMessage == nil,
+                )
                 .scrollContentBackground(.hidden)
                 .background(FamilyPalette.paper)
                 .adaptiveContentWidth(560)
@@ -692,39 +706,24 @@ public extension FoodLogCreate {
                         .disabled(store.isBusy)
                         .accessibilityIdentifier("foodLog.cancel")
                     }
-                    if focusedField != nil {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button(String(localized: "library.common.done")) {
-                                focusedField = nil
-                            }
-                            .accessibilityIdentifier("logForm.keyboard.done")
-                        }
-                    }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     PinnedActionBar {
-                        Button {
-                            focusedField = nil
-                            store.send(.submit)
-                        } label: {
-                            PinnedActionLabel(
-                                title: submitTitle,
-                                isBusy: store.isBusy,
-                            )
+                        HStack(spacing: Spacing.s) {
+                            logButton
+                            if focusedField != nil {
+                                hideKeyboardButton
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .frame(maxWidth: .infinity)
-                        .disabled(!store.canSubmit)
-                        .accessibilityIdentifier("foodLog.submit")
-                        .accessibilityLabel(
-                            store.isBusy
-                                ? String(localized: "foodDetail.logging")
-                                : submitTitle,
-                        )
                     }
                 }
                 .interactiveDismissDisabled(store.isBusy)
+                .onChange(of: store.food == nil) { _, isMissing in
+                    // On a pane or a wide screen the keypad would cover other content.
+                    if !isMissing, onCancel == nil, horizontalSizeClass == .compact {
+                        focusedField = .amount
+                    }
+                }
                 .onAppear {
                     if case .loading = store.load, store.loadedFood == nil {
                         store.send(.load)
@@ -742,31 +741,15 @@ public extension FoodLogCreate {
         private var loadedContent: some View {
             if let food = store.food {
                 Section {
-                    // The single, wrapping full-name display (the nav title
-                    // is the generic log-food title so long names never
-                    // truncate beside the toolbar buttons).
-                    Text(food.name)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("foodDetail.name")
-                    if let brand = food.brand, !brand.isEmpty {
-                        Text(brand)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("foodDetail.brand")
-                    }
-                    if !food.categories.isEmpty {
-                        Text(food.categories.joined(separator: ", "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("foodDetail.categories")
-                    }
-                    LabeledContent(
-                        String(localized: "foodLog.loggingTo"),
-                        value: loggingDestination,
+                    FoodLogHeader(
+                        name: food.name,
+                        details: [food.brand, store.originDate.relativeDisplayTitle()]
+                            .compactMap(\.self)
+                            .filter { !$0.isEmpty },
                     )
-                    .accessibilityIdentifier("foodLog.loggingTo")
                 }
+                .listRowBackground(Color.clear)
+                .listRowInsets(.vertical, 0)
                 .accessibilityIdentifier("foodDetail.header")
 
                 if let lookupNote = store.lookupNote {
@@ -777,31 +760,7 @@ public extension FoodLogCreate {
                             messageIdentifier: "foodLog.lookupNote",
                         )
                     }
-                }
-
-                if !store.shortcuts.isEmpty {
-                    Section {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: Spacing.s) {
-                                ForEach(Array(store.shortcuts.enumerated()), id: \.offset) { _, quantity in
-                                    Button {
-                                        store.send(.shortcutSelected(quantity))
-                                    } label: {
-                                        Text(quantity.described)
-                                            .numeral(.subheadline)
-                                            .frame(minHeight: 44)
-                                            .padding(.horizontal, Spacing.s)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .disabled(!store.isFormEditable)
-                                    .accessibilityIdentifier(
-                                        "foodLog.shortcut.\(quantity.amount).\(quantity.unit)",
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 if let notice = store.lastUsedNotice {
@@ -818,40 +777,57 @@ public extension FoodLogCreate {
                             },
                         )
                     }
+                    .listRowBackground(FamilyPalette.card)
                     .accessibilityIdentifier("foodDetail.lastUsed.notice")
                 }
 
-                Section {
-                    FoodLogForm(
-                        amount: Binding(
-                            get: { store.amount },
-                            set: { store.send(.amountChanged($0)) },
-                        ),
-                        unit: Binding(
-                            get: { store.unit },
-                            set: { store.send(.unitChanged($0)) },
-                        ),
-                        units: store.availableUnits,
-                        mealSlot: Binding(
-                            get: { store.mealSlot },
-                            set: { store.send(.mealSlotChanged($0)) },
-                        ),
-                        notes: Binding(
-                            get: { store.notes },
-                            set: { store.send(.notesChanged($0)) },
-                        ),
-                        focusedField: $focusedField,
-                        amountFocused: focusedField == .amount,
-                        validationMessage: store.amountValidationMessage,
-                        isSubmitting: store.isSubmitting,
-                    )
-                    .disabled(!store.isFormEditable)
+                FoodLogForm(
+                    amount: Binding(
+                        get: { store.amount },
+                        set: { store.send(.amountChanged($0)) },
+                    ),
+                    unit: Binding(
+                        get: { store.unit },
+                        set: { store.send(.unitChanged($0)) },
+                    ),
+                    units: store.availableUnits,
+                    mealSlot: Binding(
+                        get: { store.mealSlot },
+                        set: { store.send(.mealSlotChanged($0)) },
+                    ),
+                    notes: Binding(
+                        get: { store.notes },
+                        set: { store.send(.notesChanged($0)) },
+                    ),
+                    focusedField: $focusedField,
+                    amountFocused: focusedField == .amount,
+                    quickAmounts: store.quickAmounts,
+                    onQuickAmount: { store.send(.shortcutSelected($0)) },
+                    validationMessage: store.amountValidationMessage,
+                    isSubmitting: store.isSubmitting,
+                )
+                .listRowBackground(FamilyPalette.card)
+                .disabled(!store.isFormEditable)
+
+                if let message = store.submitErrorMessage {
+                    Section {
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            font: .body,
+                            messageIdentifier: "foodDetail.submit.error",
+                        )
+                    }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
+                FoodLogComposition(
+                    nutrients: store.nutritionPreview ?? [],
+                    identifierPrefix: "foodDetail.liveNutrition",
+                )
                 if let nutrients = store.nutritionPreview {
-                    FoodLogNutrition(
+                    FoodLogOtherNutrients(
                         nutrients: nutrients,
-                        identifierPrefix: "foodDetail.liveNutrition",
                         tableIdentifier: "foodDetail.nutritionPreview",
                     )
                 }
@@ -869,27 +845,39 @@ public extension FoodLogCreate {
                     } header: {
                         Text(String(localized: "foodDetail.servings"))
                     }
+                    .listRowBackground(FamilyPalette.card)
                     .accessibilityIdentifier("foodDetail.servings")
-                }
-
-                if let message = store.submitErrorMessage {
-                    Section {
-                        Notice(
-                            message: message,
-                            tone: .error,
-                            font: .body,
-                            messageIdentifier: "foodDetail.submit.error",
-                        )
-                    }
                 }
             }
         }
 
-        private var loggingDestination: String {
-            let date = store.originDate.relativeDisplayTitle()
-            let slot = store.mealSlot.map(DiaryLabels.mealSlotName)
-                ?? String(localized: "foodDetail.mealSlot.none")
-            return "\(date) · \(slot)"
+        private var logButton: some View {
+            Button {
+                focusedField = nil
+                store.send(.submit)
+            } label: {
+                PinnedActionLabel(title: submitTitle, isBusy: store.isBusy)
+            }
+            .buttonStyle(.borderedProminent)
+            .frame(maxWidth: .infinity)
+            .disabled(!store.canSubmit)
+            .accessibilityIdentifier("foodLog.submit")
+            .accessibilityLabel(store.isBusy ? String(localized: "foodDetail.logging") : submitTitle)
+        }
+
+        /// Beside Log rather than above the keypad, where it would take the
+        /// height nutrition needs. Dragging the form down closes the sheet.
+        private var hideKeyboardButton: some View {
+            Button {
+                focusedField = nil
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .foregroundStyle(FamilyPalette.accentInk)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(String(localized: "foodLog.hideKeyboard"))
+            .accessibilityIdentifier("logForm.keyboard.done")
         }
 
         private var submitTitle: String {

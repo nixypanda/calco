@@ -1194,13 +1194,7 @@ struct MealLog: View {
 
     private var previewPlaceholder: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
-            MacroSplitBar { _ in nil }
-            MacroSummary(items: [
-                (label: String(localized: "meals.nutrient.energy"), value: "0 kcal", color: nil),
-                (label: String(localized: "meals.nutrient.protein"), value: "0 g", color: macroColor(.protein)),
-                (label: String(localized: "meals.nutrient.carbs"), value: "0 g", color: macroColor(.carbs)),
-                (label: String(localized: "meals.nutrient.fat"), value: "0 g", color: macroColor(.fat)),
-            ])
+            MacroBreakdown(showsCalories: true) { _ in "0" }
             NutritionTable(rows: [
                 NutritionTableRow(
                     id: "placeholder-energy",
@@ -1236,35 +1230,14 @@ struct MealLog: View {
 
     private func previewContent(_ response: MealNutritionResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
-            MacroSplitBar { code in
+            MacroBreakdown(showsCalories: true) { code in
                 response.nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }?.amount
             }
-            MacroSummary(items: [
-                macroItem(response.nutrients, code: NutrientCodes.energyKcal,
-                          label: String(localized: "meals.nutrient.energy")),
-                macroItem(response.nutrients, code: NutrientCodes.proteinG,
-                          label: String(localized: "meals.nutrient.protein"), color: macroColor(.protein)),
-                macroItem(response.nutrients, code: NutrientCodes.carbsG,
-                          label: String(localized: "meals.nutrient.carbs"), color: macroColor(.carbs)),
-                macroItem(response.nutrients, code: NutrientCodes.fatG,
-                          label: String(localized: "meals.nutrient.fat"), color: macroColor(.fat)),
-            ])
             NutritionTable(rows: response.nutrients.map {
                 NutritionTableRow(id: $0.code, name: MealNutrientDisplay.label(for: $0.code),
                                   amount: $0.amount, unit: $0.unit)
             }, accessibilityScope: "meals.log.nutrients")
         }
-    }
-
-    private func macroItem(
-        _ nutrients: [NutrientAmountValue],
-        code: String,
-        label: String,
-        color: Color? = nil,
-    ) -> (label: String, value: String, color: Color?) {
-        let nutrient = nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }
-        let value = nutrient.map { "\(DisplayNumberFormat.decimal($0.amount)) \($0.unit)" } ?? "—"
-        return (label: label, value: value, color: color)
     }
 
     private var amountBinding: Binding<String> {

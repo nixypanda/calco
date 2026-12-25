@@ -116,6 +116,8 @@ struct FoodLogForm: View {
     /// alone does not re-render this field when focus changes, so the
     /// raw-when-focused display would never appear.
     var amountFocused = false
+    var quickAmounts: [NutritionQuantity] = []
+    var onQuickAmount: (NutritionQuantity) -> Void = { _ in }
     var validationMessage: String?
     var isSubmitting = false
     var mealSlotIdentifier = "foodDetail.mealSlot.picker"
@@ -123,6 +125,10 @@ struct FoodLogForm: View {
     var unitIdentifier = "foodDetail.unit.picker"
     var validationIdentifier = "foodDetail.amount.error"
     var notesIdentifier = "foodDetail.notes.field"
+
+    @SwiftUI.State private var amountSelection: TextSelection?
+    @SwiftUI.State private var typedAmount: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Focused editing shows the raw stored string; unfocused shows the
     /// two-decimal display formatting. The stored value is never mutated
@@ -136,6 +142,7 @@ struct FoodLogForm: View {
                 if FocusAwareAmountText.shouldStore(
                     incoming: $0, current: amount, isFocused: amountFocused,
                 ) {
+                    typedAmount = $0
                     amount = $0
                 }
             },
@@ -143,53 +150,21 @@ struct FoodLogForm: View {
     }
 
     var body: some View {
-        mealSection
-        amountSection
-        notesSection
-    }
-
-    private var mealSection: some View {
         Section {
-            Picker(String(localized: "foodDetail.mealSlot"), selection: $mealSlot) {
-                Text(String(localized: "foodDetail.mealSlot.none")).tag(MealSlot?.none)
-                ForEach(MealSlot.allCases, id: \.self) { slot in
-                    Text(DiaryLabels.mealSlotName(slot)).tag(MealSlot?.some(slot))
+            Group {
+                mealRow
+                VStack(alignment: .leading, spacing: 0) {
+                    amountRow
+                        .frame(minHeight: 44)
+                    if !quickAmounts.isEmpty {
+                        quickAmountRow
+                    }
                 }
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                notesRow
             }
-            .disabled(isSubmitting)
-            .accessibilityIdentifier(mealSlotIdentifier)
-        }
-    }
-
-    private var amountSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(String(localized: "foodDetail.amount"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField(String(localized: "foodDetail.amount"), text: amountBinding)
-                    .keyboardType(.decimalPad)
-                    // A decimal pad has no Return key; when a keyboard variant
-                    // does offer one, finishing only clears focus. No binding
-                    // or store/domain state is changed here.
-                    .submitLabel(.done)
-                    .onSubmit { focusedField.wrappedValue = nil }
-                    .focused(focusedField, equals: .amount)
-                    .disabled(isSubmitting)
-                    .labelsHidden()
-                    .accessibilityLabel(String(localized: "foodDetail.amount"))
-                    .accessibilityIdentifier(amountIdentifier)
-            }
-
-            Picker(String(localized: "foodDetail.unit"), selection: $unit) {
-                ForEach(units, id: \.code) { unit in
-                    Text(unit.name).tag(unit.code)
-                }
-            }
-            .pickerStyle(.menu)
-            .disabled(isSubmitting)
-            .accessibilityIdentifier(unitIdentifier)
+            .frame(minHeight: 44)
+            .listRowInsets(.vertical, 0)
         } footer: {
             if let validationMessage {
                 Notice(
@@ -202,21 +177,128 @@ struct FoodLogForm: View {
         }
     }
 
-    private var notesSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(String(localized: "foodDetail.notes"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField(String(localized: "foodDetail.notes"), text: $notes, axis: .vertical)
-                    .lineLimit(3 ... 6)
-                    .focused(focusedField, equals: .notes)
-                    .disabled(isSubmitting)
-                    .labelsHidden()
-                    .accessibilityLabel(String(localized: "foodDetail.notes"))
-                    .accessibilityIdentifier(notesIdentifier)
+    private var mealRow: some View {
+        Picker(String(localized: "foodDetail.mealSlot"), selection: $mealSlot) {
+            Text(String(localized: "foodDetail.mealSlot.none")).tag(MealSlot?.none)
+            ForEach(MealSlot.allCases, id: \.self) { slot in
+                Text(DiaryLabels.mealSlotName(slot)).tag(MealSlot?.some(slot))
             }
         }
+        .disabled(isSubmitting)
+        .accessibilityIdentifier(mealSlotIdentifier)
+    }
+
+    @ViewBuilder
+    private var amountRow: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Spacing.s))
+        layout {
+            Text(String(localized: "foodDetail.amount"))
+                .accessibilityHidden(true)
+            TextField(
+                String(localized: "foodDetail.amount"),
+                text: amountBinding,
+                selection: $amountSelection,
+            )
+            .numeral(.title3, weight: .semibold)
+            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            .keyboardType(.decimalPad)
+            // A decimal pad has no Return key; when a keyboard variant
+            // does offer one, finishing only clears focus. No binding
+            // or store/domain state is changed here.
+            .submitLabel(.done)
+            .onSubmit { focusedField.wrappedValue = nil }
+            .focused(focusedField, equals: .amount)
+            .disabled(isSubmitting)
+            .labelsHidden()
+            .accessibilityLabel(String(localized: "foodDetail.amount"))
+            .accessibilityIdentifier(amountIdentifier)
+            Picker(String(localized: "foodDetail.unit"), selection: $unit) {
+                ForEach(units, id: \.code) { unit in
+                    Text(unit.name).tag(unit.code)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .disabled(isSubmitting)
+            .accessibilityIdentifier(unitIdentifier)
+        }
+        // An amount that was filled in rather than typed is replaced by the
+        // next keystroke; a caret after "100" would turn "5" into "1005".
+        .onChange(of: amountFocused) { _, isFocused in
+            if isFocused, typedAmount != amount {
+                selectAmount()
+            }
+        }
+        .onChange(of: amount) { _, newAmount in
+            if amountFocused, typedAmount != newAmount {
+                selectAmount()
+            }
+        }
+    }
+
+    private func selectAmount() {
+        guard !amount.isEmpty else { return }
+        amountSelection = TextSelection(range: amount.startIndex ..< amount.endIndex)
+    }
+
+    private var quickAmountRow: some View {
+        HStack(spacing: Spacing.s) {
+            ForEach(quickAmounts, id: \.self) { quantity in
+                Button {
+                    typedAmount = nil
+                    onQuickAmount(quantity)
+                } label: {
+                    Text(quantity.described)
+                        .numeral(.subheadline, weight: .semibold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(FamilyPalette.accentInk)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, Spacing.s)
+                        .background(FamilyPalette.accentSoft, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                // Without a style of its own, a tap anywhere in the row fires every button.
+                .buttonStyle(.borderless)
+                .disabled(isSubmitting)
+                .accessibilityIdentifier("foodLog.shortcut.\(quantity.amount).\(quantity.unit)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var notesRow: some View {
+        TextField(
+            String(localized: "foodDetail.notes"),
+            text: $notes,
+            prompt: Text(String(localized: "foodDetail.notes.placeholder")),
+            axis: .vertical,
+        )
+        .lineLimit(1 ... 4)
+        .focused(focusedField, equals: .notes)
+        .disabled(isSubmitting)
+        .accessibilityLabel(String(localized: "foodDetail.notes"))
+        .accessibilityIdentifier(notesIdentifier)
+    }
+}
+
+/// The food and day a log form is about, directly under the title.
+struct FoodLogHeader: View {
+    let name: String
+    let details: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(name)
+                .font(.title3.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(details.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

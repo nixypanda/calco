@@ -127,6 +127,17 @@ The four roles are shared. In CalCo:
 - Keep slot recents separate from repeat. Quantity shortcuts should expose the
   portion and unit; the row itself should still let the user review and edit.
   Keep search and the selected date/slot intact when a logging task is canceled.
+- Logging a food never needs a manual scroll at default text sizes: food and
+  day, then one card with meal, amount with its unit, at most two quick amounts
+  and notes, then calories and macros, with Log pinned above the keypad. The
+  form scrolls itself where needed to keep nutrition in view while the amount is
+  typed. Other nutrients and servings come below. On iPhone the amount opens
+  focused with its text selected, and any filled-in amount is replaced by the
+  next keystroke. Editing a log uses the same form and nutrition cards.
+- Quick amounts are the two portions logged most, limited to units the food
+  still has, or the food's own portion before there is any history.
+- `MacroBreakdown` is the only macro summary: bar, then protein, carbs and fat
+  with their percent of calories and grams.
 - Loading, failure, and empty states must be distinguishable. Keep retry near
   the affected action and preserve the entered quantity and notes. Retry is an
   explicit user action; it reuses the same idempotency key so it cannot create

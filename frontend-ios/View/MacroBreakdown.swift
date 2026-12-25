@@ -17,6 +17,15 @@ struct MacroShares: Equatable {
         self.fat = calories[2] / total
     }
 
+    /// `amount` returns the grams for a nutrient code.
+    init?(amount: (String) -> String?) {
+        self.init(
+            protein: NutritionMath.safeAmount(amount(NutrientCodes.proteinG)),
+            carbs: NutritionMath.safeAmount(amount(NutrientCodes.carbsG)),
+            fat: NutritionMath.safeAmount(amount(NutrientCodes.fatG)),
+        )
+    }
+
     /// Whole percents that always add up to 100.
     var percents: (protein: Int, carbs: Int, fat: Int) {
         let protein = Int((protein * 100).rounded())
@@ -45,15 +54,6 @@ struct MacroSplitBar: View {
         self.shares = shares
     }
 
-    /// `amount` returns the grams for a nutrient code.
-    init(amount: (String) -> String?) {
-        shares = MacroShares(
-            protein: NutritionMath.safeAmount(amount(NutrientCodes.proteinG)),
-            carbs: NutritionMath.safeAmount(amount(NutrientCodes.carbsG)),
-            fat: NutritionMath.safeAmount(amount(NutrientCodes.fatG)),
-        )
-    }
-
     var body: some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
@@ -72,11 +72,22 @@ struct MacroSplitBar: View {
     }
 }
 
-/// The macro split bar with its legend in grams.
+/// What a portion is made of: optionally its calories, how the macros split
+/// them, and the grams of each macro. Every screen that shows a food's
+/// nutrition uses this block.
 struct MacroBreakdown: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let amount: (String) -> String?
+    private let showsCalories: Bool
+    private let identifierPrefix: String?
 
-    init(amount: @escaping (String) -> String?) {
+    init(
+        showsCalories: Bool = false,
+        identifierPrefix: String? = nil,
+        amount: @escaping (String) -> String?,
+    ) {
+        self.showsCalories = showsCalories
+        self.identifierPrefix = identifierPrefix
         self.amount = amount
     }
 
@@ -92,21 +103,69 @@ struct MacroBreakdown: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            MacroSplitBar(amount: amount)
-            MacroSummary(items: [
-                (label: String(localized: "meals.nutrient.protein"),
-                 value: grams(NutrientCodes.proteinG), color: macroColor(.protein)),
-                (label: String(localized: "meals.nutrient.carbs"),
-                 value: grams(NutrientCodes.carbsG), color: macroColor(.carbs)),
-                (label: String(localized: "meals.nutrient.fat"),
-                 value: grams(NutrientCodes.fatG), color: macroColor(.fat)),
-            ])
+        let shares = MacroShares(amount: amount)
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s))
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            if showsCalories {
+                calories
+            }
+            MacroSplitBar(shares: shares)
+            columns {
+                macro(.protein, NutrientCodes.proteinG, String(localized: "diary.macro.protein"),
+                      percent: shares?.percents.protein)
+                macro(.carbs, NutrientCodes.carbsG, String(localized: "diary.macro.carbs"),
+                      percent: shares?.percents.carbs)
+                macro(.fat, NutrientCodes.fatG, String(localized: "diary.macro.fat"),
+                      percent: shares?.percents.fat)
+            }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func grams(_ code: String) -> String {
-        amount(code).map { "\(DisplayNumberFormat.decimal($0)) g" } ?? "—"
+    private var calories: some View {
+        let value = rounded(amount(NutrientCodes.energyKcal), scale: 0) ?? "—"
+        return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+            SecondaryNumeral(value)
+                .accessibilityLabel("\(String(localized: "meals.nutrient.energy")), \(value) kcal")
+                .accessibilityIdentifier(ifPresent: identifierPrefix.map { "\($0).energy" })
+            Text(verbatim: "kcal")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func rounded(_ raw: String?, scale: Int) -> String? {
+        guard let raw, let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              value.isFinite else { return nil }
+        return DisplayNumberFormat.trimmedDecimal(Decimal(value), scale: scale)
+    }
+
+    private func macro(
+        _ kind: DiaryMacroKind,
+        _ code: String,
+        _ name: String,
+        percent: Int?,
+    ) -> some View {
+        let grams = rounded(amount(code), scale: 1).map { "\($0) g" } ?? "—"
+        let share = percent.map { "\($0)%" }
+        return VStack(alignment: .leading, spacing: Spacing.xxs) {
+            HStack(spacing: Spacing.xs) {
+                MacroDot(color: macroColor(kind))
+                Text([name, share].compactMap(\.self).joined(separator: " "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .accessibilityHidden(true)
+            Text(grams)
+                .numeral(.headline)
+                .accessibilityLabel([name, grams, share].compactMap(\.self).joined(separator: ", "))
+                .accessibilityIdentifier(ifPresent: identifierPrefix.map { "\($0).\(kind.rawValue)" })
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
     }
 }

@@ -72,6 +72,7 @@ public struct FoodLogEntry {
         /// The logged product's current nutrition; `nil` for meals, one-off
         /// foods, and until it loads.
         public var food: FoodDetail?
+        public var history: [NutritionQuantity] = []
 
         private let initialAmount: String
         private let initialUnit: String
@@ -213,6 +214,8 @@ public struct FoodLogEntry {
         case task
         case unitsLoaded(context: RequestContext, units: [FoodUnit])
         case foodLoaded(context: RequestContext, food: FoodDetail)
+        case historyLoaded(context: RequestContext, quantities: [NutritionQuantity])
+        case quickAmountSelected(NutritionQuantity)
         case amountChanged(String)
         case unitChanged(String)
         case mealSlotChanged(MealSlot?)
@@ -259,6 +262,9 @@ public struct FoodLogEntry {
         public var fetchFood: @Sendable (RequestContext, String) async throws -> FoodDetail = { _, _ in
             throw DiaryServiceError.unknown
         }
+
+        public var lastUsed: @Sendable (RequestContext, String, LocalDiaryDate, MealSlot?) async throws
+            -> RecentLogItem? = { _, _, _, _ in nil }
     }
 
     @Dependency(\.logEditorClient) private var client
@@ -284,6 +290,15 @@ public struct FoodLogEntry {
                               let food = try? await client.fetchFood(context, productID) else { return }
                         await send(.foodLoaded(context: context, food: food))
                     },
+                    .run { [productID = state.productID, date = state.date, slot = state.mealSlot] send in
+                        guard let productID,
+                              let recent = try? await client.lastUsed(context, productID, date, slot)
+                        else { return }
+                        await send(.historyLoaded(
+                            context: context,
+                            quantities: recent.topQuantities.map(\.quantity),
+                        ))
+                    },
                 )
 
             case let .unitsLoaded(context, units):
@@ -294,6 +309,17 @@ public struct FoodLogEntry {
             case let .foodLoaded(context, food):
                 guard Self.isCurrent(context, in: state) else { return .none }
                 state.food = food
+                return .none
+
+            case let .historyLoaded(context, quantities):
+                guard Self.isCurrent(context, in: state) else { return .none }
+                state.history = quantities
+                return .none
+
+            case let .quickAmountSelected(quantity):
+                guard state.canEdit else { return .none }
+                state.amount = quantity.amount
+                state.unit = quantity.unit
                 return .none
 
             case let .amountChanged(value):
@@ -507,7 +533,6 @@ public extension FoodLogEntry {
                 errorSection
                     .listRowBackground(FamilyPalette.card)
                 headerSection
-                    .listRowBackground(FamilyPalette.card)
                 FoodLogForm(
                     amount: amountBinding,
                     unit: unitBinding,
@@ -516,6 +541,8 @@ public extension FoodLogEntry {
                     notes: notesBinding,
                     focusedField: $focusedField,
                     amountFocused: focusedField == .amount,
+                    quickAmounts: quickAmounts(food: store.food, history: store.history),
+                    onQuickAmount: { store.send(.quickAmountSelected($0)) },
                     validationMessage: store.validationMessage,
                     isSubmitting: !store.canEdit,
                     mealSlotIdentifier: "diary.editor.mealSlot",
@@ -531,6 +558,13 @@ public extension FoodLogEntry {
                         .listRowBackground(FamilyPalette.card)
                 }
             }
+            .listSectionSpacing(Spacing.s)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .keepsCompositionVisible(
+                whileTypingAmount: focusedField == .amount,
+                quickAmountCount: quickAmounts(food: store.food, history: store.history).count,
+                isAmountValid: store.validationMessage == nil,
+            )
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)
             .navigationTitle(String(localized: "diary.editor.title"))
@@ -701,12 +735,14 @@ public extension FoodLogEntry {
         @ViewBuilder
         private var nutritionSection: some View {
             if let nutrients = store.nutritionPreview {
-                FoodLogNutrition(
+                FoodLogComposition(nutrients: nutrients, identifierPrefix: "diary.editor.nutrition")
+                FoodLogOtherNutrients(
                     nutrients: nutrients,
-                    identifierPrefix: "diary.editor.nutrition",
                     tableIdentifier: "diary.editor.nutrition.table",
                 )
-            } else if store.validationMessage == nil {
+            } else if store.validationMessage != nil {
+                FoodLogComposition(nutrients: [], identifierPrefix: "diary.editor.nutrition")
+            } else {
                 Section {
                     Text(String(localized: "diary.editor.nutrition.unavailable"))
                         .font(.footnote)
@@ -719,27 +755,17 @@ public extension FoodLogEntry {
 
         private var headerSection: some View {
             Section {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(store.title)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle = store.subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let categories = store.food?.categories, !categories.isEmpty {
-                        Text(categories.joined(separator: ", "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text(store.date.relativeDisplayTitle())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                FoodLogHeader(
+                    name: store.title,
+                    details: [store.subtitle, store.date.relativeDisplayTitle()]
+                        .compactMap(\.self)
+                        .filter { !$0.isEmpty },
+                )
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("diary.editor.header")
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(.vertical, 0)
         }
 
         /// One synchronous send. The store owns the effect lifecycle; clearing focus

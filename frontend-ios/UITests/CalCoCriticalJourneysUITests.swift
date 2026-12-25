@@ -1164,7 +1164,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         captureVisual("add-food-search")
 
-        let created = try logRecentAppleUsing50gShortcut(destination: "Yesterday · Breakfast")
+        let created = try logRecentAppleUsing50gShortcut(date: "Yesterday", slot: "Breakfast")
         XCTAssertFalse(
             app.descendants(matching: .any)["search.screen"].exists,
             "Successful Add food did not return to the Diary root.",
@@ -1514,7 +1514,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard context.waitForExistence(timeout: Timeout.long) else {
             throw HarnessError(description: "Add food did not open the shared Search screen.")
         }
-        let created = try logRecentAppleUsing50gShortcut(destination: "Yesterday · Breakfast")
+        let created = try logRecentAppleUsing50gShortcut(date: "Yesterday", slot: "Breakfast")
         XCTAssertTrue(
             waitForSummary(logged: 850, remaining: 1150, goal: 2000),
             "The recent portion-sheet log did not reconcile to 850 / 1150 / 2000.",
@@ -1530,7 +1530,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return created
     }
 
-    private func logRecentAppleUsing50gShortcut(destination expected: String) throws -> FixtureLog {
+    private func logRecentAppleUsing50gShortcut(date expected: String, slot: String? = nil) throws -> FixtureLog {
         let recent = app.buttons["search.recent.product:qa-apple"]
         guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
             recent.exists && recent.isHittable
@@ -1551,6 +1551,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
         XCTAssertTrue(destination.waitForExistence(timeout: Timeout.long),
                       "The log sheet does not show \(expected).\n\(app.debugDescription)")
+        if let slot {
+            let picker = app.buttons["foodDetail.mealSlot.picker"]
+            XCTAssertTrue((picker.label + " " + (picker.value as? String ?? "")).contains(slot),
+                          "The log sheet is not set to \(slot).")
+        }
         let amount = app.textFields["foodDetail.amount.field"]
         XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
         XCTAssertEqual(amount.value as? String, "100", "The recent's last-used portion was not prefilled.")
@@ -1685,14 +1690,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         // Menu presentation is not synchronous (notably iPad landscape):
         // press, then poll briefly; retry the press a bounded number of times.
+        // iOS leaves Select All out, but offers Cut, once everything is selected,
+        // as in a log form's amount. The emptiness check below still decides.
+        let cut = app.menuItems["Cut"].firstMatch
         var items: [XCUIElement] = []
+        var isAllSelected = false
         for _ in 0 ..< 3 {
             field.press(forDuration: 0.6)
-            _ = CalCoE2E.waitUntil(timeout: 3) { hittableSelectAllItems().count == 1 }
+            _ = CalCoE2E.waitUntil(timeout: 3) { hittableSelectAllItems().count == 1 || cut.exists }
             items = hittableSelectAllItems()
-            if items.count == 1 {
+            isAllSelected = items.isEmpty && cut.exists
+            if items.count == 1 || isAllSelected {
                 break
             }
+        }
+        if isAllSelected {
+            field.typeText(XCUIKeyboardKey.delete.rawValue)
+            let cleared = field.value as? String ?? ""
+            XCTAssertTrue(cleared.isEmpty || cleared == field.placeholderValue,
+                          "Delete did not clear the selected \(field.identifier): \(cleared).")
+            return cleared.isEmpty || cleared == field.placeholderValue
         }
         guard items.count == 1, let selectAll = items.first else {
             XCTFail("Expected exactly one hittable Select All edit-menu item for "
@@ -5611,6 +5628,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(replaceFieldText(amountField, with: "150"),
                       "The 150 g amount was not retained.")
+        let composition = app.staticTexts["foodDetail.liveNutrition.fat"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            composition.exists && composition.frame.maxY <= self.app.buttons["foodLog.submit"].frame.minY
+        }, "Nutrition is hidden while the amount is typed.\n\(app.debugDescription)")
+        captureVisual("food-log-typing")
         try tapFanoutButton("logForm.keyboard.done")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
             !self.app.keyboards.firstMatch.exists
@@ -7112,7 +7134,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             !self.app.keyboards.firstMatch.exists && recent.exists && recent.isHittable
         }, "Initial recents must be reachable outside the native search presentation.")
-        let created = try logRecentAppleUsing50gShortcut(destination: "Today")
+        let created = try logRecentAppleUsing50gShortcut(date: "Today")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
             "The Search keyboard returned after the recent portion sheet closed.",
@@ -7824,7 +7846,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
 
         // Recents keep the direct sheet quick-log.
-        let created = try logRecentAppleUsing50gShortcut(destination: "Today")
+        let created = try logRecentAppleUsing50gShortcut(date: "Today")
         XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
         let afterRecent = try fixtureState()
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
