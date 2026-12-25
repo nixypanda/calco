@@ -29,7 +29,7 @@ import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
-import Ui.Env exposing (Env)
+import Ui.Env as Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
@@ -301,7 +301,7 @@ stepField field direction form =
                 Stepper.Down ->
                     current - step
     in
-    setField field (Number.toFixedTrimmed 4 (max minimum next)) form
+    setField field (Number.toFixedTrimmed 4 (clamp minimum maximumTyped next)) form
 
 
 {-| Carbs are never typed: every edit recomputes them so the goal adds up.
@@ -320,12 +320,34 @@ fillCarbs form =
     { limited
         | carbsTargetG =
             Maybe.map3 (\calories protein fat -> (calories - protein * 4 - fat * 9) / 4)
-                (String.toFloat limited.calorieTarget)
-                (String.toFloat limited.proteinTargetG)
-                (String.toFloat limited.fatTargetG)
+                (formattable limited.calorieTarget)
+                (formattable limited.proteinTargetG)
+                (formattable limited.fatTargetG)
                 |> Maybe.map (Number.toFixedTrimmed 6)
                 |> Maybe.withDefault ""
     }
+
+
+maximumTyped : Float
+maximumTyped =
+    100000000
+
+
+{-| `Number.toFixed` wraps above 32 bits, which would turn a huge goal into a
+wrong one instead of an invalid one.
+-}
+formattable : String -> Maybe Float
+formattable raw =
+    case String.toFloat raw of
+        Just value ->
+            if abs value <= maximumTyped then
+                Just value
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Dividing by 4 adds two decimals, so four typed decimals is the most that
@@ -613,18 +635,30 @@ macroRow :
     -> { color : Element.Color, name : String, share : String, value : Element msg }
     -> Element msg
 macroRow env config =
-    Element.row
-        [ Element.width Element.fill
-        , Element.height (Element.fill |> Element.minimum DesignTokens.minimumTargetSize)
-        , Element.spacing DesignTokens.space8
-        ]
-        [ Nutrients.legendDot config.color
-        , Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-            [ Element.paragraph [ Typography.body, Font.semiBold ] [ Element.text config.name ]
-            , Typography.mutedCaptionParagraph env.theme config.share
-            ]
-        , config.value
-        ]
+    let
+        name : Element msg
+        name =
+            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ Nutrients.legendDot config.color
+                , Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+                    [ Element.paragraph [ Typography.body, Font.semiBold ]
+                        [ Element.text config.name ]
+                    , Typography.mutedCaptionParagraph env.theme config.share
+                    ]
+                ]
+    in
+    case env.viewport of
+        Env.NarrowViewport ->
+            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ name, Element.el [ Element.alignRight ] config.value ]
+
+        Env.RegularViewport ->
+            Element.row
+                [ Element.width Element.fill
+                , Element.height (Element.fill |> Element.minimum DesignTokens.minimumTargetSize)
+                , Element.spacing DesignTokens.space8
+                ]
+                [ name, config.value ]
 
 
 {-| Centred under the numbers of the steppers above and below it.

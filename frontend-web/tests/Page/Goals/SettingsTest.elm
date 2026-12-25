@@ -77,17 +77,40 @@ tests =
                                 ]
                                 ()
                         )
-        , test "a cleared field blocks Save, and stepping it recovers" <|
+        , test "a cleared or absurd field blocks Save, and stepping recovers" <|
             \_ ->
-                loaded
-                    |> step (S.FieldChanged S.Calories "")
-                    |> step S.SaveClicked
-                    |> step (S.FieldStepped S.Calories Stepper.Down)
-                    |> finish
-                        (\( model, outMsg ) ->
-                            ( fieldsOf model |> List.head, outMsg )
-                                |> Expect.equal ( Just "50", S.NoOp )
-                        )
+                let
+                    blocksSave : String -> () -> Expect.Expectation
+                    blocksSave value _ =
+                        loaded
+                            |> step (S.FieldChanged S.Calories value)
+                            |> step S.SaveClicked
+                            |> finish
+                                (\( model, outMsg ) ->
+                                    Expect.all
+                                        [ \_ -> outMsg |> Expect.equal S.NoOp
+                                        , \_ ->
+                                            viewShows
+                                                (I18n.en TidGoalSettingsErrorInvalidNumbers)
+                                                model
+                                        ]
+                                        ()
+                                )
+                in
+                Expect.all
+                    [ blocksSave ""
+                    , blocksSave "99999999999"
+                    , \_ ->
+                        loaded
+                            |> step (S.FieldChanged S.Calories "")
+                            |> step S.SaveClicked
+                            |> step (S.FieldStepped S.Calories Stepper.Down)
+                            |> finish
+                                (\( model, _ ) ->
+                                    fieldsOf model |> List.head |> Expect.equal (Just "50")
+                                )
+                    ]
+                    ()
         , test "6dp targets round-trip through the form on an untouched save" <|
             \_ ->
                 preciseLoaded

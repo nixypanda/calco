@@ -1041,9 +1041,6 @@ enUsTranslations tid =
         TidGoalSettingsChangesFromToday ->
             "Goal changes apply from today; earlier diary days keep the goal that was effective for them."
 
-        TidGoalSettingsDailyTargetsTitle ->
-            "Daily targets"
-
         TidGoalSettingsDecrease hole0 ->
             "Decrease " ++ hole0
 

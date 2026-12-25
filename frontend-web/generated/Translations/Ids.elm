@@ -347,7 +347,6 @@ type TranslationId
     | TidGoalSettingsCaloriesHint
     | TidGoalSettingsCaloriesPerDay
     | TidGoalSettingsChangesFromToday
-    | TidGoalSettingsDailyTargetsTitle
     | TidGoalSettingsDecrease String
     | TidGoalSettingsErrorCaloriesMacros
     | TidGoalSettingsErrorCaloriesPositive

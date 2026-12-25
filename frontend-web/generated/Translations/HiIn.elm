@@ -1041,9 +1041,6 @@ hiInTranslations tid =
         TidGoalSettingsChangesFromToday ->
             "लक्ष्य में बदलाव आज से लागू होते हैं; पिछले दिनों में उस समय का लक्ष्य बना रहता है।"
 
-        TidGoalSettingsDailyTargetsTitle ->
-            "दैनिक लक्ष्य"
-
         TidGoalSettingsDecrease hole0 ->
             hole0 ++ " घटाएँ"
 
