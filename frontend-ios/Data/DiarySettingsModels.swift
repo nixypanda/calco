@@ -210,7 +210,8 @@ enum DiaryGoalForm {
             return nil
         }
         if parts.count == 2 {
-            guard !parts[0].isEmpty || !parts[1].isEmpty, !parts[1].isEmpty,
+            // "150." is a number still being typed, not an invalid one.
+            guard !parts[0].isEmpty || !parts[1].isEmpty,
                   parts[1].count <= maximumFractionDigits else { return nil }
         } else {
             guard !parts[0].isEmpty else { return nil }

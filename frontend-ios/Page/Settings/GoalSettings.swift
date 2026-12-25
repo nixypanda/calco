@@ -174,7 +174,7 @@ public struct GoalSettings {
             case .saving, .savedPendingDelivery, .needsReconciliation, .reconciling:
                 return false
             }
-            guard hasUnsavedGoalChanges else { return false }
+            guard hasUnsavedGoalChanges, goalValidationMessage == nil else { return false }
             if case .loaded = goalPhase {
                 return true
             } else {

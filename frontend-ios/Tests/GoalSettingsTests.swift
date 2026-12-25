@@ -362,16 +362,11 @@ final class GoalSettingsTests {
         #expect(store.state.goalValidationMessage == formula)
         #expect(store.state.hasUnsavedGoalChanges)
 
-        await store.send(.saveGoals) {
-            $0.goalSave = .failed(formula)
-        }
-        #expect(store.state.goalValidationMessage == formula)
-        #expect(store.state.goalSaveErrorMessage == nil, "The same message must not render twice")
+        #expect(!store.state.canSaveGoals)
 
         await store.send(.goalFieldChanged(.calories, "2030")) {
             $0.goalTexts.calories = "2030"
             $0.goalTexts.carbs = "200"
-            $0.goalSave = .idle
         }
         #expect(store.state.goalValidationMessage == nil)
         #expect(store.state.goalSave.errorMessage == nil)
@@ -398,7 +393,13 @@ final class GoalSettingsTests {
             calories: "2000", protein: "155", carbs: "197.25015", fat: "65.6666",
         ))
 
+        await store.send(.goalFieldChanged(.protein, "150."))
+        #expect(store.state.goalValidationMessage == nil)
+        await store.send(.goalStepped(.protein, .increase))
+        #expect(store.state.goalTexts.protein == "155")
+
         await store.send(.goalFieldChanged(.calories, "1000"))
+        #expect(!store.state.canSaveGoals)
         #expect(store.state.goalValidationMessage?.contains("1,211") == true)
         #expect(store.state.carbsDisplay == "0")
 
