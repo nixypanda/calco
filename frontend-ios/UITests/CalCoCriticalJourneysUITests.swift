@@ -1674,6 +1674,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard revealFieldAboveKeyboard(field) else { return false }
+        // A log form's amount is selected on focus, and iOS then offers no
+        // Select All. One Delete empties it; otherwise clear the rest below.
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        let remaining = field.value as? String ?? ""
+        if remaining.isEmpty || remaining == field.placeholderValue {
+            return true
+        }
         let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
         func hittableSelectAllItems() -> [XCUIElement] {
             let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
@@ -1690,26 +1697,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         // Menu presentation is not synchronous (notably iPad landscape):
         // press, then poll briefly; retry the press a bounded number of times.
-        // iOS leaves Select All out, but offers Cut, once everything is selected,
-        // as in a log form's amount. The emptiness check below still decides.
-        let cut = app.menuItems["Cut"].firstMatch
         var items: [XCUIElement] = []
-        var isAllSelected = false
         for _ in 0 ..< 3 {
             field.press(forDuration: 0.6)
-            _ = CalCoE2E.waitUntil(timeout: 3) { hittableSelectAllItems().count == 1 || cut.exists }
+            _ = CalCoE2E.waitUntil(timeout: 3) { hittableSelectAllItems().count == 1 }
             items = hittableSelectAllItems()
-            isAllSelected = items.isEmpty && cut.exists
-            if items.count == 1 || isAllSelected {
+            if items.count == 1 {
                 break
             }
-        }
-        if isAllSelected {
-            field.typeText(XCUIKeyboardKey.delete.rawValue)
-            let cleared = field.value as? String ?? ""
-            XCTAssertTrue(cleared.isEmpty || cleared == field.placeholderValue,
-                          "Delete did not clear the selected \(field.identifier): \(cleared).")
-            return cleared.isEmpty || cleared == field.placeholderValue
         }
         guard items.count == 1, let selectAll = items.first else {
             XCTFail("Expected exactly one hittable Select All edit-menu item for "
@@ -7894,7 +7889,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Landscape Search did not show the empty detail pane.\n\(app.debugDescription)")
 
         let field = try focusSearchField()
-        field.typeText("apple")
+        field.typeText("native")
         try submitNativeSearch()
         let apple = app.buttons["search.result.qa-apple"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
@@ -7953,7 +7948,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             emptyPane.exists && !form.exists
         }, "Logging beside the results did not return to the empty detail pane.")
-        XCTAssertEqual(searchField().value as? String, "apple", "Logging changed the Search query.")
+        XCTAssertEqual(searchField().value as? String, "native", "Logging changed the Search query.")
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == baseline.logPostAttempts + 1
                 && $0.logCount == baseline.logCount + 1
