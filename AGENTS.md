@@ -21,9 +21,11 @@ Change a shared rule there; CalCo's own decisions stay here.
 
 ## Must follow
 
-- **Never run the full native UI suite**, even for final acceptance or a
-  milestone. Select individual methods with `--only-testing`, on one simulator
-  by default. This overrides any full-suite instruction elsewhere.
+- **Ask the user before running the full native UI suite**, every time, even
+  for final acceptance or a milestone; never start it on your own. A full
+  iPhone run keeps the Mac at full load for about 5 minutes. Without a yes,
+  select individual methods with `--only-testing`, on one simulator by default.
+  This overrides any full-suite instruction elsewhere.
 - **Never edit an applied migration**; add a new one.
 - Ids are 16-byte `BLOB`s, timestamps integer microseconds, dates
   `YYYY-MM-DD` text.

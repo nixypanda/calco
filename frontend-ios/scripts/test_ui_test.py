@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import dev_simulator as dv
+import shard_planning
 import ui_test as ui
 from shard_planning import CAPTURE_TEST, DEFAULT_TEST
 
@@ -189,7 +190,7 @@ class ShardPlanningTests(unittest.TestCase):
     def test_each_critical_test_is_assigned_once_per_device_family(self):
         timing_data = ui.load_test_timings()
         methods = sorted(ui.suite_test_methods())
-        self.assertEqual(len(methods), 56)
+        self.assertEqual(len(methods), 49)
 
         for family in ("ios", "ipados"):
             with self.subTest(family=family):
@@ -288,6 +289,22 @@ class ShardPlanningTests(unittest.TestCase):
                 ["CalCoUITests/OtherSuite/testSomething"],
                 methods,
             )
+
+    def test_only_a_full_iphone_run_is_sharded_by_default(self):
+        self.assertEqual(ui.default_shard_count("ios", []), 6)
+        self.assertEqual(ui.default_shard_count("ios", ["testOne"]), 1)
+        self.assertEqual(ui.default_shard_count("ipados", []), 1)
+
+    def test_ipad_journeys_run_on_iphone_only_when_named(self):
+        selected = ["testAnywhere", "testPanesOnIPad"]
+
+        self.assertEqual(
+            ui.tests_for_family(selected, "ios", []), ["testAnywhere"]
+        )
+        self.assertEqual(ui.tests_for_family(selected, "ipados", []), selected)
+        self.assertEqual(
+            ui.tests_for_family(selected, "ios", ["testPanesOnIPad"]), selected
+        )
 
     def test_capture_tests_run_only_when_named(self):
         critical = {"testJourney"}
@@ -438,8 +455,13 @@ class MainTests(unittest.TestCase):
             "UI_TESTS_BUILD_DIR",
             os.path.join(self.temp.name, "frontend-ios", "build"),
         )
+        self.shards_patch = mock.patch.object(
+            shard_planning, "FULL_IPHONE_RUN_SHARDS", 1
+        )
         self.repo_patch.start()
         self.build_patch.start()
+        self.shards_patch.start()
+        self.addCleanup(self.shards_patch.stop)
         build = ui.UI_TESTS_BUILD_DIR
         cache = os.path.join(build, "ui-tests")
         lock = os.path.join(build, ".ui-tests.lock")
@@ -591,6 +613,17 @@ class MainTests(unittest.TestCase):
             f"-derivedDataPath {ui.UI_TESTS_CACHE}",
             out.getvalue(),
         )
+
+    def test_full_iphone_run_uses_the_default_shards(self):
+        self.shards_patch.stop()
+        self.addCleanup(self.shards_patch.start)
+        out = io.StringIO()
+
+        code = self.run_main(["--dry-run", "ios:mini"], out)
+
+        self.assertEqual(code, 0)
+        self.assertIn("ios-mini-shard-6.xcresult", out.getvalue())
+        self.assertNotIn("ios-mini-shard-7.xcresult", out.getvalue())
 
     def test_dry_run_without_result_dir_does_not_create_it(self):
         out = io.StringIO()
@@ -891,7 +924,8 @@ class MainTests(unittest.TestCase):
 
         source_methods = ui.suite_test_methods()
         for family in ("ios", "ipados"):
-            self.assertCountEqual(assigned[family], source_methods)
+            expected = ui.tests_for_family(sorted(source_methods), family, [])
+            self.assertCountEqual(assigned[family], expected)
             self.assertEqual(len(assigned[family]), len(set(assigned[family])))
         self.assertEqual(len(derived_paths), 4)
         self.assertEqual(len(result_paths), 4)

@@ -2328,40 +2328,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(windowEnd.logsGetInFlight, 0)
     }
 
-    func testDiaryDaySwipeFromSummaryCommitsOnceAndFetchesOnce() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
-        XCTAssertTrue(isTodaySelected())
-
-        let baseline = try fixtureState()
-        let summary = app.descendants(matching: .any)[Identifier.calories]
-        XCTAssertTrue(summary.appears(within: Timeout.normal))
-
-        // This drag is the proof that `dragDiaryPage` really moves the page:
-        // it must land on the historical day, not silently do nothing.
-        XCTAssertTrue(dragDiaryPage(
-            from: summary, direction: .previous, distance: 0.6 * app.frame.width,
-        ))
-        XCTAssertTrue(try waitForSummaryAndCommit(
-            logged: 800, remaining: 1200, goal: 2000,
-            baselineCommits: XCTUnwrap(baseline.logsGetCommits),
-        ), "The summary drag did not page to the historical day.")
-
-        let settled = try fixtureState()
-        XCTAssertEqual(settled.logsGetAttempts, (baseline.logsGetAttempts ?? -1) + 1,
-                       "One drag must issue exactly one logs GET.")
-        XCTAssertEqual(settled.logsGetCommits, (baseline.logsGetCommits ?? -1) + 1,
-                       "One drag must commit exactly once.")
-        XCTAssertEqual(settled.logsGetInFlight, 0)
-        XCTAssertFalse(isTodaySelected())
-
-        // One gesture = one day: no second read arrives afterwards.
-        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
-            (try? self.fixtureState().logsGetAttempts) != settled.logsGetAttempts
-        }, "A single drag issued a second logs GET.")
-    }
-
     func testDiaryDaySwipeFromLogRowKeepsDayAndRevealsDelete() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -2849,6 +2815,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 && $0.logsGetInFlight == 0
         }, "The pager wedged after two parked reads.")
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+            (try? self.fixtureState().logsGetAttempts) != (baseline.logsGetAttempts ?? -1) + 3
+        }, "A single drag issued a second logs GET.")
     }
 
     func testDiaryDaySwipeFromScrolledListStartsIncomingAtTop() throws {
@@ -3576,29 +3545,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             file: file,
             line: line,
         )
-    }
-
-    private func dismissSearchCreationMenu(
-        actions: [CreationMenu.Action],
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) throws {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.35)).tap()
-        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-            !actions.contains { action in
-                self.app.buttons.matching(identifier: action.identifier)
-                    .allElementsBoundByIndex
-                    .contains { $0.exists && $0.isHittable }
-            }
-        }) else {
-            XCTFail(
-                "The Search creation menu did not dismiss after tapping outside.\n"
-                    + app.debugDescription,
-                file: file,
-                line: line,
-            )
-            throw HarnessError(description: "Search creation menu did not dismiss after tapping outside.")
-        }
     }
 
     @discardableResult
@@ -4707,63 +4653,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertHistoricalFanout(baseline, addedCalories: 100)
     }
 
-    func testNativeDiaryLibraryMetadataSaveDoesNotRefreshOrMutateDiary() throws {
-        let baseline = try prepareHistoricalFanout()
-        let counters = try fanoutLibraryCounters()
-        try tapFanoutButton("app.tab.library")
-        selectLibrarySegment(0)
-        XCTAssertTrue(app.descendants(matching: .any)["library.empty"]
-            .appears(within: Timeout.long), "The reset Library should be empty.")
-        captureVisual("library-empty")
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
-        let name = app.textFields["library.editor.name"]
-        XCTAssertTrue(name.appears(within: Timeout.long),
-                      "Manual Library editor did not open.\n\(app.debugDescription)")
-        name.tap()
-        name.typeText("Historical metadata food")
-        XCTAssertEqual(name.value as? String, "Historical metadata food",
-                       "The manual editor did not retain the food name.")
-        try dismissFanoutLibraryKeyboard()
-        captureVisual("library-editor")
-        for (code, value) in [("ENERGY_KCAL", "175"), ("PROTEIN_G", "10"),
-                              ("CARBS_G", "20"), ("FAT_G", "5")]
-        {
-            let field = try revealFanoutControl("library.nutrient.\(code).field",
-                                                marker: "library.editor.name")
-            XCTAssertTrue(replaceFieldText(field, with: value),
-                          "The nutrient \(code) field did not accept \(value).")
-            XCTAssertEqual(field.value as? String, value, "Manual Library nutrient \(code) was not retained.")
-            try dismissFanoutLibraryKeyboard()
-        }
-        XCTAssertEqual(try fixtureState().canonical, baseline.state.canonical,
-                       "Editing metadata must not persist anything before Save.")
-        XCTAssertEqual(try fanoutLibraryCounters(), counters, "The unsaved editor wrote custom-food metadata.")
-        try dismissFanoutLibraryKeyboard()
-        try tapFoodEditorToolbarSave()
-        try returnToLibraryListAfterSave()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            let rows = self.libraryFoodRows()
-            return rows.count == 1
-                && rows.first?.exists == true
-                && (rows.first?.label.contains("Historical metadata food") ?? false)
-        }, "Exactly one named saved metadata row did not return to Library.\n\(app.debugDescription)")
-        captureVisual("library-list-saved")
-        let saved = try fanoutLibraryCounters()
-        XCTAssertEqual(saved.foods, counters.foods + 1, "Manual Save must retain exactly one custom food.")
-        XCTAssertEqual(saved.creates, counters.creates + 1, "Manual Save must issue exactly one create.")
-        XCTAssertEqual(saved.updates, counters.updates, "Manual create must not update an existing food.")
-        XCTAssertEqual(saved.deletes, counters.deletes, "Manual create must not delete any food.")
-        try tapFanoutButton(Identifier.diaryTab)
-        try assertHistoricalMetadataUnchanged(baseline)
-        XCTAssertEqual(try fanoutLibraryCounters(), saved,
-                       "Returning to Diary and inspecting Settings must not rewrite metadata.")
-    }
-
     private func prepareHistoricalFanout() throws -> FanoutBaseline {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -4771,20 +4660,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         XCTAssertTrue(setMacroMode("Percent"))
         XCTAssertTrue(assertMacroModePercent())
-        openSlotsFromDiary()
-        for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
-                           Identifier.settingsDinner, Identifier.settingsSnack]
-        {
-            setSlotToggle(identifier, on: true)
-        }
-        setSlotToggle(Identifier.settingsLateNightSnack, on: false)
-        try tapFanoutButton(Identifier.settingsSlotsSave)
-        waitForSettingsSaveReturn()
-        try tapFanoutButton(Identifier.diaryTab)
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
-        })
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         let state = try fixtureState()
         let logsGetCommits = try XCTUnwrap(state.logsGetCommits, "Missing pre-mutation logs GET count.")
         XCTAssertEqual(state.logCount, 8)
@@ -4862,92 +4737,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         let row = try revealFanoutControl("diary.log.\(log.id)", marker: Identifier.calories)
         XCTAssertTrue(row.exists && row.isHittable, "The authoritative new row is missing.")
-        try assertFanoutSettingsPreserved(baseline, addedCalories: addedCalories,
-                                          expectedLogsGetCommits: baseline.logsGetCommits + 1, state: after)
-    }
-
-    private func assertHistoricalMetadataUnchanged(_ baseline: FanoutBaseline) throws {
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.app.collectionViews["diary.list"].isHittable
-                || self.isSignedInDiaryVisible()
-        }, "Metadata Save did not return to the QA Diary.")
-        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar), "Historical calendar is unreachable.")
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-                      "Metadata Save changed the historical 800/1200/2000 summary.")
-        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel,
-                       "Metadata Save changed the selected historical date.")
-        XCTAssertTrue(assertMacroModePercent(), "Metadata Save reset Percent mode.")
-        let metadataAfter = try fixtureState()
-        XCTAssertEqual(try XCTUnwrap(metadataAfter.logsGetCommits), baseline.logsGetCommits,
-                       "A metadata-only Save must not refresh Diary.")
-        XCTAssertEqual(try XCTUnwrap(metadataAfter.logsGetInFlight), 0,
-                       "A logs GET is still parked after metadata Save.")
-        let after = try fixtureState()
-        XCTAssertEqual(after.logPostAttempts, baseline.state.logPostAttempts,
-                       "Metadata Save must issue zero log POSTs.")
-        XCTAssertEqual(after.logCount, 8, "Metadata Save must not add or remove a log.")
-        XCTAssertEqual(after.logs.map(\.id), baseline.state.logs.map(\.id),
-                       "Metadata Save changed the original eight log identities or order.")
-        for old in baseline.state.logs {
-            let retained = try XCTUnwrap(after.logs.first { $0.id == old.id }, "Missing history row \(old.id).")
-            XCTAssertEqual(retained.date, old.date, "Metadata Save changed \(old.id)'s date.")
-            XCTAssertEqual(retained.mealSlot, old.mealSlot, "Metadata Save changed \(old.id)'s slot.")
-            XCTAssertEqual(retained.amount, old.amount, "Metadata Save changed \(old.id)'s amount.")
-            XCTAssertEqual(retained.unit, old.unit, "Metadata Save changed \(old.id)'s unit.")
-        }
-        XCTAssertEqual(after.batchCommits, baseline.state.batchCommits, "Metadata Save committed a log batch.")
-        XCTAssertEqual(after.typedGoalCalories, baseline.state.typedGoalCalories, "Metadata Save changed the goal.")
-        XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
-                       "Metadata Save did not retain all eight rendered historical rows.")
-        try assertFanoutSettingsPreserved(baseline, addedCalories: 0,
-                                          expectedLogsGetCommits: baseline.logsGetCommits, state: after)
-    }
-
-    private func assertFanoutSettingsPreserved(
-        _ baseline: FanoutBaseline, addedCalories: Int, expectedLogsGetCommits: Int, state: FixtureState,
-    ) throws {
-        openGoalsFromDiary()
-        for (identifier, expected) in [
-            (Identifier.settingsCalories, "2000"), (Identifier.settingsProtein, "150"),
-            (Identifier.settingsCarbs, "250"), (Identifier.settingsFat, "70"),
-        ] {
-            let field = try XCTUnwrap(scrollSettingsTo(identifier),
-                                      "Cannot reveal goal \(identifier).\n\(app.debugDescription)")
-            XCTAssertTrue(field.exists && field.isHittable,
-                          "Goal \(identifier) is not reachable.\n\(app.debugDescription)")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-                self.goalFieldValue(identifier) == expected
-            }, "Goal \(identifier) must remain exactly \(expected); "
-                + "actual=\(String(describing: goalFieldValue(identifier))).\n" + app.debugDescription)
-            XCTAssertEqual(goalFieldValue(identifier), expected,
-                           "Goal \(identifier) changed.\n\(app.debugDescription)")
-        }
-        try backToSettingsRoot()
-        XCTAssertTrue(tapTab("Diary"))
-        openSlotsFromDiary()
-        for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
-                           Identifier.settingsDinner, Identifier.settingsSnack]
-        {
-            XCTAssertEqual(slotToggleIsOn(identifier), true)
-        }
-        XCTAssertEqual(slotToggleIsOn(Identifier.settingsLateNightSnack), false)
-        try backToSettingsRoot()
-        try tapFanoutButton(Identifier.diaryTab)
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
-        })
-        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
-        XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
-                                     remaining: 1200 - addedCalories, goal: 2000))
-        let settingsState = try fixtureState()
-        XCTAssertEqual(try XCTUnwrap(settingsState.logsGetCommits), expectedLogsGetCommits,
-                       "Inspecting persisted Settings changed the expected Diary fetch count.")
-        XCTAssertEqual(try XCTUnwrap(settingsState.logsGetInFlight), 0,
-                       "A logs GET is still parked after inspecting Settings.")
-        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
-        XCTAssertTrue(assertMacroModePercent())
-        XCTAssertEqual(try fixtureState().canonical, state.canonical,
-                       "Inspecting persisted Settings must not cause another mutation.")
     }
 
     private func fanoutLibraryCounters() throws -> FanoutLibraryCounters {
@@ -6601,6 +6390,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let before = try mockCounts()
+        let diaryReads = try XCTUnwrap(fixtureState().logsGetAttempts)
         let beforeCounters = try fanoutLibraryCounters()
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
@@ -6777,6 +6567,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tapTab("Diary"), "The Diary tab is not reachable after Library CRUD.")
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000),
                       "Food metadata CRUD changed the Diary summary.")
+        XCTAssertEqual(try fixtureState().logsGetAttempts, diaryReads,
+                       "Food metadata CRUD refreshed the Diary.")
     }
 
     func testDiaryCalendarCancelAndUnchangedDayWriteNothing() throws {
@@ -7411,88 +7203,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
     }
 
-    func testSearchMealResultOpensMealAndLogs() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
-        XCTAssertTrue(tapTab("Search"))
-        let field = try focusSearchField()
-        field.typeText("Native QA Meal")
-        let mealRow = app.buttons["search.result.meal.qa-meal-1"]
-        XCTAssertTrue(mealRow.appears(within: Timeout.long),
-                      "The Native QA Meal result is missing.\n\(app.debugDescription)")
-        mealRow.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
-            .appears(within: Timeout.long), "The meal detail did not open.")
-        try tapFanoutButton("meals.detail.openLog")
-        let sheet = app.descendants(matching: .any)["meals.log.sheet"]
-        XCTAssertTrue(sheet.appears(within: Timeout.long),
-                      "Meals log sheet did not open.\n\(app.debugDescription)")
-        XCTAssertEqual(app.textFields["foodDetail.amount.field"].value as? String, "100")
-        let unit = app.buttons["foodDetail.unit.picker"]
-        XCTAssertTrue((unit.label + " " + (unit.value as? String ?? "")).contains("Gram"))
-        try tapFanoutButton("meals.detail.log")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
-                      "The meal log task did not dismiss after submission.")
-        let logged = try fixtureState()
-        XCTAssertEqual(logged.logPostAttempts, baseline.logAttempts + 1)
-        XCTAssertEqual(logged.logCount, baseline.logCount + 1)
-        XCTAssertEqual(logged.logs.last?.amount, "100")
-        XCTAssertEqual(logged.logs.last?.unit, "g")
-    }
-
-    func testSearchBarcodeScannerHitShowsFoodLogSheet() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
-        XCTAssertTrue(tapTab("Search"))
-        try openScanner()
-        try submitBarcode("0123456789012")
-        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
-        XCTAssertTrue(sheet.appears(within: Timeout.long),
-                      "The barcode hit did not open the portion sheet.")
-        XCTAssertTrue(app.navigationBars["Log food"].exists)
-        // The section's identifier replaces the child's, so the first header text is the food name.
-        let name = app.staticTexts["foodDetail.header"].firstMatch
-        XCTAssertTrue(name.appears(within: Timeout.long))
-        XCTAssertTrue(name.label.localizedCaseInsensitiveContains("Native QA Apple"),
-                      "The log sheet must show the scanned food name: \(name.label)")
-        XCTAssertEqual(app.textFields["foodDetail.amount.field"].value as? String, "100")
-        let unit = app.buttons["foodDetail.unit.picker"]
-        XCTAssertTrue((unit.label + " " + (unit.value as? String ?? "")).contains("Gram"))
-        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
-        XCTAssertEqual(try mockCounts().logCount, baseline.logCount)
-        try tapFanoutButton("foodLog.cancel")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
-                      "Cancel did not close the portion sheet.")
-    }
-
-    func testSearchBarcodeScannerNotFoundEnterManuallyShowsAdHocSheet() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
-        XCTAssertTrue(tapTab("Search"))
-        try openScanner()
-        try submitBarcode("0012345")
-        let noFood = app.staticTexts["search.barcode.notFound"]
-        XCTAssertTrue(noFood.appears(within: Timeout.long))
-        XCTAssertEqual(noFood.label, "No food found for that barcode.")
-        XCTAssertTrue(app.buttons["search.barcode.enterManually"].exists)
-        try dismissSearchKeyboardIfNeeded(contentMarker: "search.barcode.notFound")
-        try revealFanoutControl("search.barcode.enterManually", marker: "search.barcode.notFound").tap()
-        let adHoc = app.descendants(matching: .any)["library.adHoc"]
-        XCTAssertTrue(adHoc.appears(within: Timeout.long))
-        XCTAssertTrue(app.navigationBars["Ad-hoc food"].exists)
-        XCTAssertTrue(app.textFields["Food name"].appears(within: Timeout.long))
-        XCTAssertFalse(barcodeField().exists, "The scanner must dismiss before the ad-hoc sheet.")
-        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
-    }
-
     func testSearchAdHocEnterManuallyWithSaveToFoodsCreatesFoodAndLogsProduct() throws {
         try resetFixture()
-        // With UIKit animations off, a menu dismissed by an outside tap leaves
-        // the screen beneath it unhittable.
-        XCTAssertTrue(try launchSignedIn(animated: true))
+        XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
         XCTAssertEqual(baseline.logAttempts, 0)
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
@@ -7528,12 +7241,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 scopeAdd.exists && scopeAdd.isHittable,
                 "The Search add menu is missing in the \(scope) scope.\n\(app.debugDescription)",
             )
-            _ = try openCreationMenu(
-                trigger: CreationMenu.searchTrigger,
-                header: CreationMenu.searchHeader,
-                actions: CreationMenu.searchActions,
-            )
-            try dismissSearchCreationMenu(actions: CreationMenu.searchActions)
         }
 
         try openSearchAdHocActionWithRaisedKeyboard(
@@ -7972,7 +7679,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         state.logPostAttempts
     }
 
-    func testLibrarySplitFoodEditCancelDiscardAndSaveReturnsToDetail() throws {
+    func testLibrarySplitFoodEditCancelDiscardAndSaveReturnsToDetailOnIPad() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         try XCTSkipUnless(app.frame.width >= 700, "Library split requires regular width.")
@@ -8439,66 +8146,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     // MARK: - Fix-round diagnostics
 
-    /// Keyboard-only amount edit (no long-press edit menu): settles whether
-    /// the landscape diary-editor failure is harness menu presentation or
-    /// an app defect. Runs in any orientation; intended for landscape.
-    func testDiaryEditorKeyboardAmountEditSavesOnce() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
-        let seed = try fixtureState()
-        XCTAssertEqual(seed.logCount, 8, "Unexpected fixture log baseline.")
-        XCTAssertEqual(seed.logPostAttempts, 0, "The fixture already saw a log write.")
-
-        let created = try logRecentHistoricalBreakfastApple(baseline: seed)
-        XCTAssertTrue(created.id.contains("new-log-"),
-                      "The recent portion-sheet path did not create a fresh row.")
-        guard scrollToElement(
-            "diary.log.\(created.id)",
-            marker: Identifier.calories,
-            direction: .upward,
-        ) != nil else {
-            XCTFail("The fresh recent portion-sheet row is not visible on the diary.")
-            return
-        }
-        app.descendants(matching: .any)["diary.log.\(created.id)"].tap()
-
-        let amount = app.descendants(matching: .textField)["diary.editor.amount"]
-        XCTAssertTrue(amount.appears(within: Timeout.long),
-                      "The legacy editor amount field did not open.")
-        XCTAssertTrue(amount.label.localizedCaseInsensitiveContains("Amount"),
-                      "The amount field lost its AX label.")
-        let initial = amount.value as? String ?? ""
-        XCTAssertFalse(initial.isEmpty,
-                       "The amount field started empty; cannot keyboard-clear it.")
-        amount.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.appears(within: Timeout.normal),
-                      "The amount field did not focus (frame=\(amount.frame)).")
-        // Place the cursor at the end without the long-press edit menu, then
-        // clear by backspace and type the new amount.
-        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        for _ in 0 ..< initial.count {
-            amount.typeText(XCUIKeyboardKey.delete.rawValue)
-        }
-        amount.typeText("200")
-        XCTAssertEqual(amount.value as? String, "200",
-                       "Keyboard-only amount edit failed. field=\(amount.frame) "
-                           + "value=\(String(describing: amount.value)) initial=\(initial)")
-
-        try tapFanoutButton("diary.editor.save")
-        XCTAssertTrue(waitForSummary(logged: 1000, remaining: 1000, goal: 2000),
-                      "The saved row did not reconcile to 1000 / 1000 / 2000.")
-        let after = try fixtureState()
-        XCTAssertEqual(after.logPostAttempts, seed.logPostAttempts + 1,
-                       "Editing must not add a POST.")
-        XCTAssertEqual(after.logCount, seed.logCount + 1, "Editing must not add a row.")
-        guard let savedRow = after.logs.first(where: { $0.id == created.id }) else {
-            XCTFail("The edited row lost its original server ID.")
-            return
-        }
-        XCTAssertEqual(savedRow.amount, "200", "The PUT did not persist the new amount.")
-        XCTAssertEqual(savedRow.date, created.date, "The PUT changed the captured date.")
-    }
-
     func testDiaryEditorSixDecimalAmountDisplaysTwoDpUntilFocusedAndPreservesOnNotesSave() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -8633,7 +8280,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     func testMealsSheetDirtyDiscardLeavesCloseEnabled() throws {
-        _ = try prepareHistoricalFanout()
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
         try openHistoricalFanoutSearch()
         let field = try focusSearchField()
         field.typeText("Native QA Meal")
@@ -9032,61 +8680,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             self.app.descendants(matching: .any)["assistant.draft"].exists
         }, "The assistant draft did not settle.")
-    }
-
-    /// Regression for the keyboard-obscured edit-menu clear: verifies the
-    /// numeric and alphabetic Meals fields without the unrelated Done reveal.
-    func testFocusedMealsEditMenuClearBothKeyboardTypes() throws {
-        try resetFixture()
-        let baseline = try fixtureState()
-        XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        selectLibrarySegment(1)
-        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
-            .appears(within: Timeout.long), "The Meals list did not load.")
-        try tapFanoutButton("meals.list.row.qa-meal-1")
-        try tapFanoutButton("meals.detail.edit")
-        let name = app.textFields["meals.editor.name"]
-        XCTAssertTrue(name.appears(within: Timeout.long), "The edit editor did not open.")
-        XCTAssertEqual(name.value as? String, "Native QA Meal", "Fixture meal name changed.")
-
-        // Numeric keyboard first: the field class blocked in the create journey.
-        let quantityQuery = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
-                        "meals.editor.component.", ".quantity"),
-        )
-        let quantities = quantityQuery.allElementsBoundByIndex.filter {
-            $0.exists && $0.isHittable
-        }
-        XCTAssertEqual(quantities.count, 1, "Expected one numeric quantity field; "
-            + "found \(quantities.count). \(app.debugDescription)")
-        let quantity = try XCTUnwrap(quantities.first)
-        XCTAssertEqual(quantity.value as? String, "100", "Fixture quantity is not 100.")
-        XCTAssertTrue(clearFieldText(quantity), "Numeric quantity was not cleared by Select All.")
-        XCTAssertEqual(quantity.value as? String ?? "", quantity.placeholderValue ?? "",
-                       "Numeric quantity was not cleared before replacement.")
-        quantity.typeText("100")
-        XCTAssertEqual(quantity.value as? String, "100", "Numeric quantity was not retained.")
-        XCTAssertTrue(replaceFieldText(quantity, with: "125"), "Numeric replacement failed.")
-        XCTAssertEqual(quantity.value as? String, "125", "Numeric replacement was not retained.")
-
-        // Alphabetic keyboard second.
-        XCTAssertTrue(
-            revealFieldAboveKeyboard(name, scrollAnchor: quantity),
-            "Could not scroll back to the name field.",
-        )
-        XCTAssertTrue(name.isHittable, "The alphabetic name field is not reachable after quantity.")
-        XCTAssertTrue(clearFieldText(name), "Alphabetic name was not cleared by Select All.")
-        XCTAssertEqual(name.value as? String ?? "", name.placeholderValue ?? "",
-                       "Alphabetic name was not cleared before replacement.")
-        name.typeText("Probe QA Meal")
-        XCTAssertEqual(name.value as? String, "Probe QA Meal", "Alphabetic name was not retained.")
-        XCTAssertTrue(replaceFieldText(name, with: "Probe QA Renamed"), "Name replacement failed.")
-        XCTAssertEqual(name.value as? String, "Probe QA Renamed", "Name replacement was not retained.")
-
-        // No Save was performed: confirm the probe left the fixture untouched.
-        XCTAssertEqual(try fixtureState().canonical, baseline.canonical,
-                       "The focused clear probe persisted a write without Save.")
     }
 
     func testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused() throws {

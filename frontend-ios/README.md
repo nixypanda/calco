@@ -179,11 +179,13 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 rejected before launch.
 
 Device labels are `ios:mini` (iPhone 13 mini) and `ipados:air` (iPad Air 11-inch
-M4). **Never run the full UI suite**, a target or a class; select methods with
-`--only-testing`, repeated as needed. The default is one worker per device, with
-no clones.
+M4). Select methods with `--only-testing`, repeated as needed; that uses one
+worker per device, with no clones. **Agents must ask the user before running the
+full suite**, a target or a class. `just test-frontend-ios-ui ios:mini` runs all
+the iPhone journeys on 6 simulators in about 5 minutes, at full load; journeys
+ending in `OnIPad` are left out.
 An explicit `--shards-per-device N` splits each requested device family
-across N simulators (default 1), balancing the selected tests longest-first
+across N simulators, balancing the selected tests longest-first
 using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,
 Derived Data directory, `.xcresult`, and test selector; the runner passes
 `CALCO_FIXTURE_PORT` via `TEST_RUNNER_CALCO_FIXTURE_PORT` (default 3932).

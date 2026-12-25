@@ -17,9 +17,9 @@ Read the root `AGENTS.md`, then `../../co-design/ios.md`
 - `python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py'`
 - Build for the simulator and run `just test-frontend-ios`
   (`--only-testing SuiteName` narrows it).
-- **Never run the full UI suite**, including for final acceptance. Select
-  individual methods, never a target or class, on `ios:mini` unless both device
-  families matter:
+- **Ask the user before running the full UI suite**, a target or a class, every
+  time, including for final acceptance. Otherwise select individual methods, on
+  `ios:mini` unless both device families matter:
 
   ```bash
   just test-frontend-ios-ui ios:mini \

@@ -134,6 +134,28 @@ def select_test_methods(
     return sorted(selected)
 
 
+# Sized so a full iPhone run stays under five minutes; more shards starve the
+# host and slow every journey down.
+FULL_IPHONE_RUN_SHARDS = 6
+
+
+def default_shard_count(family: str, selectors: list[str]) -> int:
+    return FULL_IPHONE_RUN_SHARDS if family == "ios" and not selectors else 1
+
+
+def tests_for_family(
+    selected: list[str], family: str, selectors: list[str]
+) -> list[str]:
+    """Drop iPad journeys on iPhone, where they only launch and skip."""
+    if family != "ios":
+        return selected
+    return [
+        test
+        for test in selected
+        if not test.endswith("OnIPad") or test in selectors
+    ]
+
+
 def is_capture_selector(selector: str) -> bool:
     return selector.startswith(f"{CAPTURE_TEST}/")
 

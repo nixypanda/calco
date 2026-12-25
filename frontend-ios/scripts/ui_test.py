@@ -41,11 +41,13 @@ from dev_simulator import (
 from shard_planning import (
     CAPTURE_SOURCE,
     assign_tests,
+    default_shard_count,
     is_capture_selector,
     load_test_timings,
     select_test_methods,
     shard_count_error,
     suite_test_methods,
+    tests_for_family,
 )
 
 SCHEME = "CalCo-E2E"
@@ -549,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-port", type=int, default=DEFAULT_BASE_PORT)
     parser.add_argument("--result-dir")
     parser.add_argument("--clean", action="store_true")
-    parser.add_argument("--shards-per-device", type=int, default=1)
+    parser.add_argument("--shards-per-device", type=int)
     parser.add_argument(
         "--delete-clones",
         action="store_true",
@@ -618,7 +620,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         dev_dir = developer_dir()
         skip = audited_pins_match()
-        if args.shards_per_device < 1:
+        if args.shards_per_device is not None and args.shards_per_device < 1:
             raise UsageError("--shards-per-device must be at least 1.")
         parsed_tokens = [parse_token(token) for token in args.devices]
         if len(set(args.devices)) != len(args.devices):
@@ -629,16 +631,18 @@ def main(argv: list[str] | None = None) -> int:
             suite_test_methods(),
             suite_test_methods(CAPTURE_SOURCE),
         )
-        if args.shards_per_device > len(selected_tests):
+        shard_counts = [
+            args.shards_per_device
+            or default_shard_count(target, args.only_testing)
+            for target, _label in parsed_tokens
+        ]
+        if max(shard_counts) > len(selected_tests):
             raise UsageError(
-                shard_count_error(
-                    len(selected_tests),
-                    args.shards_per_device,
-                )
+                shard_count_error(len(selected_tests), max(shard_counts))
             )
         ports = assign_ports(
             args.base_port,
-            len(parsed_tokens) * args.shards_per_device,
+            sum(shard_counts),
         )
 
         if args.result_dir:
@@ -668,17 +672,19 @@ def main(argv: list[str] | None = None) -> int:
         env = apple_env(dev_dir)
         seen = set()
         port_index = 0
-        for token, (target, label) in zip(args.devices, parsed_tokens):
+        for token, (target, label), shard_count in zip(
+            args.devices, parsed_tokens, shard_counts
+        ):
             family_timings = timing_data["deviceFamilies"][target]["tests"]
             assignments = assign_tests(
-                selected_tests,
+                tests_for_family(selected_tests, target, args.only_testing),
                 family_timings,
-                args.shards_per_device,
+                shard_count,
             )
             devices = resolve_shard_devices(
                 target,
                 label,
-                args.shards_per_device,
+                shard_count,
                 data,
                 dev_dir,
                 dry_run,
