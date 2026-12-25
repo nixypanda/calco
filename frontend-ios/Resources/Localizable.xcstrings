@@ -2521,6 +2521,76 @@
         }
       }
     },
+    "settings.goals.caloriesHint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kcal, in steps of 50 or type it"
+          }
+        }
+      }
+    },
+    "settings.goals.caloriesPerDay" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calories per day"
+          }
+        }
+      }
+    },
+    "settings.goals.decrease" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decrease %@"
+          }
+        }
+      }
+    },
+    "settings.goals.error.macrosExceedCalories" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protein and fat already use %@ kcal. Lower one of them or raise calories."
+          }
+        }
+      }
+    },
+    "settings.goals.increase" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Increase %@"
+          }
+        }
+      }
+    },
+    "settings.goals.share" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% of calories"
+          }
+        }
+      }
+    },
+    "settings.goals.shareFillsRest" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%, fills the rest"
+          }
+        }
+      }
+    },
     "settings.goals.carbs" : {
       "localizations" : {
         "en" : {

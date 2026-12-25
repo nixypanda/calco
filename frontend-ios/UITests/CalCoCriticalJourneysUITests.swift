@@ -3905,7 +3905,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func goalFieldValue(_ identifier: String) -> String? {
-        let field = app.textFields.matching(
+        // Carbs are derived, so they are a static text rather than a field.
+        let field = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier ==[c] %@", identifier),
         ).firstMatch
         guard field.exists else { return nil }

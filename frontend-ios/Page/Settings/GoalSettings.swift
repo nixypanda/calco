@@ -54,6 +54,25 @@ public struct GoalSettings {
         case protein
         case carbs
         case fat
+
+        /// `nil` for carbs, which fill whatever the others leave.
+        var step: Decimal? {
+            switch self {
+            case .calories: 50
+            case .protein: 5
+            case .carbs: nil
+            case .fat: 1
+            }
+        }
+
+        var minimum: Decimal {
+            self == .calories ? 50 : 0
+        }
+    }
+
+    public enum StepDirection: Equatable, Sendable {
+        case decrease
+        case increase
     }
 
     public struct GoalTexts: Equatable, Sendable {
@@ -201,6 +220,22 @@ public struct GoalSettings {
                 : String(localized: "settings.goals.error.unsupported")
         }
 
+        /// Whole grams for display; the exact value is what gets saved.
+        var carbsDisplay: String {
+            guard let carbs = DiaryGoalForm.decimal(goalTexts.carbs, locale: locale) else { return "—" }
+            return max(0, carbs).formatted(
+                .number.grouping(.never).precision(.fractionLength(0)).locale(locale),
+            )
+        }
+
+        var macroShares: MacroShares? {
+            func grams(_ field: GoalField) -> Double {
+                DiaryGoalForm.decimal(goalTexts[field], locale: locale)
+                    .map { NSDecimalNumber(decimal: $0).doubleValue } ?? 0
+            }
+            return MacroShares(protein: grams(.protein), carbs: grams(.carbs), fat: grams(.fat))
+        }
+
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
@@ -217,6 +252,7 @@ public struct GoalSettings {
         case closeTapped
         case retryGoals
         case goalFieldChanged(GoalField, String)
+        case goalStepped(GoalField, StepDirection)
         case saveGoals
         case reviewNewDayGoal
         case checkSavedGoal
@@ -284,20 +320,17 @@ public struct GoalSettings {
                 return fetchGoal(context: state.requestContext, token: token, date: date)
 
             case let .goalFieldChanged(field, text):
-                guard state.canEditGoalFields else { return .none }
+                guard state.canEditGoalFields, field != .carbs else { return .none }
                 state.goalTexts[field] = text
-                if state.unsupportedGoalFields.contains(field),
-                   let value = DiaryGoalForm.decimal(state.goalTexts[field], locale: state.locale),
-                   DiaryGoalForm.isSupportedDecimal(value)
-                {
-                    state.unsupportedGoalFields.remove(field)
-                }
-                switch state.goalSave {
-                case .failed:
-                    state.goalSave = .idle
-                default:
-                    break
-                }
+                rebalance(&state)
+                return .none
+
+            case let .goalStepped(field, direction):
+                guard state.canEditGoalFields, let step = field.step else { return .none }
+                let current = DiaryGoalForm.decimal(state.goalTexts[field], locale: state.locale) ?? .zero
+                let next = max(field.minimum, current + (direction == .increase ? step : -step))
+                state.goalTexts[field] = DiaryGoalForm.text(forDecimal: next, locale: state.locale)
+                rebalance(&state)
                 return .none
 
             case .saveGoals:
@@ -520,6 +553,31 @@ public struct GoalSettings {
         }
     }
 
+    /// Carbs are never typed: every edit recomputes them so the goal adds up.
+    private func rebalance(_ state: inout State) {
+        for field in [GoalField.calories, .protein, .fat] {
+            state.goalTexts[field] = DiaryGoalForm.limitingTypedFraction(
+                state.goalTexts[field], locale: state.locale,
+            )
+        }
+        let carbs = DiaryGoalForm.carbsFillingRest(
+            calories: state.goalTexts.calories,
+            protein: state.goalTexts.protein,
+            fat: state.goalTexts.fat,
+            locale: state.locale,
+        )
+        state.goalTexts.carbs = carbs.map { DiaryGoalForm.text(forDecimal: $0, locale: state.locale) } ?? ""
+        state.unsupportedGoalFields = state.unsupportedGoalFields.filter { field in
+            guard let value = DiaryGoalForm.decimal(state.goalTexts[field], locale: state.locale) else {
+                return true
+            }
+            return !DiaryGoalForm.isSupportedDecimal(value)
+        }
+        if case .failed = state.goalSave {
+            state.goalSave = .idle
+        }
+    }
+
     private func fetchGoal(context: RequestContext, token: Int, date: LocalDiaryDate) -> Effect<Action> {
         let client = client
         return .run { send in
@@ -687,14 +745,11 @@ public extension GoalSettings {
         // empty pane, so hide it; the guarded chevron below still discards.
         private let hidesBack: Bool
         @SwiftUI.State private var isDiscardPresented = false
-        @FocusState private var focusedField: SettingsField?
+        @FocusState private var focusedField: GoalSettings.GoalField?
 
-        private enum SettingsField: Hashable {
-            case calories
-            case protein
-            case carbs
-            case fat
-        }
+        /// Fits "9999" so the steppers line up whatever each row's value is.
+        @ScaledMetric(relativeTo: .title3) private var gramsWidth: CGFloat = 52
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         public init(store: StoreOf<GoalSettings>, hidesBack: Bool = false) {
             self.store = store
@@ -702,7 +757,7 @@ public extension GoalSettings {
         }
 
         public var body: some View {
-            Form { goalSection }
+            Form { goalSections }
                 .scrollContentBackground(.hidden)
                 .background(FamilyPalette.paper)
                 .accessibilityIdentifier("settings.goals")
@@ -761,21 +816,14 @@ public extension GoalSettings {
             )
         }
 
-        private func focusField(_ field: GoalSettings.GoalField) -> SettingsField {
-            switch field {
-            case .calories: .calories
-            case .protein: .protein
-            case .carbs: .carbs
-            case .fat: .fat
-            }
-        }
-
-        private var goalSection: some View {
-            Section {
-                switch store.goalPhase {
-                case .idle, .loading:
-                    loadingRow(identifier: "settings.goals.loading")
-                case let .failed(message, pose):
+        @ViewBuilder
+        private var goalSections: some View {
+            switch store.goalPhase {
+            case .idle, .loading:
+                Section { loadingRow(identifier: "settings.goals.loading") }
+                    .listRowBackground(FamilyPalette.card)
+            case let .failed(message, pose):
+                Section {
                     loadFailureRow(
                         message: message,
                         pose: pose,
@@ -784,40 +832,150 @@ public extension GoalSettings {
                     ) {
                         Task { await store.send(.retryGoals).finish() }
                     }
-                case .loaded:
-                    goalFields
                 }
-            } footer: {
-                if case .loaded = store.goalPhase {
+                .listRowBackground(FamilyPalette.card)
+            case .loaded:
+                Section { calorieEditor }
+                    .listRowBackground(FamilyPalette.card)
+                Section {
+                    macroRows
+                    goalMessages
+                } footer: {
                     Text(String(localized: "settings.goals.historicalNote"))
                 }
+                .listRowBackground(FamilyPalette.card)
             }
-            .listRowBackground(FamilyPalette.card)
+        }
+
+        private var calorieEditor: some View {
+            VStack(spacing: Spacing.xs) {
+                Text(String(localized: "settings.goals.caloriesPerDay"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                HStack(spacing: Spacing.s) {
+                    stepButton(.calories, .decrease)
+                    goalTextField(.calories)
+                        .heroNumeral()
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.5)
+                    stepButton(.calories, .increase)
+                }
+                Text(String(localized: "settings.goals.caloriesHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
         }
 
         @ViewBuilder
-        private var goalFields: some View {
-            goalField(
-                title: String(localized: "settings.goals.calories"),
-                field: .calories,
-                identifier: "settings.goals.calories",
-            )
-            goalField(
-                title: String(localized: "settings.goals.protein"),
-                field: .protein,
-                identifier: "settings.goals.protein",
-            )
-            goalField(
-                title: String(localized: "settings.goals.carbs"),
-                field: .carbs,
-                identifier: "settings.goals.carbs",
-            )
-            goalField(
-                title: String(localized: "settings.goals.fat"),
-                field: .fat,
-                identifier: "settings.goals.fat",
-            )
+        private var macroRows: some View {
+            let shares = store.macroShares
+            MacroSplitBar(shares: shares)
+                .listRowSeparator(.hidden)
+            macroRow(.protein, color: macroColor(.protein), percent: shares?.percents.protein)
+            macroRow(.carbs, color: macroColor(.carbs), percent: shares?.percents.carbs)
+            macroRow(.fat, color: macroColor(.fat), percent: shares?.percents.fat)
+        }
 
+        @ViewBuilder
+        private func macroRow(_ field: GoalSettings.GoalField, color: Color, percent: Int?) -> some View {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s))
+                : AnyLayout(HStackLayout(spacing: Spacing.s))
+            layout {
+                HStack(spacing: Spacing.s) {
+                    MacroDot(color: color)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(field.shortName)
+                            .font(.body.weight(.semibold))
+                        if let percent {
+                            Text(String(format: shareFormat(field), percent))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if field == .carbs {
+                    gramsLabel {
+                        Text(store.carbsDisplay)
+                            .accessibilityLabel(field.accessibilityTitle)
+                            .accessibilityValue(store.carbsDisplay)
+                            .accessibilityIdentifier(field.identifier)
+                    }
+                    .padding(.trailing, Spacing.l)
+                } else {
+                    HStack(spacing: Spacing.s) {
+                        stepButton(field, .decrease)
+                        gramsLabel {
+                            goalTextField(field)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: gramsWidth)
+                        }
+                        stepButton(field, .increase)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+        }
+
+        private func gramsLabel(@ViewBuilder value: () -> some View) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.xxs) {
+                value()
+                    .numeral(.title3, weight: .bold)
+                Text(verbatim: "g")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+
+        private func shareFormat(_ field: GoalSettings.GoalField) -> String {
+            field == .carbs
+                ? String(localized: "settings.goals.shareFillsRest")
+                : String(localized: "settings.goals.share")
+        }
+
+        private func goalTextField(_ field: GoalSettings.GoalField) -> some View {
+            TextField(field.accessibilityTitle, text: goalBinding(field))
+                .keyboardType(.decimalPad)
+                .focused($focusedField, equals: field)
+                .disabled(!store.canEditGoalFields)
+                .labelsHidden()
+                .accessibilityLabel(field.accessibilityTitle)
+                .accessibilityIdentifier(field.identifier)
+        }
+
+        private func stepButton(
+            _ field: GoalSettings.GoalField,
+            _ direction: GoalSettings.StepDirection,
+        ) -> some View {
+            Button {
+                store.send(.goalStepped(field, direction))
+            } label: {
+                Image(systemName: direction == .increase ? "plus" : "minus")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(FamilyPalette.accentInk)
+                    .frame(width: 44, height: 44)
+                    .background(FamilyPalette.accentSoft, in: Circle())
+            }
+            // Without a style of its own, a tap anywhere in the row fires both buttons.
+            .buttonStyle(.borderless)
+            .buttonRepeatBehavior(.enabled)
+            .disabled(!store.canEditGoalFields)
+            .accessibilityLabel(String(
+                format: direction == .increase
+                    ? String(localized: "settings.goals.increase")
+                    : String(localized: "settings.goals.decrease"),
+                field.shortName,
+            ))
+            .accessibilityIdentifier("\(field.identifier).\(direction == .increase ? "increase" : "decrease")")
+        }
+
+        @ViewBuilder
+        private var goalMessages: some View {
             if let message = store.goalUnsupportedMessage {
                 validationText(message, identifier: "settings.goals.unsupported")
             }
@@ -869,32 +1027,6 @@ public extension GoalSettings {
             }
         }
 
-        private func goalField(
-            title: String,
-            field: GoalSettings.GoalField,
-            identifier: String,
-        ) -> some View {
-            // Match the app's other labelled fields (e.g. FoodLogForm Amount):
-            // a secondary caption over a plain, borderless value, not a box.
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField(title, text: goalBinding(field))
-                    .multilineTextAlignment(.leading)
-                    .focused($focusedField, equals: focusField(field))
-                    .disabled(!store.canEditGoalFields)
-                    .labelsHidden()
-                    .accessibilityLabel(title)
-                    .accessibilityIdentifier(identifier)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .keyboardType(.decimalPad)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
         private func loadingRow(identifier: String) -> some View {
             ContentState(kind: .loading(message: String(localized: "settings.loading")), placement: .row)
                 .accessibilityIdentifier(identifier)
@@ -933,6 +1065,30 @@ public extension GoalSettings {
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+}
+
+private extension GoalSettings.GoalField {
+    var identifier: String {
+        "settings.goals.\(rawValue)"
+    }
+
+    var accessibilityTitle: String {
+        switch self {
+        case .calories: String(localized: "settings.goals.calories")
+        case .protein: String(localized: "settings.goals.protein")
+        case .carbs: String(localized: "settings.goals.carbs")
+        case .fat: String(localized: "settings.goals.fat")
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .calories: String(localized: "meals.nutrient.energy")
+        case .protein: String(localized: "diary.macro.protein")
+        case .carbs: String(localized: "diary.macro.carbs")
+        case .fat: String(localized: "diary.macro.fat")
         }
     }
 }

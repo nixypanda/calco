@@ -61,6 +61,10 @@ The four roles are shared. In CalCo:
   Returning keeps the date, slot or query.
 - Settings is a root list of Daily goals, Meal slots and API keys drill-downs,
   with server information and Sign out. The root has no Save. Sign out confirms.
+- Daily goals sets calories, protein and fat by −/+ or typing. Carbs are
+  read-only and take the calories those leave, so a goal always adds up; the
+  exact value is saved and shown rounded to a gram. When protein and fat already
+  use more than the calories, the form says so and Save is disabled.
 - Meal ingredient search is a child page. Editors also guard the exit while saving.
 - Library Foods and Meals are searchable. List swipe Delete always confirms;
   Meals also offers swipe Edit. Library Meals uses the sidebar layout below,

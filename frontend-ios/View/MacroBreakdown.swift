@@ -16,12 +16,34 @@ struct MacroShares: Equatable {
         self.carbs = calories[1] / total
         self.fat = calories[2] / total
     }
+
+    /// Whole percents that always add up to 100.
+    var percents: (protein: Int, carbs: Int, fat: Int) {
+        let protein = Int((protein * 100).rounded())
+        let carbs = min(100 - protein, Int((carbs * 100).rounded()))
+        return (protein, carbs, 100 - protein - carbs)
+    }
+}
+
+struct MacroDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 10, height: 10)
+            .accessibilityHidden(true)
+    }
 }
 
 /// The protein, carbs and fat split as one bar. It has no numbers of its own,
 /// so assistive technology reads the legend beside it instead.
 struct MacroSplitBar: View {
     private let shares: MacroShares?
+
+    init(shares: MacroShares?) {
+        self.shares = shares
+    }
 
     /// `amount` returns the grams for a nutrient code.
     init(amount: (String) -> String?) {

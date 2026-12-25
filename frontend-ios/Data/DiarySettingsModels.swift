@@ -95,6 +95,7 @@ enum DiaryGoalValidationError: Error, Equatable, Sendable {
     case invalidNumbers
     case caloriesNotPositive
     case macrosNegative
+    case macrosExceedCalories(used: Decimal)
     case formulaMismatch
 
     var message: String {
@@ -102,6 +103,11 @@ enum DiaryGoalValidationError: Error, Equatable, Sendable {
         case .invalidNumbers: String(localized: "settings.goals.error.invalidNumbers")
         case .caloriesNotPositive: String(localized: "settings.goals.error.caloriesPositive")
         case .macrosNegative: String(localized: "settings.goals.error.macrosNonNegative")
+        case let .macrosExceedCalories(used):
+            String(
+                format: String(localized: "settings.goals.error.macrosExceedCalories"),
+                used.formatted(.number.precision(.fractionLength(0))),
+            )
         case .formulaMismatch: String(localized: "settings.goals.formula")
         }
     }
@@ -128,8 +134,11 @@ enum DiaryGoalForm {
         guard calorieValue > 0 else {
             return .failure(.caloriesNotPositive)
         }
-        guard proteinValue >= 0, carbsValue >= 0, fatValue >= 0 else {
+        guard proteinValue >= 0, fatValue >= 0 else {
             return .failure(.macrosNegative)
+        }
+        guard carbsValue >= 0 else {
+            return .failure(.macrosExceedCalories(used: proteinValue * 4 + fatValue * 9))
         }
 
         let expectedCalories = proteinValue * 4 + carbsValue * 4 + fatValue * 9
@@ -143,6 +152,28 @@ enum DiaryGoalForm {
             carbsTargetG: carbsValue,
             fatTargetG: fatValue,
         ))
+    }
+
+    /// The carbs that make the goal add up. Negative when protein and fat
+    /// already use more than the calories; `nil` until all three parse.
+    static func carbsFillingRest(
+        calories: String,
+        protein: String,
+        fat: String,
+        locale: Locale = .current,
+    ) -> Decimal? {
+        guard let calories = decimal(calories, locale: locale),
+              let protein = decimal(protein, locale: locale),
+              let fat = decimal(fat, locale: locale) else { return nil }
+        return (calories - protein * 4 - fat * 9) / 4
+    }
+
+    /// Dividing by 4 adds two decimals, so four typed decimals is the most
+    /// that keeps the derived carbs within the server's six.
+    static func limitingTypedFraction(_ raw: String, locale: Locale = .current) -> String {
+        let separator = locale.decimalSeparator ?? "."
+        guard let range = raw.range(of: separator) else { return raw }
+        return String(raw[..<range.upperBound] + raw[range.upperBound...].prefix(4))
     }
 
     static func decimal(

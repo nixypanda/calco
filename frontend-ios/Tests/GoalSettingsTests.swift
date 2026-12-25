@@ -345,6 +345,7 @@ final class GoalSettingsTests {
             ("0", "0", "0", "0", String(localized: "settings.goals.error.caloriesPositive")),
             ("4", "-1", "0", "0", String(localized: "settings.goals.error.macrosNonNegative")),
             ("1", "0", "0", "0", String(localized: "settings.goals.formula")),
+            ("1000", "150", "-57.5", "70", DiaryGoalValidationError.macrosExceedCalories(used: 1230).message),
         ]
         for (calories, protein, carbs, fat, message) in cases {
             guard case let .failure(error) = DiaryGoalForm.validate(
@@ -369,10 +370,44 @@ final class GoalSettingsTests {
 
         await store.send(.goalFieldChanged(.calories, "2030")) {
             $0.goalTexts.calories = "2030"
+            $0.goalTexts.carbs = "200"
             $0.goalSave = .idle
         }
         #expect(store.state.goalValidationMessage == nil)
         #expect(store.state.goalSave.errorMessage == nil)
+    }
+
+    @Test func everyEditRefillsCarbsSoTheGoalAddsUp() async {
+        let store = makeStore(state: loadedGoalState(snapshot: goalSnapshot(calories: 2030)))
+        store.exhaustivity = .off
+
+        await store.send(.goalFieldChanged(.calories, "2000"))
+        #expect(store.state.goalTexts == texts(calories: "2000", carbs: "192.5"))
+        #expect(store.state.canSaveGoals)
+
+        await store.send(.goalFieldChanged(.fat, "66.66666"))
+        #expect(store.state.goalTexts == texts(calories: "2000", carbs: "200.00015", fat: "66.6666"))
+        #expect(store.state.goalValidationMessage == nil)
+
+        await store.send(.goalFieldChanged(.carbs, "1"))
+        #expect(store.state.goalTexts.carbs == "200.00015")
+
+        await store.send(.goalStepped(.protein, .increase))
+        await store.send(.goalStepped(.fat, .decrease))
+        #expect(store.state.goalTexts == texts(
+            calories: "2000", protein: "155", carbs: "197.25015", fat: "65.6666",
+        ))
+
+        await store.send(.goalFieldChanged(.calories, "1000"))
+        #expect(store.state.goalValidationMessage?.contains("1,211") == true)
+        #expect(store.state.carbsDisplay == "0")
+
+        await store.send(.goalFieldChanged(.calories, ""))
+        #expect(store.state.carbsDisplay == "—")
+        #expect(store.state.goalValidationMessage == String(localized: "settings.goals.error.invalidNumbers"))
+
+        await store.send(.goalStepped(.calories, .decrease))
+        #expect(store.state.goalTexts.calories == "50")
     }
 
     @Test func sixDecimalGoalTargetsAreSupportedAndSevenRejected() throws {
