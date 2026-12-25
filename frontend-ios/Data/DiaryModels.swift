@@ -532,9 +532,31 @@ enum DiaryLabels {
     }
 }
 
-public extension LocalDiaryDate {
-    func diaryDisplayTitle(locale: Locale = .current) -> String {
-        displayed(Date.FormatStyle().weekday(.wide).month(.wide).day(.defaultDigits), locale: locale)
+extension LocalDiaryDate {
+    /// "Today", "Yesterday" or "Last Monday" within the past week, else the date.
+    /// Seven days ago is still "Last <weekday>": the same weekday today reads "Today".
+    func relativeDisplayTitle(
+        today: LocalDiaryDate? = DiaryDateConversion.day(from: Date()),
+        locale: Locale = .current,
+    ) -> String {
+        let calendar = DiaryDateConversion.diaryCalendar
+        guard let today,
+              let date = DiaryDateConversion.date(from: self, calendar: calendar),
+              DiaryDateConversion.day(from: date, calendar: calendar) == self,
+              let todayDate = DiaryDateConversion.date(from: today, calendar: calendar),
+              let daysAgo = calendar.dateComponents([.day], from: date, to: todayDate).day
+        else { return shortDisplayTitle(locale: locale) }
+        switch daysAgo {
+        case 0:
+            return String(localized: "diary.today")
+        case 1:
+            return String(localized: "diary.yesterday")
+        case 2 ... 7:
+            let weekday = date.formatted(Date.FormatStyle().weekday(.wide).locale(locale))
+            return String(format: String(localized: "diary.lastWeekday"), weekday)
+        default:
+            return shortDisplayTitle(locale: locale)
+        }
     }
 
     func shortDisplayTitle(locale: Locale = .current) -> String {

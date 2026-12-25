@@ -754,6 +754,13 @@ public extension FoodLogCreate {
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("foodDetail.brand")
                     }
+                    if !food.categories.isEmpty {
+                        Text(food.categories.joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("foodDetail.categories")
+                    }
                     LabeledContent(
                         String(localized: "foodLog.loggingTo"),
                         value: loggingDestination,
@@ -879,7 +886,7 @@ public extension FoodLogCreate {
         }
 
         private var loggingDestination: String {
-            let date = store.originDate.diaryDisplayTitle()
+            let date = store.originDate.relativeDisplayTitle()
             let slot = store.mealSlot.map(DiaryLabels.mealSlotName)
                 ?? String(localized: "foodDetail.mealSlot.none")
             return "\(date) · \(slot)"

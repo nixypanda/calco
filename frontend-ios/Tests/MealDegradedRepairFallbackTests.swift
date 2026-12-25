@@ -325,6 +325,7 @@ final class MealDegradedRepairFallbackTests {
             ]
             state.name = self.degradedRow.name
             state.notes = self.degradedRow.notes ?? ""
+            state.savedNutrition = expected.recipeNutrition
             state.totalAmount = "500"
             state.nextRowID = 2
             state.baseline = self.baseline(productID: "p-onion")
@@ -372,6 +373,7 @@ final class MealDegradedRepairFallbackTests {
             return meal == repaired && receivedContext == self.request(UUID(2))
         } assert: { state in
             state.baseline = self.baseline(productID: "p-beef")
+            state.savedNutrition = repaired.recipeNutrition
             state.pendingSaveRequestID = nil
         }
         await store.receive { action in

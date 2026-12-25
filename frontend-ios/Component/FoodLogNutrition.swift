@@ -14,20 +14,25 @@ struct FoodLogNutrition: View {
     var body: some View {
         if let summary = makeLogNutritionSummary(from: nutrients) {
             Section {
-                MacroSummary(
-                    items: [
-                        (label: String(localized: "meals.nutrient.energy"),
-                         value: "\(summary.energyDisplay) kcal", color: nil),
-                        (label: String(localized: "meals.nutrient.protein"),
-                         value: "\(summary.proteinDisplay) g", color: macroColor(.protein)),
-                        (label: String(localized: "meals.nutrient.carbs"),
-                         value: "\(summary.carbsDisplay) g", color: macroColor(.carbs)),
-                        (label: String(localized: "meals.nutrient.fat"),
-                         value: "\(summary.fatDisplay) g", color: macroColor(.fat)),
-                    ],
-                    identifierPrefix: identifierPrefix,
-                    identifierSuffixes: ["energy", "protein", "carbs", "fat"],
-                )
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    MacroSplitBar { code in
+                        nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }?.amount
+                    }
+                    MacroSummary(
+                        items: [
+                            (label: String(localized: "meals.nutrient.energy"),
+                             value: "\(summary.energyDisplay) kcal", color: nil),
+                            (label: String(localized: "meals.nutrient.protein"),
+                             value: "\(summary.proteinDisplay) g", color: macroColor(.protein)),
+                            (label: String(localized: "meals.nutrient.carbs"),
+                             value: "\(summary.carbsDisplay) g", color: macroColor(.carbs)),
+                            (label: String(localized: "meals.nutrient.fat"),
+                             value: "\(summary.fatDisplay) g", color: macroColor(.fat)),
+                        ],
+                        identifierPrefix: identifierPrefix,
+                        identifierSuffixes: ["energy", "protein", "carbs", "fat"],
+                    )
+                }
                 if !otherRows.isEmpty {
                     NutritionTable(rows: otherRows, accessibilityScope: tableIdentifier)
                 }

@@ -721,14 +721,19 @@ public extension FoodLogEntry {
             Section {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(store.title)
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle = store.subtitle {
+                    if let subtitle = store.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text(store.date.diaryDisplayTitle())
+                    if let categories = store.food?.categories, !categories.isEmpty {
+                        Text(categories.joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(store.date.relativeDisplayTitle())
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

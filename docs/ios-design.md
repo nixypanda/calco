@@ -114,7 +114,8 @@ The four roles are shared. In CalCo:
   month calendar sheet, with per-day macro rings and compact calories, today's
   outline, disabled future days, and "Load earlier" in six-month chunks. Keep
   the single accessible skeleton while a day loads.
-- Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
+- Rows tap to edit, swipe/full swipe to Delete (a trash icon with no visible
+  title, still read as "Delete"), and offer Edit, Move to,
   Copy to today and Delete in a context menu where eligible. Delete applies
   immediately; a failed request restores the row and offers Retry near the
   action, never an automatic retry. Move highlights the destination row, and

@@ -2544,6 +2544,7 @@ public extension DiaryDay {
                             } label: {
                                 Label(String(localized: "diary.row.delete"), systemImage: "trash")
                             }
+                            .labelStyle(.iconOnly)
                             .accessibilityIdentifier("diary.log.delete.\(log.id)")
                         }
                     }
@@ -2781,13 +2782,13 @@ public extension DiaryDay {
                     Section(String(localized: "diary.latest.sourceSection")) {
                         LabeledContent(
                             String(localized: "diary.latest.destination"),
-                            value: "\(review.destinationDate.shortDisplayTitle()), "
+                            value: "\(review.destinationDate.relativeDisplayTitle(today: diary.today)), "
                                 + DiaryLabels.mealSlotName(review.destinationSlot),
                         )
                         .accessibilityIdentifier("diary.latest.review")
                         LabeledContent(
                             String(localized: "diary.latest.source"),
-                            value: review.sourceDate.shortDisplayTitle(),
+                            value: review.sourceDate.relativeDisplayTitle(today: diary.today),
                         )
                     }
                     Section(String(localized: "diary.latest.items")) {

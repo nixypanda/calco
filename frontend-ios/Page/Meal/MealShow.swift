@@ -979,6 +979,10 @@ public extension MealShow {
                                 Text(String(localized: "meals.detail.total"))
                             }
                         }
+                        if let summary = meal.recipeNutrition {
+                            MacroBreakdown(summary: summary)
+                                .accessibilityIdentifier("meals.detail.macros")
+                        }
                     } header: {
                         Text(String(localized: "meals.detail.recipe"))
                     }
@@ -1076,7 +1080,7 @@ struct MealLog: View {
                     Text(store.displayName).font(.headline)
                     LabeledContent(
                         String(localized: "library.adHoc.date"),
-                        value: store.context.date.diaryDisplayTitle(),
+                        value: store.context.date.relativeDisplayTitle(),
                     )
                     if case .failed(message: let message, missingComponents: _) = store.loadState {
                         Notice(message: message, tone: .error, font: .body)
@@ -1190,6 +1194,7 @@ struct MealLog: View {
 
     private var previewPlaceholder: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
+            MacroSplitBar { _ in nil }
             MacroSummary(items: [
                 (label: String(localized: "meals.nutrient.energy"), value: "0 kcal", color: nil),
                 (label: String(localized: "meals.nutrient.protein"), value: "0 g", color: macroColor(.protein)),
@@ -1231,6 +1236,9 @@ struct MealLog: View {
 
     private func previewContent(_ response: MealNutritionResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
+            MacroSplitBar { code in
+                response.nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }?.amount
+            }
             MacroSummary(items: [
                 macroItem(response.nutrients, code: NutrientCodes.energyKcal,
                           label: String(localized: "meals.nutrient.energy")),

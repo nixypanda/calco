@@ -1401,6 +1401,26 @@
         }
       }
     },
+    "diary.yesterday" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
+    },
+    "diary.lastWeekday" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last %@"
+          }
+        }
+      }
+    },
     "diary.today" : {
       "localizations" : {
         "en" : {
@@ -2411,16 +2431,6 @@
         }
       }
     },
-    "search.loggingContext" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logging to %@"
-          }
-        }
-      }
-    },
     "search.prompt" : {
       "localizations" : {
         "en" : {
@@ -2973,16 +2983,6 @@
         }
       }
     },
-    "search.recents.lastUsed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last used %@"
-          }
-        }
-      }
-    },
     "search.quickAdd" : {
       "localizations" : {
         "en" : {
@@ -3108,7 +3108,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Source date"
+            "value" : "Log from"
           }
         }
       }
@@ -5169,6 +5169,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Searching foods\u2026"
+          }
+        }
+      }
+    },
+    "meals.editor.nutrition" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition for the whole recipe"
           }
         }
       }

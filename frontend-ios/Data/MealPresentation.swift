@@ -120,6 +120,29 @@ public enum MealEditorValidationError: Equatable, Sendable {
     }
 }
 
+extension Meal {
+    /// The server only totals a recipe that declares its weight, so otherwise
+    /// add up the ingredients. One unknown ingredient makes the sum unknown.
+    var recipeNutrition: NutritionSummary? {
+        if let nutritionSummary, !nutritionSummary.isEmpty {
+            return nutritionSummary
+        }
+        let summaries = components.compactMap(\.nutritionSummary)
+        guard !summaries.isEmpty, summaries.count == components.count else { return nil }
+
+        func total(_ field: KeyPath<NutritionSummary, String?>) -> String? {
+            let amounts = summaries.compactMap { $0[keyPath: field] }
+                .compactMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+            return amounts.isEmpty ? nil : NSDecimalNumber(decimal: amounts.reduce(0, +)).stringValue
+        }
+        let sum = NutritionSummary(
+            energyKcal: total(\.energyKcal), proteinG: total(\.proteinG), carbsG: total(\.carbsG),
+            fatG: total(\.fatG), fiberG: total(\.fiberG),
+        )
+        return sum.isEmpty ? nil : sum
+    }
+}
+
 enum MealNutrientDisplay {
     static func label(for code: String) -> String {
         guard code == code.uppercased() else { return code }

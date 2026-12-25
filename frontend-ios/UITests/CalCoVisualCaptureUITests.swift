@@ -337,7 +337,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         _ = try reveal("foodDetail.nutritionPreview")
         try await snap("09-food-nutrition", "foodDetail.nutritionPreview")
         try tap("foodLog.cancel")
-        try backToDiary(from: "search.loggingContext")
+        try backToDiary(from: "search.screen")
         try tab("Search")
         try await snap("10-search-tab", "search.recents")
         let rootSearch = app.searchFields.firstMatch
@@ -599,7 +599,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
 
         // Diary Add food context, then the log sheet and its food preview.
         softTap("diary.addFood.breakfast")
-        snapSoft("diary-addfood", markers: ["search.loggingContext", "search.recents"])
+        snapSoft("diary-addfood", markers: ["search.screen", "search.recents"])
         if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
             search.tap()
             search.typeText("apple")
@@ -661,7 +661,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         snapSoft("api-keys", markers: ["settings.apiKeys", "settings.apiKeys.empty"])
         // Search tab: catalog tap outcome (detail browse vs direct sheet).
         softTab("Search")
-        snapSoft("search-tab", markers: ["search.recents", "search.loggingContext"])
+        snapSoft("search-tab", markers: ["search.recents", "search.screen"])
         if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
             search.tap()
             search.typeText("apple")
