@@ -67,6 +67,29 @@ tests =
                                             (FoodSearch (Just sampleDate) (Just Lunch))
                                     }
                         )
+        , test "a late history fills an untouched portion but never replaces a typed one" <|
+            \_ ->
+                let
+                    expectAmount : String -> Journey -> Expect.Expectation
+                    expectAmount expected journey =
+                        journey
+                            |> step
+                                (FoodShow.LastUsedLoaded "food-1"
+                                    (Ok { items = [ recentItem ] })
+                                )
+                            |> finish
+                                (\( model, _ ) ->
+                                    formField model .amount |> Expect.equal (Just expected)
+                                )
+                in
+                Expect.all
+                    [ \_ -> baseLoaded |> expectAmount "250"
+                    , \_ ->
+                        baseLoaded
+                            |> step (FoodShow.FormMsg (FoodLogForm.AmountChanged "75"))
+                            |> expectAmount "75"
+                    ]
+                    ()
         , test "a failed save can be retried" <|
             \_ ->
                 baseLoaded
@@ -156,7 +179,7 @@ finish =
 
 loadedWithLastUsed : Journey
 loadedWithLastUsed =
-    FoodShow.init "food-1" (Just sampleDate) (Just Lunch) Nothing
+    FoodShow.init Nothing "food-1" (Just sampleDate) (Just Lunch) Nothing
         |> Story.start
         |> step (FoodShow.LastUsedLoaded "food-1" (Ok { items = [ recentItem ] }))
         |> step (FoodShow.FoodLoaded "food-1" (Ok food))
@@ -165,7 +188,7 @@ loadedWithLastUsed =
 
 baseLoaded : Journey
 baseLoaded =
-    FoodShow.init "food-1" (Just sampleDate) (Just Lunch) Nothing
+    FoodShow.init Nothing "food-1" (Just sampleDate) (Just Lunch) Nothing
         |> Story.start
         |> step (FoodShow.FoodLoaded "food-1" (Ok food))
         |> step (FoodShow.UnitsLoaded (Ok { items = [ gram, serving ] }))

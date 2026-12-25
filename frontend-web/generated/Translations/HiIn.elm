@@ -1263,15 +1263,6 @@ hiInTranslations tid =
         TidNutrientIron ->
             "लोहा"
 
-        TidNutrientLegendCarbs hole0 ->
-            "कार्ब्स " ++ hole0 ++ "g"
-
-        TidNutrientLegendFat hole0 ->
-            "वसा " ++ hole0 ++ "g"
-
-        TidNutrientLegendProtein hole0 ->
-            "प्रोटीन " ++ hole0 ++ "g"
-
         TidNutrientMagnesium ->
             "मैग्नीशियम"
 
@@ -1280,6 +1271,9 @@ hiInTranslations tid =
 
         TidNutrientNutrition ->
             "पोषण"
+
+        TidNutrientOther ->
+            "अन्य पोषक तत्व"
 
         TidNutrientPhosphorus ->
             "फ़ॉस्फ़ोरस"

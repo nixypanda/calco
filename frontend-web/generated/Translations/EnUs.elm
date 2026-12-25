@@ -1263,15 +1263,6 @@ enUsTranslations tid =
         TidNutrientIron ->
             "Iron"
 
-        TidNutrientLegendCarbs hole0 ->
-            "Carbs " ++ hole0 ++ "g"
-
-        TidNutrientLegendFat hole0 ->
-            "Fat " ++ hole0 ++ "g"
-
-        TidNutrientLegendProtein hole0 ->
-            "Protein " ++ hole0 ++ "g"
-
         TidNutrientMagnesium ->
             "Magnesium"
 
@@ -1280,6 +1271,9 @@ enUsTranslations tid =
 
         TidNutrientNutrition ->
             "Nutrition"
+
+        TidNutrientOther ->
+            "Other nutrients"
 
         TidNutrientPhosphorus ->
             "Phosphorus"

@@ -1685,7 +1685,7 @@ foodDetailDesired context productId dateParam mealSlot lookupNote =
         key
         (FoodDetailPane key)
         applyFoodDetailOutMsg
-        (\_ -> FoodShow.init productId dateParam mealSlot lookupNote)
+        (\_ -> FoodShow.init context.today productId dateParam mealSlot lookupNote)
 
 
 foodLogDetailDesired : InitCtx -> String -> DesiredPane
@@ -3283,7 +3283,7 @@ applyFoodDetailOutMsg context outMsg =
             ( Cmd.batch
                 (Api.Foods.getFoodDetail productId
                     (GotFoodDetailMsg << FoodShow.FoodLoaded productId)
-                    :: lastUsedProductDefaultCmd context.route productId
+                    :: lastUsedFoodCmd context productId
                 )
             , NoOutMsg
             )
@@ -3427,9 +3427,15 @@ applyFoodLogDetailOutMsg context outMsg =
             , NoOutMsg
             )
 
-        FoodLogEntry.RequestProductDetail productId ->
-            ( Api.Foods.getFoodDetail productId
-                (GotFoodLogDetailMsg << FoodLogEntry.ProductDetailLoaded)
+        FoodLogEntry.RequestProductDetail log productId ->
+            ( Cmd.batch
+                [ Api.Foods.getFoodDetail productId
+                    (GotFoodLogDetailMsg << FoodLogEntry.ProductDetailLoaded)
+                , lastUsedProduct log.logDate
+                    log.mealSlot
+                    productId
+                    (GotFoodLogDetailMsg << FoodLogEntry.LastUsedLoaded log.id)
+                ]
             , NoOutMsg
             )
 
@@ -4057,18 +4063,15 @@ paneModalView env pane =
 -- HELPERS
 
 
-lastUsedProductDefaultCmd : Route -> String -> List (Cmd Msg)
-lastUsedProductDefaultCmd route productId =
-    case route of
+lastUsedFoodCmd : InitCtx -> String -> List (Cmd Msg)
+lastUsedFoodCmd context productId =
+    case context.route of
         FoodShow _ maybeDate maybeSlot _ ->
-            case recentItemsRequest maybeDate maybeSlot of
-                Just request ->
-                    [ Api.Logs.lastUsedItems
-                        { fromDate = request.fromDate
-                        , toDate = request.toDate
-                        , mealSlot = request.mealSlot
-                        , items = [ { itemType = ItemRef.Product, id = productId } ]
-                        }
+            case firstJust maybeDate context.today of
+                Just date ->
+                    [ lastUsedProduct date
+                        maybeSlot
+                        productId
                         (GotFoodDetailMsg << FoodShow.LastUsedLoaded productId)
                     ]
 
@@ -4077,6 +4080,32 @@ lastUsedProductDefaultCmd route productId =
 
         _ ->
             []
+
+
+firstJust : Maybe a -> Maybe a -> Maybe a
+firstJust first second =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            second
+
+
+lastUsedProduct :
+    LocalDate
+    -> Maybe MealSlot
+    -> String
+    -> (Result Api.Client.ApiError Api.Logs.RecentItemsResponse -> Msg)
+    -> Cmd Msg
+lastUsedProduct date maybeSlot productId toMsg =
+    Api.Logs.lastUsedItems
+        { fromDate = LocalDate.addDays -30 date
+        , toDate = date
+        , mealSlot = maybeSlot
+        , items = [ { itemType = ItemRef.Product, id = productId } ]
+        }
+        toMsg
 
 
 recentItemsRequest : Maybe LocalDate -> Maybe MealSlot -> Maybe Api.Logs.RecentItemsRequest

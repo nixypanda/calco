@@ -57,15 +57,15 @@ tests =
             [ test "an unchanged quantity shows the saved totals" <|
                 \_ ->
                     mealLoaded
-                        |> expectCalories (Just "400.00")
+                        |> expectCalories (Just "400")
             , test "any edit shows the current food's totals, which is what gets saved" <|
                 \_ ->
                     Expect.all
-                        [ \_ -> foodLoaded |> expectCalories (Just "120.00")
+                        [ \_ -> foodLoaded |> expectCalories (Just "120")
                         , \_ ->
                             foodLoaded
                                 |> step (FoodLogEntry.FormMsg (FoodLogForm.NotesChanged "Late"))
-                                |> expectCalories (Just "50.00")
+                                |> expectCalories (Just "50")
                         ]
                         ()
             , test "a unit the saved totals cannot be converted to hides them" <|
@@ -93,7 +93,7 @@ tests =
                     weighedMealLoaded
                         |> step (FoodLogEntry.FormMsg (FoodLogForm.UnitChanged "kg"))
                         |> step (FoodLogEntry.FormMsg (FoodLogForm.AmountChanged "0.1"))
-                        |> expectCalories (Just "200.00")
+                        |> expectCalories (Just "200")
             ]
         , test "a user deletes a food log" <|
             \_ ->
@@ -254,7 +254,7 @@ expectCalories expected =
                     card
                         |> Expect.all
                             [ Query.has [ Selector.exactText "Unavailable" ]
-                            , Query.hasNot [ Selector.exactText "400.00" ]
+                            , Query.hasNot [ Selector.exactText "400" ]
                             ]
         )
 

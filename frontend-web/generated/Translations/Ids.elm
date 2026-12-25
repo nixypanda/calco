@@ -421,12 +421,10 @@ type TranslationId
     | TidNutrientFiber
     | TidNutrientFolate
     | TidNutrientIron
-    | TidNutrientLegendCarbs String
-    | TidNutrientLegendFat String
-    | TidNutrientLegendProtein String
     | TidNutrientMagnesium
     | TidNutrientMonounsaturatedFat
     | TidNutrientNutrition
+    | TidNutrientOther
     | TidNutrientPhosphorus
     | TidNutrientPolyunsaturatedFat
     | TidNutrientPotassium

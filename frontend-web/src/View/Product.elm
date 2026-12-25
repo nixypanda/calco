@@ -1,6 +1,5 @@
 module View.Product exposing
-    ( foodCategories
-    , foodHeader
+    ( foodHeader
     , foodHeaderElement
     , foodNutrientsPer100g
     , macroDotGhost

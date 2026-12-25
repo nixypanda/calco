@@ -1,6 +1,8 @@
 module View.Nutrients exposing
     ( NutritionInput
     , NutritionState(..)
+    , compositionCard
+    , compositionSkeletonCard
     , defaultNutritionInput
     , legendDot
     , macroBar
@@ -11,6 +13,7 @@ module View.Nutrients exposing
     , nutrientLabel
     , nutritionCard
     , nutritionInput
+    , otherNutrientsCard
     , preview
     , skeletonCard
     , unavailableCard
@@ -330,11 +333,7 @@ skeletonCard env =
                         }
                     )
             , body =
-                [ Element.column
-                    [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                    [ Skeleton.barCustom env.theme { width = Element.fill, height = 24 }
-                    , macroLegendSkeleton env
-                    ]
+                [ compositionSkeleton env
                 , Surface.hairline env.theme
                 , skeletonNutrientTable env.theme
                 ]
@@ -343,26 +342,39 @@ skeletonCard env =
         )
 
 
-{-| Mirrors `responsiveMacroLegend`: three stacked legend rows on phones and
-one row above.
--}
-macroLegendSkeleton : Env -> Element msg
-macroLegendSkeleton env =
-    let
-        lines : List (Element msg)
-        lines =
-            List.repeat 3
-                (Skeleton.elLine env.theme
-                    { size = Typography.sizeBody
-                    , width = Element.fill
-                    }
-                )
-    in
-    if UiCommon.isSmall env.device then
-        Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ] lines
+compositionSkeletonCard : Env -> Element msg
+compositionSkeletonCard env =
+    Element.el
+        [ Element.width Element.fill
+        , UiCommon.testId "nutrition-card"
+        , UiCommon.skeletonRegion
+        ]
+        (Surface.section env.theme
+            { header = Nothing, body = [ compositionSkeleton env ], footer = Nothing }
+        )
 
-    else
-        Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space16 ] lines
+
+{-| Mirrors `composition`.
+-}
+compositionSkeleton : Env -> Element msg
+compositionSkeleton env =
+    let
+        line : Int -> Int -> Element msg
+        line size width =
+            Skeleton.elLine env.theme { size = size, width = Element.px width }
+    in
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+        [ line Typography.sizeSecondaryNumeral 110
+        , Skeleton.barCustom env.theme { width = Element.fill, height = 24 }
+        , Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+            (List.repeat 3
+                (Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+                    [ line (Skeleton.lineBox Typography.sizeCaption) 76
+                    , line Typography.sizeBody 48
+                    ]
+                )
+            )
+        ]
 
 
 skeletonNutrientTable : Theme -> Element msg
@@ -452,24 +464,66 @@ mapNutritionInput transform state =
             NutritionUnavailable input
 
 
-macroBreakdownView : Env -> List NutrientAmount -> Element msg
-macroBreakdownView env nutrients =
-    macroBreakdownViewWithLegend (responsiveMacroLegend env) env.theme nutrients
-
-
-macroBreakdownViewWithLegend :
-    (MacroPortions -> Element msg)
-    -> Theme
-    -> List NutrientAmount
-    -> Element msg
-macroBreakdownViewWithLegend legend theme nutrients =
+{-| What a portion is made of: its calories, how the macros split them, and the
+grams of each macro. Every screen that shows a food uses this same block.
+-}
+composition : Env -> List NutrientAmount -> Element msg
+composition env nutrients =
     let
         portions : MacroPortions
         portions =
             macroPortions nutrients
     in
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-        [ macroBar theme portions, legend portions ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+        [ Element.row [ Element.spacing DesignTokens.space4 ]
+            [ Typography.secondaryNumeral env.theme
+                (Number.toFixedTrimmed 0 (Nutrition.caloriesFrom nutrients))
+            , Element.el [ Typography.body, Font.color env.theme.muted, Element.alignBottom ]
+                (Element.text "kcal")
+            ]
+        , macroBar env.theme portions
+        , Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+            [ macroColumn env
+                { color = env.theme.protein
+                , name = TidNutrientProtein
+                , pct = portions.proteinPct
+                , grams = portions.protein
+                }
+            , macroColumn env
+                { color = env.theme.carbs
+                , name = TidNutrientCarbs
+                , pct = portions.carbsPct
+                , grams = portions.carbs
+                }
+            , macroColumn env
+                { color = env.theme.fat
+                , name = TidNutrientFat
+                , pct = portions.fatPct
+                , grams = portions.fat
+                }
+            ]
+        ]
+
+
+macroColumn :
+    Env
+    -> { color : Element.Color, name : TranslationId, pct : Int, grams : Float }
+    -> Element msg
+macroColumn env macro =
+    Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space4
+        , Element.alignTop
+        , UiCommon.minWidthZero
+        ]
+        [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+            [ legendDot macro.color
+            , Typography.mutedCaptionParagraph env.theme
+                (I18n.t env.language macro.name ++ " " ++ String.fromInt macro.pct ++ "%")
+            ]
+        , Element.el (Font.semiBold :: Typography.numeral Typography.sizeBody)
+            (Element.text (Number.toFixedTrimmed 1 macro.grams ++ " g"))
+        ]
 
 
 type alias MacroPortions =
@@ -559,53 +613,6 @@ barSegment color pct =
         , Background.color color
         ]
         Element.none
-
-
-macroLegend : Env -> MacroPortions -> Element msg
-macroLegend env portions =
-    macroLegendItems env portions
-        |> Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-
-
-responsiveMacroLegend : Env -> MacroPortions -> Element msg
-responsiveMacroLegend env portions =
-    if UiCommon.isSmall env.device then
-        macroLegendItems env portions
-            |> Element.column
-                [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-
-    else
-        macroLegend env portions
-
-
-macroLegendItems : Env -> MacroPortions -> List (Element msg)
-macroLegendItems env portions =
-    [ Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.protein
-        , Element.el [ Typography.body ]
-            (Element.text
-                (I18n.t env.language
-                    (TidNutrientLegendProtein (Number.toFixedTrimmed 2 portions.protein))
-                )
-            )
-        ]
-    , Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.carbs
-        , Element.el [ Typography.body ]
-            (Element.text
-                (I18n.t env.language
-                    (TidNutrientLegendCarbs (Number.toFixedTrimmed 2 portions.carbs))
-                )
-            )
-        ]
-    , Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.fat
-        , Element.el [ Typography.body ]
-            (Element.text
-                (I18n.t env.language (TidNutrientLegendFat (Number.toFixedTrimmed 2 portions.fat)))
-            )
-        ]
-    ]
 
 
 legendDot : Element.Color -> Element msg
@@ -702,13 +709,52 @@ nutritionCard env nutrients =
                         (I18n.t env.language TidNutrientNutrition)
                     )
             , body =
-                [ macroBreakdownView env nutrients
+                [ composition env nutrients
                 , Surface.hairline env.theme
                 , nutrientsTableInner env nutrients
                 ]
             , footer = Nothing
             }
         )
+
+
+{-| The composition on its own, for forms that keep it next to the amount.
+-}
+compositionCard : Env -> List NutrientAmount -> Element msg
+compositionCard env nutrients =
+    Element.el [ Element.width Element.fill, UiCommon.testId "nutrition-card" ]
+        (Surface.section env.theme
+            { header = Nothing, body = [ composition env nutrients ], footer = Nothing }
+        )
+
+
+{-| Everything `compositionCard` leaves out, or nothing when that is all.
+-}
+otherNutrientsCard : Env -> List NutrientAmount -> Element msg
+otherNutrientsCard env nutrients =
+    let
+        others : List NutrientAmount
+        others =
+            List.filter
+                (\nutrient ->
+                    not
+                        (List.member nutrient.code
+                            [ "ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G" ]
+                        )
+                )
+                nutrients
+    in
+    if List.isEmpty others then
+        Element.none
+
+    else
+        Surface.section env.theme
+            { header =
+                Just
+                    (Typography.subsectionTitle env.theme (I18n.t env.language TidNutrientOther))
+            , body = [ nutrientsTableInner env others ]
+            , footer = Nothing
+            }
 
 
 {-| Stands where `nutritionCard` would when there are no totals to show.

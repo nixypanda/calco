@@ -8,7 +8,6 @@ module Ui.Surface exposing
     , hairline
     , heroCard
     , listRow
-    , panel
     , plate
     , section
     , sectionHeader
