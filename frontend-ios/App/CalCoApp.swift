@@ -74,6 +74,16 @@ public final class CalCoSessionAuthority: ObservableObject {
 struct CalCoApp: App {
     @StateObject private var sessionAuthority = CalCoSessionAuthority()
 
+    #if CALCO_E2E
+        init() {
+            // XCUITest waits for the app to go idle after every event, so
+            // each animation is paid for in full.
+            if ProcessInfo.processInfo.environment["CALCO_E2E_DISABLE_ANIMATIONS"] == "1" {
+                UIView.setAnimationsEnabled(false)
+            }
+        }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             if isHostedUnitTest {

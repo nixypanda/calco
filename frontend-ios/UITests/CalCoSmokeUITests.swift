@@ -109,11 +109,16 @@ enum CalCoE2E {
 
     static func waitUntil(
         timeout: TimeInterval,
-        condition: @escaping () -> Bool,
+        condition: () -> Bool,
     ) -> Bool {
-        let predicate = NSPredicate { _, _ in condition() }
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: NSObject())
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+        // XCTNSPredicateExpectation and waitForExistence first check after about
+        // a second, which was a third of the suite's runtime.
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while !condition() {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return true
     }
 
     static func isLoginFormVisible(in app: XCUIApplication) -> Bool {
@@ -169,7 +174,7 @@ enum CalCoE2E {
                 if let guardedBack {
                     guardedBack.tap()
                     let discard = app.alerts.buttons["Discard changes"]
-                    guard discard.waitForExistence(timeout: timeout) else {
+                    guard discard.appears(within: timeout) else {
                         throw StateError(description: "The retained Settings draft did not offer guarded discard.")
                     }
                     discard.tap()
@@ -188,16 +193,16 @@ enum CalCoE2E {
                     throw StateError(description: "Settings navigation did not settle.")
                 }
             }
-            guard root.waitForExistence(timeout: timeout) else {
+            guard root.appears(within: timeout) else {
                 throw StateError(description: "Settings root did not appear before Sign Out.")
             }
             let signOut = app.buttons["auth.signOut"]
-            guard signOut.waitForExistence(timeout: timeout), signOut.isHittable else {
+            guard signOut.isHittable(within: timeout) else {
                 throw StateError(description: "Settings root Sign Out is not reachable.")
             }
             signOut.tap()
             let confirm = app.buttons["settings.signOut.confirm"]
-            guard confirm.waitForExistence(timeout: timeout) else {
+            guard confirm.appears(within: timeout) else {
                 throw StateError(description: "Sign Out did not offer its confirmation.")
             }
             confirm.tap()
@@ -231,8 +236,13 @@ enum CalCoE2E {
         timeout: TimeInterval = 5,
     ) {
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: timeout), notNow.isHittable {
-            notNow.tap()
+        guard notNow.isHittable(within: timeout) else { return }
+        // The system sheet still animates; a tap while it slides up misses.
+        _ = waitUntil(timeout: timeout) {
+            if notNow.exists, notNow.isHittable {
+                notNow.tap()
+            }
+            return !notNow.exists
         }
     }
 
@@ -241,9 +251,9 @@ enum CalCoE2E {
         let password = app.secureTextFields["auth.login.password"]
         let submit = app.buttons["auth.login.submit"]
 
-        guard username.waitForExistence(timeout: 20),
-              password.waitForExistence(timeout: 20),
-              submit.waitForExistence(timeout: 20)
+        guard username.appears(within: 20),
+              password.appears(within: 20),
+              submit.appears(within: 20)
         else {
             throw StateError(description: "The login form disappeared before credential entry.")
         }
@@ -272,7 +282,7 @@ enum CalCoE2E {
             springboard.sheets.firstMatch,
         ]
         for container in containers {
-            guard container.waitForExistence(timeout: 2) else { continue }
+            guard container.appears(within: 2) else { continue }
             let pasteContext = container.label.localizedCaseInsensitiveContains("paste")
                 || container.staticTexts.allElementsBoundByIndex.contains {
                     $0.label.localizedCaseInsensitiveContains("paste")
@@ -303,7 +313,7 @@ enum CalCoE2E {
                 .matching(NSPredicate(format: "label CONTAINS[c] %@", "Paste")).firstMatch,
         ]
         for candidate in candidates {
-            if candidate.waitForExistence(timeout: 1.5), candidate.isHittable {
+            if candidate.isHittable(within: 1.5) {
                 candidate.tap()
                 return true
             }
@@ -463,7 +473,7 @@ final class CalCoSmokeUITests: XCTestCase {
 
         let error = app.descendants(matching: .any)["app.configuration.error"]
         XCTAssertTrue(
-            error.waitForExistence(timeout: 20),
+            error.appears(within: 20),
             "The configuration error screen did not expose app.configuration.error.",
         )
         // The message is code-owned (the env var name is not localised), so it
@@ -471,7 +481,7 @@ final class CalCoSmokeUITests: XCTestCase {
         let message = app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS %@", "CALCO_API_BASE_URL"))
             .firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 5), "The configuration error message is missing.")
+        XCTAssertTrue(message.appears(within: 5), "The configuration error message is missing.")
     }
 
     func testSignInWhenCredentialsAvailable() throws {
@@ -503,5 +513,15 @@ final class CalCoSmokeUITests: XCTestCase {
                 ? "Login failed: \(loginError.label)"
                 : "Signed in but the diary did not load.",
         )
+    }
+}
+
+extension XCUIElement {
+    func appears(within timeout: TimeInterval) -> Bool {
+        CalCoE2E.waitUntil(timeout: timeout) { exists }
+    }
+
+    func isHittable(within timeout: TimeInterval) -> Bool {
+        CalCoE2E.waitUntil(timeout: timeout) { exists && isHittable }
     }
 }
