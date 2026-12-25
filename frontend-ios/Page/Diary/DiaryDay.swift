@@ -2548,10 +2548,6 @@ public extension DiaryDay {
                             .accessibilityIdentifier("diary.log.delete.\(log.id)")
                         }
                     }
-                    .contentShape(.contextMenuPreview, Rectangle())
-                    .contextMenu {
-                        logRowContextMenu(page, log)
-                    }
             } else {
                 logRowButton(page, log, isHighlighted: isHighlighted)
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
@@ -2569,41 +2565,57 @@ public extension DiaryDay {
             // Only the live page can be beside the open editor; previews
             // must not show a selection for a day they are not showing.
             let isSelected = page.mode == .live && selectedLogID == log.id
-            return Button {
-                store.send(.diary(.openLogEditor(log.id)))
-            } label: {
-                logRowLabel(log, isBusy: isBusy)
-                    .background {
-                        if page.mode == .live {
-                            // Fills the label; the pager rejects row touches by
-                            // querying these markers live at touch time.
-                            DiaryLogRowMarker()
-                        }
+            let label = logRowLabel(log, isBusy: isBusy)
+                .background {
+                    if page.mode == .live {
+                        // Fills the label; the pager rejects row touches by
+                        // querying these markers live at touch time.
+                        DiaryLogRowMarker()
                     }
-                    .contentShape(Rectangle())
-                    .background {
+                }
+                .contentShape(Rectangle())
+                .background {
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
+                        .fill(Color.accentColor)
+                        .opacity(isHighlighted ? 0.2 : 0)
+                        .padding(.horizontal, -Spacing.s)
+                }
+                .background {
+                    if isSelected {
                         RoundedRectangle(cornerRadius: CornerRadius.small)
-                            .fill(Color.accentColor)
-                            .opacity(isHighlighted ? 0.2 : 0)
+                            .fill(Color.accentColor.opacity(0.12))
                             .padding(.horizontal, -Spacing.s)
                     }
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: CornerRadius.small)
-                                .fill(Color.accentColor.opacity(0.12))
-                                .padding(.horizontal, -Spacing.s)
-                        }
+                }
+                .overlay {
+                    if isHighlighted, differentiateWithoutColor {
+                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                            .stroke(Color.accentColor, lineWidth: 1)
+                            .padding(.horizontal, -Spacing.s)
                     }
-                    .overlay {
-                        if isHighlighted, differentiateWithoutColor {
-                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                                .stroke(Color.accentColor, lineWidth: 1)
-                                .padding(.horizontal, -Spacing.s)
-                        }
+                }
+                .animation(valueTransition, value: isHighlighted)
+                .opacity(canActOnRow(page, log) ? 1 : 0.55)
+            return Group {
+                if page.mode == .live {
+                    ExpandingMenuRow {
+                        store.send(.diary(.openLogEditor(log.id)))
+                    } label: {
+                        label
+                    } menu: {
+                        logRowMenu(page, log)
                     }
-                    .animation(valueTransition, value: isHighlighted)
+                } else {
+                    Button {
+                        store.send(.diary(.openLogEditor(log.id)))
+                    } label: {
+                        label
+                    }
+                    // Adds no dimming of its own, so a preview matches the
+                    // live page that replaces it.
+                    .buttonStyle(PressReportingButtonStyle(isPressed: .constant(false)))
+                }
             }
-            .buttonStyle(.plain)
             .disabled(!canActOnRow(page, log))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(
@@ -2616,6 +2628,11 @@ public extension DiaryDay {
                 isHighlighted ? String(localized: "diary.log.justLogged") : "",
             )
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityActions {
+                if page.mode == .live, canActOnRow(page, log) {
+                    logRowTransferActions(page, log)
+                }
+            }
         }
 
         /// A logged row: an 8 pt dominant-macro dot, the food name and its
@@ -2652,7 +2669,7 @@ public extension DiaryDay {
         }
 
         @ViewBuilder
-        private func logRowContextMenu(_ page: PageContext, _ log: DiaryLog) -> some View {
+        private func logRowMenu(_ page: PageContext, _ log: DiaryLog) -> some View {
             if canActOnRow(page, log) {
                 Button {
                     store.send(.diary(.openLogEditor(log.id)))
@@ -2661,43 +2678,7 @@ public extension DiaryDay {
                 }
                 .accessibilityIdentifier("diary.edit.\(log.id)")
 
-                let moveTargets = DiaryRowActionRules.moveTargets(
-                    for: log,
-                    prefs: page.day?.prefs ?? DiaryPrefs(),
-                )
-                if !moveTargets.isEmpty {
-                    Section(String(localized: "diary.row.moveTo")) {
-                        ForEach(moveTargets, id: \.rawValue) { slot in
-                            Button {
-                                store.send(.moveRow(id: log.id, toSlot: slot))
-                            } label: {
-                                Text(DiaryLabels.mealSlotName(slot))
-                            }
-                            .accessibilityLabel(String(
-                                format: String(localized: "diary.row.moveTo.slot"),
-                                DiaryLabels.mealSlotName(slot),
-                            ))
-                            .accessibilityIdentifier("diary.move.\(log.id).\(slot.rawValue)")
-                        }
-                    }
-                }
-
-                if DiaryRowActionRules.canCopy(
-                    log,
-                    selectedDate: page.date,
-                    today: page.today,
-                ) {
-                    Section(String(localized: "diary.row.copyTo")) {
-                        Button(
-                            String(localized: "diary.today"),
-                            systemImage: "doc.on.doc",
-                        ) {
-                            store.send(.copyRow(id: log.id))
-                        }
-                        .accessibilityLabel(String(localized: "diary.row.copyToToday"))
-                        .accessibilityIdentifier("diary.copy.\(log.id)")
-                    }
-                }
+                logRowTransferActions(page, log)
 
                 Button(role: .destructive) {
                     store.send(.deleteRow(id: log.id))
@@ -2705,6 +2686,47 @@ public extension DiaryDay {
                     Label(String(localized: "diary.row.delete"), systemImage: "trash")
                 }
                 .accessibilityIdentifier("diary.delete.\(log.id)")
+            }
+        }
+
+        @ViewBuilder
+        private func logRowTransferActions(_ page: PageContext, _ log: DiaryLog) -> some View {
+            let moveTargets = DiaryRowActionRules.moveTargets(
+                for: log,
+                prefs: page.day?.prefs ?? DiaryPrefs(),
+            )
+            if !moveTargets.isEmpty {
+                Section(String(localized: "diary.row.moveTo")) {
+                    ForEach(moveTargets, id: \.rawValue) { slot in
+                        Button {
+                            store.send(.moveRow(id: log.id, toSlot: slot))
+                        } label: {
+                            Text(DiaryLabels.mealSlotName(slot))
+                        }
+                        .accessibilityLabel(String(
+                            format: String(localized: "diary.row.moveTo.slot"),
+                            DiaryLabels.mealSlotName(slot),
+                        ))
+                        .accessibilityIdentifier("diary.move.\(log.id).\(slot.rawValue)")
+                    }
+                }
+            }
+
+            if DiaryRowActionRules.canCopy(
+                log,
+                selectedDate: page.date,
+                today: page.today,
+            ) {
+                Section(String(localized: "diary.row.copyTo")) {
+                    Button(
+                        String(localized: "diary.today"),
+                        systemImage: "doc.on.doc",
+                    ) {
+                        store.send(.copyRow(id: log.id))
+                    }
+                    .accessibilityLabel(String(localized: "diary.row.copyToToday"))
+                    .accessibilityIdentifier("diary.copy.\(log.id)")
+                }
             }
         }
 
@@ -3062,4 +3084,58 @@ private struct DiaryMealHeroText: View {
         DiaryDay()
     }
     return DiaryDay.Content(store: store)
+}
+
+/// A row that grows slightly while pressed, taps to `action` and opens `menu`
+/// on a long press. `.contextMenu` would shrink the row as soon as a touch rests
+/// on it, and a `Menu` hides its own label while open, so an invisible `Menu`
+/// lies over the visible row.
+private struct ExpandingMenuRow<Label: View, MenuItems: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @ViewBuilder let menu: MenuItems
+
+    @SwiftUI.State private var isPressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var showsPress: Bool {
+        isPressed && isEnabled
+    }
+
+    var body: some View {
+        label
+            .background {
+                if showsPress, reduceMotion {
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
+                        .fill(Color.accentColor.opacity(0.12))
+                        .padding(.horizontal, -Spacing.s)
+                }
+            }
+            .scaleEffect(showsPress && !reduceMotion ? 1.02 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: Motion.standard), value: showsPress)
+            .accessibilityHidden(true)
+            .overlay {
+                Menu {
+                    menu
+                } label: {
+                    Color.clear.contentShape(Rectangle())
+                } primaryAction: {
+                    action()
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .menuOrder(.fixed)
+                .buttonStyle(PressReportingButtonStyle(isPressed: $isPressed))
+            }
+    }
+}
+
+private struct PressReportingButtonStyle: ButtonStyle {
+    @Binding var isPressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, pressed in isPressed = pressed }
+    }
 }

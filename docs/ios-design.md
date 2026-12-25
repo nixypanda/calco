@@ -120,7 +120,10 @@ The four roles are shared. In CalCo:
   the single accessible skeleton while a day loads.
 - Rows tap to edit, swipe/full swipe to Delete (a trash icon with no visible
   title, still read as "Delete"), and offer Edit, Move to,
-  Copy to today and Delete in a context menu where eligible. Delete applies
+  Copy to today and Delete in a long-press menu where eligible. The row grows
+  slightly while pressed and never shrinks, and stays visible under the
+  open menu (`ExpandingMenuRow`, not `.contextMenu`): a deliberate exception to
+  the shared 0.99 press scale. Delete applies
   immediately; a failed request restores the row and offers Retry near the
   action, never an automatic retry. Move highlights the destination row, and
   Copy writes the new row once.
