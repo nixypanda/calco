@@ -5,13 +5,9 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
-import socket
 import sqlite3
 import subprocess
 import tempfile
-import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Iterator
 
@@ -225,25 +221,6 @@ def sqlite_scalar(db_path: Path, sql: str, params: tuple[object, ...] = ()) -> o
         return None if row is None else row[0]
     finally:
         conn.close()
-
-
-def port_listening(port: int, host: str = "127.0.0.1") -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.3)
-        return sock.connect_ex((host, port)) == 0
-
-
-def wait_http(url: str, timeout: float = 30.0) -> tuple[int, str]:
-    deadline = time.monotonic() + timeout
-    last_error: Exception | None = None
-    while time.monotonic() < deadline:
-        try:
-            with urllib.request.urlopen(url, timeout=2.0) as response:
-                return response.status, response.read().decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as exc:
-            last_error = exc
-            time.sleep(0.1)
-    raise AssertionError(f"timed out waiting for {url}: {last_error}")
 
 
 def strip_dot_lines(sql_text: str) -> str:
