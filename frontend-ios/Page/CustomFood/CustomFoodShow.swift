@@ -363,6 +363,10 @@ public extension CustomFoodShow {
             }
             if !food.nutrients.isEmpty {
                 Section {
+                    MacroBreakdown { code in
+                        food.nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }?.amountPer100g
+                    }
+                    .accessibilityIdentifier("library.detail.macros")
                     NutritionTable(rows: food.nutrients.map { nutrient in
                         NutritionTableRow(
                             id: nutrient.code,

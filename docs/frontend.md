@@ -175,6 +175,11 @@ came from; goal data is always scoped to today. Plain `/settings/goals` still
 works. Goals, calendar, and meal-slot settings group under the Diary
 destination in the navigation.
 
+Users set calories, protein and fat; carbs are read-only and take the calories
+those leave, so a goal always adds up. The exact carbs are saved and shown
+rounded to a gram. When protein and fat already use more than the calories, the
+page says so and Save is disabled. `Ui.Stepper` renders each −/+ number field.
+
 ### Library
 
 `Page.Library` renders `/library`, the saved-item landing page. It links to the
@@ -236,9 +241,21 @@ not-found state offers custom-food creation. A `404` gets a barcode-specific
 not-found message; other failures retain the API error message in the error
 banner, while the custom-food action remains available.
 
+`Page.Food.Show` logs a food without scrolling: name and date, one card with
+meal, amount, unit and notes, then the portion's calories and macro split, then
+Log. Up to two quick amounts sit beside the amount (below it on a phone). They
+are the portions the server ranks highest in the last 30 days, or the food's own
+portion when there is no history. A history response that arrives late never
+replaces an amount the user has changed. Everything else nutritional follows the
+Log button.
+
+`View.Nutrients.composition` is the one calories-and-macros block; every screen
+that shows a food's nutrition uses it.
+
 ### Logs
 
-`Page.FoodLog.Entry` supports viewing, editing quantity/unit/meal slot/notes,
+`Page.FoodLog.Entry` uses the same form card, quick amounts and composition as
+logging. It supports viewing, editing quantity/unit/meal slot/notes,
 and deleting a log.
 
 Changing the logged time or swapping the item is out of scope.

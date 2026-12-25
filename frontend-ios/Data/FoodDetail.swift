@@ -196,6 +196,25 @@ func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
     return food.allowedUnits.isEmpty ? units : food.allowedUnits
 }
 
+/// At most two portions to offer beside the amount: the ones logged most, or the
+/// food's own portion before there is any history.
+func quickAmounts(food: FoodDetail?, history: [NutritionQuantity]) -> [NutritionQuantity] {
+    guard let food else { return [] }
+    let used = history.filter { quantity in
+        positiveAmount(quantity.amount) != nil
+            && (food.allowedUnits.isEmpty || food.allowedUnits.contains { $0.code == quantity.unit })
+    }
+    var foodPortions: [NutritionQuantity] = []
+    if let amount = food.defaultQuantity, let unit = food.defaultUnit {
+        foodPortions.append(NutritionQuantity(amount: amount, unit: unit))
+    }
+    if let serving = food.servings.first {
+        foodPortions.append(NutritionQuantity(amount: "1", unit: serving.unit))
+    }
+    var seen = Set<String>()
+    return Array((used.isEmpty ? foodPortions : used).filter { seen.insert($0.described).inserted }.prefix(2))
+}
+
 func positiveAmount(_ raw: String) -> Double? {
     guard let value = CatalogDecimal.parseNonNegative(raw), value > 0 else { return nil }
     return NSDecimalNumber(decimal: value).doubleValue
@@ -257,54 +276,6 @@ func makeEditedLogNutrition(
     return saved.nutrients.map {
         NutrientAmount(code: $0.code, amount: String($0.amountValue * factor), unit: $0.unit)
     }
-}
-
-struct LogNutritionSummary: Equatable, Sendable {
-    let energy: String?
-    let protein: String?
-    let carbs: String?
-    let fat: String?
-    let fiber: String?
-    let nutrients: [NutrientAmount]
-
-    /// A missing measurement is not a measured zero.
-    var energyDisplay: String {
-        energy ?? "—"
-    }
-
-    var proteinDisplay: String {
-        protein ?? "—"
-    }
-
-    var carbsDisplay: String {
-        carbs ?? "—"
-    }
-
-    var fatDisplay: String {
-        fat ?? "—"
-    }
-}
-
-func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNutritionSummary? {
-    guard let nutrients, !nutrients.isEmpty else { return nil }
-
-    func displayed(_ code: String) -> String? {
-        guard let match = nutrients.first(where: {
-            $0.code.caseInsensitiveCompare(code) == .orderedSame
-        }) else { return nil }
-        let trimmed = match.amount.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Double(trimmed), value.isFinite else { return nil }
-        return DisplayNumberFormat.decimal(value)
-    }
-
-    return LogNutritionSummary(
-        energy: displayed(NutrientCodes.energyKcal),
-        protein: displayed(NutrientCodes.proteinG),
-        carbs: displayed(NutrientCodes.carbsG),
-        fat: displayed(NutrientCodes.fatG),
-        fiber: displayed(NutrientCodes.fiberG),
-        nutrients: nutrients,
-    )
 }
 
 func logNutritionLabel(for code: String) -> String {

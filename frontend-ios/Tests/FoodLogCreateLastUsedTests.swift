@@ -97,12 +97,15 @@ final class FoodLogCreateLastUsedTests {
         FoodUnit(code: code, name: code)
     }
 
-    private func recent(amount: String, unit: String) -> RecentLogItem {
+    private func recent(
+        amount: String, unit: String, topQuantities: [NutritionQuantity] = [],
+    ) -> RecentLogItem {
         RecentLogItem(
             item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
             lastUsedDate: date.addingDays(-1),
             mealSlot: .lunch,
             quantity: NutritionQuantity(amount: amount, unit: unit),
+            topQuantities: topQuantities.map { QuantityLogUsage(quantity: $0, logCount: 1) },
         )
     }
 
@@ -332,7 +335,9 @@ final class FoodLogCreateLastUsedTests {
         let gate = LastUsedGate()
         let service = makeService()
         service.gate = gate
-        service.result = .success(recent(amount: "250", unit: "g"))
+        let usual = NutritionQuantity(amount: "250", unit: "g")
+        let lastUsed = recent(amount: "250", unit: "g", topQuantities: [usual])
+        service.result = .success(lastUsed)
         let requestID = UUID()
         let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
 
@@ -364,8 +369,11 @@ final class FoodLogCreateLastUsedTests {
             $0.notes = "extra sauce"
         }
         await gate.release()
-        await receiveLastUsed(store, result: .success(recent(amount: "250", unit: "g")), requestID: requestID)
+        await receiveLastUsed(store, result: .success(lastUsed), requestID: requestID) {
+            $0.history = [usual]
+        }
 
+        #expect(store.state.quickAmounts == [usual])
         #expect(store.state.amount == "175")
         #expect(store.state.unit == "serving")
         #expect(store.state.mealSlot == .dinner)

@@ -127,6 +127,39 @@ final class MealsTests {
         return state
     }
 
+    @Test func recipeNutritionPrefersTheDeclaredTotalThenSumsIngredients() {
+        func component(_ id: String, _ summary: NutritionSummary?) -> MealComponent {
+            MealComponent(
+                id: id, item: ItemReference(itemType: .product, id: id),
+                quantity: NutritionQuantity(amount: "100", unit: "g"), nutritionSummary: summary,
+            )
+        }
+        let oats = component("a", NutritionSummary(proteinG: "10.5", fatG: "2"))
+        let milk = component("b", NutritionSummary(proteinG: "3.25"))
+        let declared = NutritionSummary(proteinG: "40")
+
+        #expect(Meal(id: "m", name: "M", nutritionSummary: declared, components: [oats]).recipeNutrition == declared)
+        #expect(Meal(id: "m", name: "M", components: [oats, milk]).recipeNutrition
+            == NutritionSummary(proteinG: "13.75", fatG: "2"))
+        #expect(Meal(id: "m", name: "M", components: [oats, component("c", nil)]).recipeNutrition == nil)
+    }
+
+    @Test func savedNutritionHidesOnceItsInputsChange() {
+        var state = readyState()
+        let saved = NutritionSummary(energyKcal: "310", proteinG: "12.5")
+        state.savedNutrition = saved
+        state.baseline = state.currentSnapshot
+        state.name = "Renamed"
+        #expect(state.currentNutrition == saved)
+
+        var rescaled = state
+        rescaled.totalAmount = "1000"
+        #expect(rescaled.currentNutrition == nil)
+
+        state.components[0].amount = "250"
+        #expect(state.currentNutrition == nil)
+    }
+
     private func readyState(name: String = "Soup") -> MealForm.State {
         var state = MealForm.State(context: context, mode: .create)
         state.loadState = .ready
@@ -1307,6 +1340,7 @@ final class MealsTests {
             $0.units = [self.gram]
             $0.name = preciseMeal.name
             $0.notes = preciseMeal.notes ?? ""
+            $0.savedNutrition = preciseMeal.recipeNutrition
             $0.totalAmount = "250.123456"
             $0.totalUnit = "g"
             $0.nextRowID = 2

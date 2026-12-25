@@ -1401,6 +1401,26 @@
         }
       }
     },
+    "diary.yesterday" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
+    },
+    "diary.lastWeekday" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last %@"
+          }
+        }
+      }
+    },
     "diary.today" : {
       "localizations" : {
         "en" : {
@@ -1861,12 +1881,12 @@
         }
       }
     },
-    "foodLog.loggingTo" : {
+    "foodLog.hideKeyboard" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Logging to"
+            "value" : "Hide keyboard"
           }
         }
       }
@@ -2161,6 +2181,16 @@
         }
       }
     },
+    "foodDetail.notes.placeholder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a note"
+          }
+        }
+      }
+    },
     "foodDetail.nutritionPreview" : {
       "foodDetail.pending.banner" : {
         "foodDetail.pending.checkDiary" : {
@@ -2237,6 +2267,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nutrition"
+          }
+        }
+      }
+    },
+    "foodDetail.otherNutrients" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other nutrients"
           }
         }
       }
@@ -2411,16 +2451,6 @@
         }
       }
     },
-    "search.loggingContext" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logging to %@"
-          }
-        }
-      }
-    },
     "search.prompt" : {
       "localizations" : {
         "en" : {
@@ -2507,6 +2537,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Calories (kcal)"
+          }
+        }
+      }
+    },
+    "settings.goals.caloriesHint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kcal, in steps of 50 or type it"
+          }
+        }
+      }
+    },
+    "settings.goals.caloriesPerDay" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calories per day"
+          }
+        }
+      }
+    },
+    "settings.goals.decrease" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decrease %@"
+          }
+        }
+      }
+    },
+    "settings.goals.error.macrosExceedCalories" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protein and fat already use %@ kcal. Lower one of them or raise calories."
+          }
+        }
+      }
+    },
+    "settings.goals.increase" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Increase %@"
+          }
+        }
+      }
+    },
+    "settings.goals.share" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% of calories"
+          }
+        }
+      }
+    },
+    "settings.goals.shareFillsRest" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%%, fills the rest"
           }
         }
       }
@@ -2973,16 +3073,6 @@
         }
       }
     },
-    "search.recents.lastUsed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last used %@"
-          }
-        }
-      }
-    },
     "search.quickAdd" : {
       "localizations" : {
         "en" : {
@@ -3108,7 +3198,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Source date"
+            "value" : "Log from"
           }
         }
       }
@@ -5169,6 +5259,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Searching foods\u2026"
+          }
+        }
+      }
+    },
+    "meals.editor.nutrition" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition for the whole recipe"
           }
         }
       }

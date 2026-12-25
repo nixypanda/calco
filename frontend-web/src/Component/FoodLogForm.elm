@@ -8,9 +8,11 @@ module Component.FoodLogForm exposing
     , applyQuantityDefault
     , createProductLogRequest
     , createUpdateLogRequest
+    , fieldSkeletons
     , fields
     , initLogFormFromFood
     , initLogFormFromLog
+    , quickAmounts
     , setSubmitState
     , update
     )
@@ -21,16 +23,19 @@ import Api.Logs exposing (CreateLogRequest, UpdateLogRequest)
 import Data.FoodLog exposing (FoodLog)
 import Data.ItemRef exposing (ItemType(..))
 import Data.MealSlot as MealSlot exposing (MealSlot(..))
-import Data.Nutrition exposing (Quantity, defaultCode)
+import Data.Nutrition as Nutrition exposing (Quantity, defaultCode)
 import Element exposing (Element)
 import I18n
 import Lib.Date exposing (LocalDate)
+import Lib.ListExtra as ListExtra
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Input as UiInput
+import Ui.Skeleton as Skeleton
+import Ui.Theme exposing (Theme)
 import View.QuantityInput
 
 
@@ -138,6 +143,7 @@ type Msg
     | NotesChanged String
     | ToggleMealSlotDropdown
     | ToggleUnitDropdown
+    | QuickAmountPicked Quantity
 
 
 update : Msg -> Model -> Model
@@ -171,6 +177,13 @@ update msg model =
                 , submitState = clearSubmitFailure model.submitState
             }
 
+        QuickAmountPicked quantity ->
+            applyQuantityDefault quantity
+                { model
+                    | openDropdown = NoDropdownOpen
+                    , submitState = clearSubmitFailure model.submitState
+                }
+
         ToggleMealSlotDropdown ->
             { model
                 | openDropdown =
@@ -190,6 +203,49 @@ update msg model =
                     else
                         UnitDropdownOpen
             }
+
+
+{-| At most two portions to offer beside the amount: the ones logged most, or
+the food's own portion before there is any history.
+-}
+quickAmounts : Maybe ProductDetail -> List Quantity -> List Quantity
+quickAmounts maybeFood history =
+    let
+        isAllowed : Quantity -> Bool
+        isAllowed quantity =
+            case maybeFood of
+                Just food ->
+                    List.isEmpty food.allowedUnits
+                        || List.any (\unit -> unit.code == quantity.unit) food.allowedUnits
+
+                Nothing ->
+                    True
+
+        foodPortions : List Quantity
+        foodPortions =
+            case maybeFood of
+                Just food ->
+                    List.filterMap identity
+                        [ Maybe.map2 Quantity food.defaultQuantity food.defaultUnit
+                        , List.head food.servings
+                            |> Maybe.map (\serving -> Quantity "1" serving.unit)
+                        ]
+
+                Nothing ->
+                    []
+
+        offered : List Quantity
+        offered =
+            case List.filter isAllowed history of
+                [] ->
+                    foodPortions
+
+                used ->
+                    used
+    in
+    offered
+        |> ListExtra.uniqueBy Nutrition.displayQuantityText
+        |> List.take 2
 
 
 clearSubmitFailure : SubmitState -> SubmitState
@@ -258,8 +314,14 @@ setSubmitState submitState model =
 {-| The form controls as a flat list, so a page can place them inside its own
 panel section instead of a standalone card.
 -}
-fields : Env -> Maybe ProductDetail -> List UnitItem -> Model -> List (Element Msg)
-fields env food units model =
+fields :
+    Env
+    -> Maybe ProductDetail
+    -> List UnitItem
+    -> List Quantity
+    -> Model
+    -> List (Element Msg)
+fields env food units history model =
     (case model.submitState of
         SubmitFailed failure ->
             [ Feedback.errorBanner env.theme (submitFailureMessage env.language failure) ]
@@ -281,6 +343,8 @@ fields env food units model =
                 , onUnitChange = UnitChanged
                 , unitOpen = model.openDropdown == UnitDropdownOpen
                 , onUnitToggle = ToggleUnitDropdown
+                , quickAmounts = quickAmounts food history
+                , onQuickAmount = QuickAmountPicked
                 }
            , UiInput.input env.theme
                 { label = I18n.t env.language TidFoodLogNotes
@@ -288,6 +352,16 @@ fields env food units model =
                 , onChange = NotesChanged
                 }
            ]
+
+
+{-| Mirrors `fields`.
+-}
+fieldSkeletons : Theme -> List (Element msg)
+fieldSkeletons theme =
+    [ Skeleton.selectField theme { labelWidth = Element.px 80 }
+    , View.QuantityInput.dropdownSkeleton theme
+    , Skeleton.field theme { labelWidth = Element.px 80 }
+    ]
 
 
 mealSlotDropdown : Env -> Model -> Element Msg

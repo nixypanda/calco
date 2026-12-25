@@ -59,7 +59,7 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
 
 ### Native Diary
 
-- Swipe a row to reveal Delete; also try full swipe and the context-menu
+- Swipe a row to reveal Delete; also try full swipe and the long-press menu
   Delete. One DELETE is sent immediately: the row disappears, totals update and
   Nutrition for that date disables, with no Undo window; use fixture counters.
   A failed DELETE restores the row with Retry and never retries automatically.

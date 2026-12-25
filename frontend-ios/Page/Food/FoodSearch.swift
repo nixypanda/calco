@@ -661,12 +661,6 @@ public extension FoodSearch {
             Text(searchPlaceholder)
         }
 
-        public var contextSubtitle: String {
-            let date = catalog.originDate.diaryDisplayTitle()
-            guard let slot = catalog.originMealSlot else { return date }
-            return "\(date) · \(DiaryLabels.mealSlotName(slot))"
-        }
-
         /// The system search field would take over the top bar on iPad, hiding the
         /// tab menu while focused, and its scope bar pushes the results down when
         /// it appears. The inline field stays put.
@@ -739,7 +733,6 @@ public extension FoodSearch {
         private var scrollContent: some View {
             ScrollView {
                 VStack(spacing: 0) {
-                    loggingContext
                     if catalog.scope != .myMeals, !history.visibleCategorySuggestions.isEmpty {
                         categorySuggestions
                     }
@@ -747,6 +740,18 @@ public extension FoodSearch {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .accessibilityIdentifier("search.screen")
+            .overlay(alignment: .top) {
+                if catalog.isSearching, !catalog.results.isEmpty {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(Spacing.s)
+                        .background(.regularMaterial, in: Circle())
+                        .padding(.top, Spacing.s)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("search.loading.inline")
+                }
+            }
         }
 
         private var scopeOptions: some View {
@@ -860,27 +865,6 @@ public extension FoodSearch {
             } else {
                 store.send(.barcode(action))
             }
-        }
-
-        private var loggingContext: some View {
-            HStack(spacing: Spacing.s) {
-                Label(
-                    String(format: String(localized: "search.loggingContext"), contextSubtitle),
-                    systemImage: "calendar",
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("search.loggingContext")
-                if catalog.isSearching, !catalog.results.isEmpty {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityIdentifier("search.loading.inline")
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.top, Spacing.s)
         }
 
         private var categorySuggestions: some View {
@@ -1171,8 +1155,6 @@ public extension FoodSearch {
                                 .font(.subheadline)
                             Text("Placeholder")
                                 .font(.subheadline)
-                            Text("Placeholder")
-                                .font(.caption)
                         }
                         .padding(.horizontal)
                         .padding(.vertical, Spacing.s)
@@ -1214,15 +1196,6 @@ public extension FoodSearch {
                     Text(item.quantity.described)
                         .numeral(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(
-                        String(
-                            format: String(localized: "search.recents.lastUsed"),
-                            item.lastUsedDate.shortDisplayTitle(),
-                        ),
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal)
                 .padding(.vertical, Spacing.s)

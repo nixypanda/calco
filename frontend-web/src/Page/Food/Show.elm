@@ -16,7 +16,7 @@ module Page.Food.Show exposing
 
 import Api.Client as Client
 import Api.Foods as Foods exposing (ProductDetail, UnitItem)
-import Api.Logs exposing (CreateLogRequest, RecentItemsResponse)
+import Api.Logs exposing (CreateLogRequest, RecentItem, RecentItemsResponse)
 import Component.FoodLogForm as FoodLogForm
 import Data.FoodLog exposing (FoodLog)
 import Data.LocalCtx exposing (LocalCtx)
@@ -25,7 +25,7 @@ import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
-import Lib.Date exposing (LocalDate)
+import Lib.Date as LocalDate exposing (LocalDate)
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.Common as UiCommon
@@ -54,6 +54,7 @@ type Model
 
 type alias LoadFailedModel =
     { productId : String
+    , today : Maybe LocalDate
     , logDate : Maybe LocalDate
     , mealSlot : Maybe MealSlot
     , lookupNote : Maybe String
@@ -63,23 +64,26 @@ type alias LoadFailedModel =
 
 type alias LoadingModel =
     { productId : String
+    , today : Maybe LocalDate
     , logDate : Maybe LocalDate
     , mealSlot : Maybe MealSlot
     , food : Maybe ProductDetail
     , units : Maybe (List UnitItem)
-    , lastUsedDefault : Maybe Nutrition.Quantity
+    , lastUsed : Maybe RecentItem
     , lookupNote : Maybe String
     }
 
 
 type alias LoadedModel =
     { productId : String
+    , today : Maybe LocalDate
     , logDate : Maybe LocalDate
     , mealSlot : Maybe MealSlot
     , food : ProductDetail
     , units : List UnitItem
     , form : FoodLogForm.Model
-    , lastUsedDefault : Maybe Nutrition.Quantity
+    , quantityEdited : Bool
+    , lastUsed : Maybe RecentItem
     , lookupNote : Maybe String
     }
 
@@ -98,15 +102,22 @@ type OutMsg
     | SessionExpired
 
 
-init : String -> Maybe LocalDate -> Maybe MealSlot -> Maybe String -> ( Model, OutMsg )
-init productId logDate mealSlot lookupNote =
+init :
+    Maybe LocalDate
+    -> String
+    -> Maybe LocalDate
+    -> Maybe MealSlot
+    -> Maybe String
+    -> ( Model, OutMsg )
+init today productId logDate mealSlot lookupNote =
     ( Loading
         { productId = productId
+        , today = today
         , logDate = logDate
         , mealSlot = mealSlot
         , food = Nothing
         , units = Nothing
-        , lastUsedDefault = Nothing
+        , lastUsed = Nothing
         , lookupNote = lookupNote
         }
     , RequestInitialData productId
@@ -201,8 +212,9 @@ update msg model =
             else
                 case result of
                     Ok response ->
-                        ( applyLastUsedDefault (List.head response.items |> Maybe.map .quantity)
-                            model
+                        ( List.head response.items
+                            |> Maybe.map (\item -> setLastUsed item model)
+                            |> Maybe.withDefault model
                         , Cmd.none
                         , NoOp
                         )
@@ -217,7 +229,11 @@ update msg model =
         FormMsg subMsg ->
             case model of
                 Loaded loaded ->
-                    ( Loaded { loaded | form = FoodLogForm.update subMsg loaded.form }
+                    ( Loaded
+                        { loaded
+                            | form = FoodLogForm.update subMsg loaded.form
+                            , quantityEdited = loaded.quantityEdited || editsQuantity subMsg
+                        }
                     , Cmd.none
                     , NoOp
                     )
@@ -300,7 +316,11 @@ update msg model =
                 LoadFailed failed ->
                     let
                         ( loading, outMsg ) =
-                            init failed.productId failed.logDate failed.mealSlot failed.lookupNote
+                            init failed.today
+                                failed.productId
+                                failed.logDate
+                                failed.mealSlot
+                                failed.lookupNote
                     in
                     ( loading, Cmd.none, outMsg )
 
@@ -350,8 +370,7 @@ setLoadedFood food model =
                 { loaded
                     | food = food
                     , form =
-                        formWithLastUsedDefault loaded.lastUsedDefault
-                            (FoodLogForm.initLogFormFromFood loaded.mealSlot food)
+                        initialForm loaded.lastUsed loaded.mealSlot food
                 }
 
         LoadFailed _ ->
@@ -377,14 +396,15 @@ completeLoading loading =
         ( Just food, Just units ) ->
             Loaded
                 { productId = loading.productId
+                , today = loading.today
                 , logDate = loading.logDate
                 , mealSlot = loading.mealSlot
                 , food = food
                 , units = units
                 , form =
-                    formWithLastUsedDefault loading.lastUsedDefault
-                        (FoodLogForm.initLogFormFromFood loading.mealSlot food)
-                , lastUsedDefault = loading.lastUsedDefault
+                    initialForm loading.lastUsed loading.mealSlot food
+                , quantityEdited = False
+                , lastUsed = loading.lastUsed
                 , lookupNote = loading.lookupNote
                 }
 
@@ -392,33 +412,57 @@ completeLoading loading =
             Loading loading
 
 
-applyLastUsedDefault : Maybe Nutrition.Quantity -> Model -> Model
-applyLastUsedDefault maybeQuantity model =
-    case maybeQuantity of
-        Nothing ->
+{-| The history can arrive after the form is on screen. It only replaces a
+portion nobody has touched, never one being typed or sent.
+-}
+setLastUsed : RecentItem -> Model -> Model
+setLastUsed item model =
+    case model of
+        Loading loading ->
+            Loading { loading | lastUsed = Just item }
+
+        Loaded loaded ->
+            Loaded
+                { loaded
+                    | lastUsed = Just item
+                    , form =
+                        if loaded.quantityEdited || isSubmitting loaded.form then
+                            loaded.form
+
+                        else
+                            FoodLogForm.applyQuantityDefault item.quantity loaded.form
+                }
+
+        LoadFailed _ ->
             model
 
-        Just quantity ->
-            case model of
-                Loading loading ->
-                    Loading { loading | lastUsedDefault = Just quantity }
 
-                Loaded loaded ->
-                    Loaded
-                        { loaded
-                            | lastUsedDefault = Just quantity
-                            , form = FoodLogForm.applyQuantityDefault quantity loaded.form
-                        }
+editsQuantity : FoodLogForm.Msg -> Bool
+editsQuantity msg =
+    case msg of
+        FoodLogForm.AmountChanged _ ->
+            True
 
-                LoadFailed _ ->
-                    model
+        FoodLogForm.UnitChanged _ ->
+            True
+
+        FoodLogForm.QuickAmountPicked _ ->
+            True
+
+        _ ->
+            False
 
 
-formWithLastUsedDefault : Maybe Nutrition.Quantity -> FoodLogForm.Model -> FoodLogForm.Model
-formWithLastUsedDefault maybeQuantity form =
-    case maybeQuantity of
-        Just quantity ->
-            FoodLogForm.applyQuantityDefault quantity form
+initialForm : Maybe RecentItem -> Maybe MealSlot -> ProductDetail -> FoodLogForm.Model
+initialForm lastUsed mealSlot food =
+    let
+        form : FoodLogForm.Model
+        form =
+            FoodLogForm.initLogFormFromFood mealSlot food
+    in
+    case lastUsed of
+        Just item ->
+            FoodLogForm.applyQuantityDefault item.quantity form
 
         Nothing ->
             form
@@ -440,6 +484,7 @@ loadFailed error model =
         Loading loading ->
             LoadFailed
                 { productId = loading.productId
+                , today = loading.today
                 , logDate = loading.logDate
                 , mealSlot = loading.mealSlot
                 , lookupNote = loading.lookupNote
@@ -449,6 +494,7 @@ loadFailed error model =
         Loaded loaded ->
             LoadFailed
                 { productId = loaded.productId
+                , today = loaded.today
                 , logDate = loaded.logDate
                 , mealSlot = loaded.mealSlot
                 , lookupNote = loaded.lookupNote
@@ -537,38 +583,44 @@ loadedView env loaded =
         nutrients : List Nutrition.NutrientAmount
         nutrients =
             foodNutrientsForDisplay food form
-
-        categories : List (Element Msg)
-        categories =
-            View.Product.foodCategories env.theme food
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ Maybe.withDefault Element.none
             (Maybe.map (Feedback.infoBanner env.theme) loaded.lookupNote)
-        , Surface.panel env.theme
-            { header =
-                Just (View.Product.foodHeaderElement env food [])
-            , sections =
-                (if List.isEmpty categories then
-                    []
-
-                 else
-                    [ { title = Nothing, body = categories } ]
-                )
-                    ++ [ { title =
-                            Just
-                                (Typography.subsectionTitle env.theme
-                                    (I18n.t env.language TidFoodShowPortion)
-                                )
-                         , body =
-                            List.map (Element.map FormMsg)
-                                (FoodLogForm.fields env (Just food) loaded.units form)
-                         }
-                       ]
-            , footer = Just (submitActionView env form)
+        , View.Product.foodHeaderElement env food [ Just (logDateText env loaded) ]
+        , Surface.section env.theme
+            { header = Nothing
+            , body =
+                List.map (Element.map FormMsg)
+                    (FoodLogForm.fields env
+                        (Just food)
+                        loaded.units
+                        (loaded.lastUsed
+                            |> Maybe.map (.topQuantities >> List.map .quantity)
+                            |> Maybe.withDefault []
+                        )
+                        form
+                    )
+            , footer = Nothing
             }
-        , View.Nutrients.nutritionCard env nutrients
+        , View.Nutrients.compositionCard env nutrients
+        , submitActionView env form
+        , View.Nutrients.otherNutrientsCard env nutrients
         ]
+
+
+logDateText : Env -> LoadedModel -> String
+logDateText env loaded =
+    case loaded.logDate of
+        Just date ->
+            if loaded.today == Just date then
+                I18n.t env.language TidDiaryToday
+
+            else
+                LocalDate.display env.language date
+
+        Nothing ->
+            I18n.t env.language TidDiaryToday
 
 
 submitActionView : Env -> FoodLogForm.Model -> Element Msg
@@ -590,16 +642,15 @@ foodNutrientsForDisplay food form =
     Nutrition.nutrientsForQuantity { amount = form.amount, unit = form.unit }
         food.servings
         food.nutrients
-        |> Maybe.withDefault (View.Product.foodNutrientsPer100g food)
+        |> Maybe.withDefault []
 
 
 {-| The page body below `contentView`'s column. `Page.bootstrapView` calls the
 same function with the route-known `lookup_note`, so the banner is present in
 both the initial skeleton and the page's own loading state.
 
-The skeleton represents the no-category food: the optional category section is
-not invented while loading. A food with categories pushes the portion section
-and everything below it down; that shift is documented as variable content.
+Quick amounts and the other nutrients depend on the food, so neither is invented
+while loading.
 
 -}
 skeletonView : Env -> Maybe String -> Element msg
@@ -611,24 +662,11 @@ skeletonView env lookupNote =
         [ responsiveHeaderSkeleton env
         , Maybe.withDefault Element.none
             (Maybe.map (Feedback.infoBanner env.theme) lookupNote)
-        , Surface.panel env.theme
-            { header = Just (foodHeaderSkeleton env.theme)
-            , sections =
-                [ { title =
-                        Just
-                            (Skeleton.elLine env.theme
-                                { size = Typography.sizeCardTitle, width = Element.fill }
-                            )
-                  , body =
-                        [ Skeleton.selectField env.theme { labelWidth = Element.px 80 }
-                        , quantitySkeleton env.theme
-                        , Skeleton.field env.theme { labelWidth = Element.px 80 }
-                        ]
-                  }
-                ]
-            , footer = Just (Skeleton.button env.theme)
-            }
-        , View.Nutrients.skeletonCard env
+        , foodHeaderSkeleton env.theme
+        , Surface.section env.theme
+            { header = Nothing, body = FoodLogForm.fieldSkeletons env.theme, footer = Nothing }
+        , View.Nutrients.compositionSkeletonCard env
+        , Skeleton.button env.theme
         ]
 
 
@@ -653,20 +691,6 @@ foodHeaderSkeleton theme =
             ]
         , actions = []
         }
-
-
-{-| Mirrors `View.QuantityInput.dropdown`: an amount text field above a unit
-dropdown, separated by the same 12px column spacing.
--}
-quantitySkeleton : Theme -> Element msg
-quantitySkeleton theme =
-    Element.column
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
-        ]
-        [ Skeleton.field theme { labelWidth = Element.px 80 }
-        , Skeleton.selectField theme { labelWidth = Element.px 80 }
-        ]
 
 
 responsiveHeaderSkeleton : Env -> Element msg

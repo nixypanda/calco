@@ -61,6 +61,10 @@ The four roles are shared. In CalCo:
   Returning keeps the date, slot or query.
 - Settings is a root list of Daily goals, Meal slots and API keys drill-downs,
   with server information and Sign out. The root has no Save. Sign out confirms.
+- Daily goals sets calories, protein and fat by −/+ or typing. Carbs are
+  read-only and take the calories those leave, so a goal always adds up; the
+  exact value is saved and shown rounded to a gram. When protein and fat already
+  use more than the calories, the form says so and Save is disabled.
 - Meal ingredient search is a child page. Editors also guard the exit while saving.
 - Library Foods and Meals are searchable. List swipe Delete always confirms;
   Meals also offers swipe Edit. Library Meals uses the sidebar layout below,
@@ -114,14 +118,29 @@ The four roles are shared. In CalCo:
   month calendar sheet, with per-day macro rings and compact calories, today's
   outline, disabled future days, and "Load earlier" in six-month chunks. Keep
   the single accessible skeleton while a day loads.
-- Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
-  Copy to today and Delete in a context menu where eligible. Delete applies
+- Rows tap to edit, swipe/full swipe to Delete (a trash icon with no visible
+  title, still read as "Delete"), and offer Edit, Move to,
+  Copy to today and Delete in a long-press menu where eligible. The row grows
+  slightly while pressed and never shrinks, and stays visible under the
+  open menu (`ExpandingMenuRow`, not `.contextMenu`): a deliberate exception to
+  the shared 0.99 press scale. Delete applies
   immediately; a failed request restores the row and offers Retry near the
   action, never an automatic retry. Move highlights the destination row, and
   Copy writes the new row once.
 - Keep slot recents separate from repeat. Quantity shortcuts should expose the
   portion and unit; the row itself should still let the user review and edit.
   Keep search and the selected date/slot intact when a logging task is canceled.
+- Logging a food never needs a manual scroll at default text sizes: food and
+  day, then one card with meal, amount with its unit, at most two quick amounts
+  and notes, then calories and macros, with Log pinned above the keypad. The
+  form scrolls itself where needed to keep nutrition in view while the amount is
+  typed. Other nutrients and servings come below. On iPhone the amount opens
+  focused with its text selected, and any filled-in amount is replaced by the
+  next keystroke. Editing a log uses the same form and nutrition cards.
+- Quick amounts are the two portions logged most, limited to units the food
+  still has, or the food's own portion before there is any history.
+- `MacroBreakdown` is the only macro summary: bar, then protein, carbs and fat
+  with their percent of calories and grams.
 - Loading, failure, and empty states must be distinguishable. Keep retry near
   the affected action and preserve the entered quantity and notes. Retry is an
   explicit user action; it reuses the same idempotency key so it cannot create

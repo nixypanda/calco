@@ -110,10 +110,12 @@ final class SettingsTabTests {
     private func editGoals(_ store: TestStore<SettingsTab.State, SettingsTab.Action>, id: StackElementID) async {
         await store.send(.path(.element(id: id, action: .goals(.goalFieldChanged(.calories, "2275"))))) {
             $0.path[id: id, case: \.goals]?.goalTexts.calories = "2275"
+            $0.path[id: id, case: \.goals]?.goalTexts.carbs = "261.25"
             $0.path[id: id, case: \.goals]?.goalSave = .idle
         }
         await store.send(.path(.element(id: id, action: .goals(.goalFieldChanged(.fat, "75"))))) {
             $0.path[id: id, case: \.goals]?.goalTexts.fat = "75"
+            $0.path[id: id, case: \.goals]?.goalTexts.carbs = "250"
         }
     }
 
@@ -381,6 +383,7 @@ final class SettingsTabTests {
         let store = makeStore(initial)
         await store.send(.path(.element(id: firstID, action: .goals(.goalFieldChanged(.fat, "75"))))) {
             $0.path[id: firstID, case: \.goals]?.goalTexts.fat = "75"
+            $0.path[id: firstID, case: \.goals]?.goalTexts.carbs = "238.75"
         }
         await store.send(.path(.element(id: secondID, action: .mealSlots(.toggleSlot(.snack, false))))) {
             $0.path[id: secondID, case: \.mealSlots]?.selectedSlots.remove(.snack)

@@ -25,7 +25,7 @@ final class DiaryPagerGestureHandle {
     }
 }
 
-/// Non-interactive marker placed in the background of a live log row's button
+/// Non-interactive marker placed in the background of a live log row's visible
 /// label. Markers register themselves weakly when they enter a window, so a
 /// reused or removed row simply drops out of the collection instead of leaving
 /// a stale stored frame behind.

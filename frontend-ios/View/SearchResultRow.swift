@@ -12,10 +12,10 @@ struct SearchResultRow: View {
                 switch result {
                 case let .product(product, lastUsed):
                     productContent(product)
-                    lastUsedContent(lastUsed)
+                    lastQuantityContent(lastUsed)
                 case let .meal(meal, lastUsed):
                     mealContent(meal)
-                    lastUsedContent(lastUsed)
+                    lastQuantityContent(lastUsed)
                 }
             }
             .padding(.horizontal)
@@ -90,18 +90,11 @@ struct SearchResultRow: View {
     }
 
     @ViewBuilder
-    private func lastUsedContent(_ lastUsed: LastUsed?) -> some View {
+    private func lastQuantityContent(_ lastUsed: LastUsed?) -> some View {
         if let lastUsed {
             Text(lastUsed.quantity.described)
                 .numeral(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(String(
-                format: String(localized: "search.recents.lastUsed"),
-                lastUsed.date.shortDisplayTitle(),
-            ))
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

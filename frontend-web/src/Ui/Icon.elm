@@ -20,6 +20,7 @@ type Icon
     | ChevronUp
     | ChevronDown
     | Plus
+    | Minus
     | Close
     | Check
     | SearchX
@@ -102,6 +103,9 @@ name icon =
 
         Plus ->
             "plus"
+
+        Minus ->
+            "minus"
 
         Close ->
             "close"
@@ -199,6 +203,9 @@ shapes icon =
             [ line [ SvgA.x1 "12", SvgA.y1 "5", SvgA.x2 "12", SvgA.y2 "19" ] []
             , line [ SvgA.x1 "5", SvgA.y1 "12", SvgA.x2 "19", SvgA.y2 "12" ] []
             ]
+
+        Minus ->
+            [ line [ SvgA.x1 "5", SvgA.y1 "12", SvgA.x2 "19", SvgA.y2 "12" ] [] ]
 
         Close ->
             [ line [ SvgA.x1 "6", SvgA.y1 "6", SvgA.x2 "18", SvgA.y2 "18" ] []

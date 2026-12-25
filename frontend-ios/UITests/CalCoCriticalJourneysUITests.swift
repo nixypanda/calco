@@ -1157,41 +1157,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         addFood.tap()
 
-        let context = app.descendants(matching: .any)["search.loggingContext"]
+        let context = app.descendants(matching: .any)["search.screen"]
         XCTAssertTrue(
             context.waitForExistence(timeout: Timeout.long),
             "Add food did not open the shared Search screen.",
         )
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: historicalDate)
-        var displayCalendar = Calendar(identifier: .gregorian)
-        displayCalendar.locale = .current
-        guard let displayDate = displayCalendar.date(from: DateComponents(
-            year: components.year,
-            month: components.month,
-            day: components.day,
-        )) else {
-            XCTFail("Could not build the expected diary display date")
-            return
-        }
-        let expectedContextDate = displayDate.formatted(
-            Date.FormatStyle()
-                .weekday(.wide)
-                .month(.wide)
-                .day(.defaultDigits)
-                .locale(.current),
-        )
-        XCTAssertTrue(
-            context.label.localizedCaseInsensitiveContains(expectedContextDate),
-            "The Search logging context did not carry the captured historical date: "
-                + "\(context.label), expected \(expectedContextDate)",
-        )
-        XCTAssertTrue(context.label.localizedCaseInsensitiveContains("Breakfast"),
-                      "The Search context did not retain the Breakfast slot.")
-        captureVisual("search-logging-context")
+        captureVisual("add-food-search")
 
-        let created = try logRecentAppleUsing50gShortcut()
+        let created = try logRecentAppleUsing50gShortcut(date: "Yesterday", slot: "Breakfast")
         XCTAssertFalse(
-            app.descendants(matching: .any)["search.loggingContext"].exists,
+            app.descendants(matching: .any)["search.screen"].exists,
             "Successful Add food did not return to the Diary root.",
         )
         let row = app.descendants(matching: .any)["diary.log.\(created.id)"]
@@ -1535,14 +1510,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             throw HarnessError(description: "The historical Breakfast Add food control is missing.")
         }
         addFood.tap()
-        let context = app.descendants(matching: .any)["search.loggingContext"]
+        let context = app.descendants(matching: .any)["search.screen"]
         guard context.waitForExistence(timeout: Timeout.long) else {
             throw HarnessError(description: "Add food did not open the shared Search screen.")
         }
-        guard context.label.localizedCaseInsensitiveContains("Breakfast") else {
-            throw HarnessError(description: "Add food lost its captured Breakfast context.")
-        }
-        let created = try logRecentAppleUsing50gShortcut()
+        let created = try logRecentAppleUsing50gShortcut(date: "Yesterday", slot: "Breakfast")
         XCTAssertTrue(
             waitForSummary(logged: 850, remaining: 1150, goal: 2000),
             "The recent portion-sheet log did not reconcile to 850 / 1150 / 2000.",
@@ -1558,7 +1530,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return created
     }
 
-    private func logRecentAppleUsing50gShortcut() throws -> FixtureLog {
+    private func logRecentAppleUsing50gShortcut(date expected: String, slot: String? = nil) throws -> FixtureLog {
         let recent = app.buttons["search.recent.product:qa-apple"]
         guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
             recent.exists && recent.isHittable
@@ -1573,6 +1545,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             throw HarnessError(
                 description: "Tapping the recent apple did not open the portion sheet.\n\(app.debugDescription)",
             )
+        }
+        // The section's identifier replaces its rows' own identifiers.
+        let destination = app.staticTexts.matching(identifier: "foodDetail.header")
+            .matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
+        XCTAssertTrue(destination.waitForExistence(timeout: Timeout.long),
+                      "The log sheet does not show \(expected).\n\(app.debugDescription)")
+        if let slot {
+            let picker = app.buttons["foodDetail.mealSlot.picker"]
+            XCTAssertTrue((picker.label + " " + (picker.value as? String ?? "")).contains(slot),
+                          "The log sheet is not set to \(slot).")
         }
         let amount = app.textFields["foodDetail.amount.field"]
         XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
@@ -1692,6 +1674,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard revealFieldAboveKeyboard(field) else { return false }
+        // A log form's amount is selected on focus, and iOS then offers no
+        // Select All. One Delete empties it; otherwise clear the rest below.
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        let remaining = field.value as? String ?? ""
+        if remaining.isEmpty || remaining == field.placeholderValue {
+            return true
+        }
         let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
         func hittableSelectAllItems() -> [XCUIElement] {
             let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
@@ -2562,7 +2551,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
 
         let picker = app.descendants(matching: .any)[Identifier.calendarSheet]
-        let search = app.descendants(matching: .any)["search.loggingContext"]
+        let search = app.descendants(matching: .any)["search.screen"]
         let review = app.descendants(matching: .any)[Identifier.latestReview]
 
         // Prove each detector can see its screen when a tap actually opens it.
@@ -3084,7 +3073,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func isDiaryScreenReturned() -> Bool {
         let search = searchField()
-        let context = app.descendants(matching: .any)["search.loggingContext"]
+        let context = app.descendants(matching: .any)["search.screen"]
         let diaryList = app.collectionViews["diary.list"]
         return (!search.exists || !search.isHittable)
             && (!context.exists || !context.isHittable)
@@ -3147,7 +3136,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         addFood.tap()
         XCTAssertTrue(
-            app.descendants(matching: .any)["search.loggingContext"]
+            app.descendants(matching: .any)["search.screen"]
                 .waitForExistence(timeout: Timeout.long),
             "Add food did not open Search.",
         )
@@ -3600,13 +3589,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line,
     ) throws {
-        let context = app.descendants(matching: .any)["search.loggingContext"].firstMatch
-        let outside = if context.exists, !context.frame.isEmpty {
-            context.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
-        } else {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.35))
-        }
-        outside.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.35)).tap()
         guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
             !actions.contains { action in
                 self.app.buttons.matching(identifier: action.identifier)
@@ -3934,7 +3917,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func goalFieldValue(_ identifier: String) -> String? {
-        let field = app.textFields.matching(
+        // Carbs are derived, so they are a static text rather than a field.
+        let field = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier ==[c] %@", identifier),
         ).firstMatch
         guard field.exists else { return nil }
@@ -4825,14 +4809,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func openHistoricalFanoutSearch() throws {
         let add = try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories)
         add.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["search.loggingContext"]
+        XCTAssertTrue(app.descendants(matching: .any)["search.screen"]
             .waitForExistence(timeout: Timeout.long))
-        XCTAssertTrue(app.descendants(matching: .any)["search.loggingContext"].label.contains("Breakfast"))
     }
 
     private func returnFromFanoutSearch() throws {
         XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
-        try dismissSearchKeyboardIfNeeded(contentMarker: "search.loggingContext")
+        try dismissSearchKeyboardIfNeeded(contentMarker: "search.screen")
         let backs = app.navigationBars.buttons.matching(
             NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
@@ -4842,8 +4825,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertHistoricalFanout(_ baseline: FanoutBaseline, addedCalories: Int) throws {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.app.collectionViews["diary.list"].isHittable
-                || self.isSignedInDiaryVisible()
+            // The Diary returns scrolled to the tapped slot, so its top summary may be unloaded.
+            self.isDiaryScreenReturned()
         }, "The Diary did not return after the external mutation.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummaryAndCommit(
@@ -5620,7 +5603,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         addFood.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["search.loggingContext"]
+        XCTAssertTrue(app.descendants(matching: .any)["search.screen"]
             .waitForExistence(timeout: Timeout.long), "Add food did not open Search.")
         let searchField = try focusSearchField()
         searchField.typeText("apple")
@@ -5640,6 +5623,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(replaceFieldText(amountField, with: "150"),
                       "The 150 g amount was not retained.")
+        let composition = app.staticTexts["foodDetail.liveNutrition.fat"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            composition.exists && composition.frame.maxY <= self.app.buttons["foodLog.submit"].frame.minY
+        }, "Nutrition is hidden while the amount is typed.\n\(app.debugDescription)")
+        captureVisual("food-log-typing")
         try tapFanoutButton("logForm.keyboard.done")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
             !self.app.keyboards.firstMatch.exists
@@ -5789,7 +5777,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let baseline = try fixtureState()
-        let context = app.descendants(matching: .any)["search.loggingContext"]
+        let context = app.descendants(matching: .any)["search.screen"]
         func openAddFood() throws {
             try XCTUnwrap(scrollToElement(
                 Identifier.addFoodBreakfast,
@@ -7132,10 +7120,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(labelWithoutName.localizedCaseInsensitiveContains("Native QA"),
                       "The recent row did not announce a brand separate from the product name: \(recentLabel)")
         XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("100 g"))
-        let historicalDay = historicalDayDate(fromFixtureToday: baseline.today)
-            .formatted(.dateTime.day().month(.abbreviated).year())
-        XCTAssertTrue(recentLabel.contains(historicalDay),
-                      "The recent row did not show its last-used date: \(recentLabel)")
+        XCTAssertFalse(recentLabel.localizedCaseInsensitiveContains("last used"),
+                       "The recent row still shows its last-used date: \(recentLabel)")
 
         // Recents are available before opening native search. On iPad the
         // empty search presentation can consume an outside tap to close itself.
@@ -7143,7 +7129,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             !self.app.keyboards.firstMatch.exists && recent.exists && recent.isHittable
         }, "Initial recents must be reachable outside the native search presentation.")
-        let created = try logRecentAppleUsing50gShortcut()
+        let created = try logRecentAppleUsing50gShortcut(date: "Today")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
             "The Search keyboard returned after the recent portion sheet closed.",
@@ -7540,7 +7526,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         for scope in ["History", "My Foods", "All", "My Meals"] {
             try selectSearchScope(scope)
-            try dismissSearchKeyboardIfNeeded(contentMarker: "search.loggingContext")
+            try dismissSearchKeyboardIfNeeded(contentMarker: "search.screen")
             let scopeAdd = app.buttons["search.add"]
             XCTAssertTrue(
                 scopeAdd.exists && scopeAdd.isHittable,
@@ -7855,7 +7841,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
 
         // Recents keep the direct sheet quick-log.
-        let created = try logRecentAppleUsing50gShortcut()
+        let created = try logRecentAppleUsing50gShortcut(date: "Today")
         XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
         let afterRecent = try fixtureState()
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
@@ -7903,7 +7889,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Landscape Search did not show the empty detail pane.\n\(app.debugDescription)")
 
         let field = try focusSearchField()
-        field.typeText("apple")
+        field.typeText("native")
         try submitNativeSearch()
         let apple = app.buttons["search.result.qa-apple"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
@@ -7962,7 +7948,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             emptyPane.exists && !form.exists
         }, "Logging beside the results did not return to the empty detail pane.")
-        XCTAssertEqual(searchField().value as? String, "apple", "Logging changed the Search query.")
+        XCTAssertEqual(searchField().value as? String, "native", "Logging changed the Search query.")
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == baseline.logPostAttempts + 1
                 && $0.logCount == baseline.logCount + 1
@@ -8280,7 +8266,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         addFood.tap()
-        let searchContext = app.descendants(matching: .any)["search.loggingContext"].firstMatch
+        let searchContext = app.descendants(matching: .any)["search.screen"].firstMatch
         XCTAssertTrue(
             searchContext.waitForExistence(timeout: Timeout.long),
             "Add food did not open Search in the right pane.",
@@ -8308,7 +8294,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The historical day did not settle at 800 / 1200 / 2000.",
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            !self.app.descendants(matching: .any)["search.loggingContext"].firstMatch.exists
+            !self.app.descendants(matching: .any)["search.screen"].firstMatch.exists
                 && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
         }, "Changing day did not close Add food and return the day to full width.")
 

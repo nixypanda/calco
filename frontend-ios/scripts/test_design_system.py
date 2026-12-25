@@ -26,7 +26,6 @@ UI_TYPES_BY_FILE = {
     "Notice": ["Notice"],
     "PinnedActionBar": ["PinnedActionBar", "PinnedActionLabel"],
     "NutritionSummaryRow": ["NutritionSummaryRow"],
-    "MacroSummary": ["MacroSummary"],
     "MacroBar": ["MacroBarStyle"],
     "AdaptiveWidth": ["adaptiveContentWidth", "centeredContentWidth"],
     "Sidebar": ["SidebarSplit", "sidebarListStyle", "sidebarSelection"],

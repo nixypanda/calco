@@ -22,7 +22,7 @@ import View.Nutrients as Nutrients
 tests : Test
 tests =
     describe "View.Nutrients"
-        [ test "nutrition card displays amounts at 2dp and macro legend trimmed to 2dp" <|
+        [ test "the nutrition card rounds its composition but not its table" <|
             \_ ->
                 let
                     html : Query.Single ()
@@ -42,11 +42,11 @@ tests =
                     , \_ -> html |> Query.has [ Selector.exactText "2.57" ]
                     , \_ -> html |> Query.has [ Selector.exactText "0.00" ]
                     , \_ -> html |> Query.has [ Selector.exactText "19.37" ]
-                    , \_ -> html |> Query.has [ Selector.exactText "Protein 10.12g" ]
-                    , \_ -> html |> Query.has [ Selector.exactText "Carbs 2.57g" ]
-                    , \_ -> html |> Query.has [ Selector.exactText "Fat 0g" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Protein 80%" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Carbs 20%" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Fat 0%" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "10.123" ]
-                    , \_ -> html |> Query.hasNot [ Selector.exactText "10.1" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "10.1 g" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "2.567" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "2.5" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "19.368" ]

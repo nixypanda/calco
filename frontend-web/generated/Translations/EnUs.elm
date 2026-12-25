@@ -1032,11 +1032,17 @@ enUsTranslations tid =
         TidGoalSettingsCalories ->
             "Calories"
 
-        TidGoalSettingsCarbs ->
-            "Carbs (g)"
+        TidGoalSettingsCaloriesHint ->
+            "kcal, in steps of 50 or type it"
 
-        TidGoalSettingsDailyTargetsTitle ->
-            "Daily targets"
+        TidGoalSettingsCaloriesPerDay ->
+            "Calories per day"
+
+        TidGoalSettingsChangesFromToday ->
+            "Goal changes apply from today; earlier diary days keep the goal that was effective for them."
+
+        TidGoalSettingsDecrease hole0 ->
+            "Decrease " ++ hole0
 
         TidGoalSettingsErrorCaloriesMacros ->
             "Calories must equal protein*4 + carbs*4 + fat*9."
@@ -1047,17 +1053,29 @@ enUsTranslations tid =
         TidGoalSettingsErrorInvalidNumbers ->
             "Enter valid numbers for all goal fields."
 
+        TidGoalSettingsErrorMacrosExceedCalories hole0 ->
+            "Protein and fat already use " ++ hole0 ++ " kcal. Lower one of them or raise calories."
+
         TidGoalSettingsErrorMacrosNonNegative ->
             "Protein, carbs, and fat must be 0 or greater."
 
         TidGoalSettingsFat ->
             "Fat (g)"
 
+        TidGoalSettingsIncrease hole0 ->
+            "Increase " ++ hole0
+
         TidGoalSettingsProtein ->
             "Protein (g)"
 
         TidGoalSettingsSave ->
             "Save goals"
+
+        TidGoalSettingsShare hole0 ->
+            hole0 ++ "% of calories"
+
+        TidGoalSettingsShareFillsRest hole0 ->
+            hole0 ++ "%, fills the rest"
 
         TidGoalSettingsStatusDefaultAfter hole0 ->
             "Using backend defaults after " ++ hole0 ++ "."
@@ -1218,6 +1236,9 @@ enUsTranslations tid =
         TidNutrientCarbohydrates ->
             "Carbohydrates"
 
+        TidNutrientCarbs ->
+            "Carbs"
+
         TidNutrientCholesterol ->
             "Cholesterol"
 
@@ -1239,15 +1260,6 @@ enUsTranslations tid =
         TidNutrientIron ->
             "Iron"
 
-        TidNutrientLegendCarbs hole0 ->
-            "Carbs " ++ hole0 ++ "g"
-
-        TidNutrientLegendFat hole0 ->
-            "Fat " ++ hole0 ++ "g"
-
-        TidNutrientLegendProtein hole0 ->
-            "Protein " ++ hole0 ++ "g"
-
         TidNutrientMagnesium ->
             "Magnesium"
 
@@ -1256,6 +1268,9 @@ enUsTranslations tid =
 
         TidNutrientNutrition ->
             "Nutrition"
+
+        TidNutrientOther ->
+            "Other nutrients"
 
         TidNutrientPhosphorus ->
             "Phosphorus"

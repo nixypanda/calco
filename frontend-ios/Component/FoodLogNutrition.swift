@@ -1,10 +1,78 @@
 import SwiftUI
+import UIKit
 
-/// Nutrition for the quantity being logged or edited: calories and macros
-/// first, then every other nutrient the food has.
-struct FoodLogNutrition: View {
+/// Calories and macros for the quantity being logged or edited. It sits right
+/// under the form so it stays in view while the amount changes, with dashes
+/// rather than a gap while there is no valid amount.
+struct FoodLogComposition: View {
     let nutrients: [NutrientAmount]
     let identifierPrefix: String
+
+    fileprivate static let scrollID = "foodLog.composition"
+
+    var body: some View {
+        Section {
+            MacroBreakdown(showsCalories: true, identifierPrefix: identifierPrefix) { code in
+                nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }?.amount
+            }
+            .listRowInsets(.vertical, Spacing.m)
+            .id(Self.scrollID)
+        }
+        .listRowBackground(FamilyPalette.card)
+    }
+}
+
+extension View {
+    /// Keeps `FoodLogComposition` above the keypad while the amount is typed,
+    /// unless that would scroll the amount itself out of view.
+    func keepsCompositionVisible(
+        whileTypingAmount isTyping: Bool, quickAmountCount: Int, isAmountValid: Bool,
+    ) -> some View {
+        modifier(CompositionReveal(
+            isTyping: isTyping, quickAmountCount: quickAmountCount, isAmountValid: isAmountValid,
+        ))
+    }
+}
+
+private struct CompositionReveal: ViewModifier {
+    let isTyping: Bool
+    let quickAmountCount: Int
+    let isAmountValid: Bool
+
+    /// From the top of the amount row to the bottom of the card.
+    @ScaledMetric private var neededHeight: CGFloat = 290
+    @State private var visibleHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+                } action: { _, height in
+                    visibleHeight = height
+                }
+                // Before the keyboard is up, the form still counts the space it will cover.
+                .onReceive(
+                    NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification),
+                ) { _ in reveal(proxy) }
+                .onChange(of: quickAmountCount) { reveal(proxy) }
+                .onChange(of: isAmountValid) { reveal(proxy) }
+        }
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) {
+        // A field scrolled off screen loses focus: iPad landscape and large text leave too little room.
+        guard isTyping, visibleHeight >= neededHeight else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.standard)) {
+            proxy.scrollTo(FoodLogComposition.scrollID, anchor: .bottom)
+        }
+    }
+}
+
+/// Every nutrient `FoodLogComposition` leaves out.
+struct FoodLogOtherNutrients: View {
+    let nutrients: [NutrientAmount]
     let tableIdentifier: String
 
     private static let summarised: Set<String> = [
@@ -12,33 +80,17 @@ struct FoodLogNutrition: View {
     ]
 
     var body: some View {
-        if let summary = makeLogNutritionSummary(from: nutrients) {
+        if !rows.isEmpty {
             Section {
-                MacroSummary(
-                    items: [
-                        (label: String(localized: "meals.nutrient.energy"),
-                         value: "\(summary.energyDisplay) kcal", color: nil),
-                        (label: String(localized: "meals.nutrient.protein"),
-                         value: "\(summary.proteinDisplay) g", color: macroColor(.protein)),
-                        (label: String(localized: "meals.nutrient.carbs"),
-                         value: "\(summary.carbsDisplay) g", color: macroColor(.carbs)),
-                        (label: String(localized: "meals.nutrient.fat"),
-                         value: "\(summary.fatDisplay) g", color: macroColor(.fat)),
-                    ],
-                    identifierPrefix: identifierPrefix,
-                    identifierSuffixes: ["energy", "protein", "carbs", "fat"],
-                )
-                if !otherRows.isEmpty {
-                    NutritionTable(rows: otherRows, accessibilityScope: tableIdentifier)
-                }
+                NutritionTable(rows: rows, accessibilityScope: tableIdentifier)
             } header: {
-                Text(String(localized: "foodDetail.nutritionPreview"))
+                Text(String(localized: "foodDetail.otherNutrients"))
             }
             .listRowBackground(FamilyPalette.card)
         }
     }
 
-    private var otherRows: [NutritionTableRow] {
+    private var rows: [NutritionTableRow] {
         nutrients
             .filter { !Self.summarised.contains($0.code.uppercased()) }
             .map {

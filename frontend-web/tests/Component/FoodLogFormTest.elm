@@ -1,9 +1,11 @@
 module Component.FoodLogFormTest exposing (tests)
 
+import Api.Foods exposing (ProductDetail)
 import Component.FoodLogForm as FoodLogForm
 import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.ItemRef as ItemRef
 import Data.MealSlot exposing (MealSlot(..))
+import Data.Nutrition as Nutrition exposing (Quantity)
 import Expect
 import Fuzz
 import Support.Fixtures as Fixtures
@@ -13,7 +15,61 @@ import Test exposing (Test, describe, fuzz, test)
 
 tests : Test
 tests =
-    describe "Component.FoodLogForm" [ amountRequired, payloadBranches, rawPreservation ]
+    describe "Component.FoodLogForm"
+        [ amountRequired, payloadBranches, rawPreservation, quickAmounts ]
+
+
+quickAmounts : Test
+quickAmounts =
+    let
+        food : ProductDetail
+        food =
+            { id = "food-1"
+            , source = "USER"
+            , sourceId = Nothing
+            , visibility = "private"
+            , barcode = Nothing
+            , name = "Yogurt"
+            , brand = Nothing
+            , categories = []
+            , defaultQuantity = Nothing
+            , defaultUnit = Nothing
+            , nutritionSummary = { per100g = Nutrition.emptySummary }
+            , nutrients = []
+            , servings = [ { unit = "cup", gramsPerUnit = "245" } ]
+            , allowedUnits =
+                [ { code = "g", name = "Gram", kind = "mass" }
+                , { code = "cup", name = "Cup", kind = "serving" }
+                ]
+            }
+
+        labels : List Quantity -> List String
+        labels history =
+            FoodLogForm.quickAmounts (Just food) history
+                |> List.map Nutrition.displayQuantityText
+    in
+    describe "quick amounts"
+        [ test "the two most used portions in units the food still allows" <|
+            \_ ->
+                labels
+                    [ Quantity "170" "g"
+                    , Quantity "170.000000" "g"
+                    , Quantity "2" "slice"
+                    , Quantity "1" "cup"
+                    , Quantity "50" "g"
+                    ]
+                    |> Expect.equal [ "170 g", "1 cup" ]
+        , test "the food's serving before there is any usable history" <|
+            \_ ->
+                labels [ Quantity "2" "slice" ] |> Expect.equal [ "1 cup" ]
+        , test "picking one replaces both amount and unit" <|
+            \_ ->
+                FoodLogForm.initLogFormFromFood Nothing food
+                    |> FoodLogForm.update
+                        (FoodLogForm.QuickAmountPicked (Quantity "170" "g"))
+                    |> (\form -> ( form.amount, form.unit ))
+                    |> Expect.equal ( "170", "g" )
+        ]
 
 
 rawPreservation : Test

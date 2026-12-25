@@ -275,6 +275,7 @@ final class WindowRootTests {
                     action: .goals(.goalFieldChanged(.calories, "2275")),
                 )))) {
                     $0.settingsTab.path[id: goalID, case: \.goals]?.goalTexts.calories = "2275"
+                    $0.settingsTab.path[id: goalID, case: \.goals]?.goalTexts.carbs = "261.25"
                 }
                 let draft = store.state.settingsTab.path[id: goalID]
                 await store.send(.diaryTab(.path(.element(

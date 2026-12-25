@@ -28,6 +28,7 @@ public struct MealForm {
         var nextRowID = 1
         var didStartLoad = false
         var baseline: MealFormSnapshot = .empty
+        var savedNutrition: NutritionSummary?
         var searchTokens: [Int: Int] = [:]
         var resolutionTokens: [Int: Int] = [:]
         var activeLoadRequestID: UUID?
@@ -181,6 +182,16 @@ public struct MealForm {
                     )
                 },
             )
+        }
+
+        /// The server scales a recipe's nutrition by both its ingredients and its
+        /// total quantity, so the saved figures are wrong once either changes.
+        var currentNutrition: NutritionSummary? {
+            let current = currentSnapshot
+            guard current.components == baseline.components,
+                  current.totalAmount == baseline.totalAmount,
+                  current.totalUnit == baseline.totalUnit else { return nil }
+            return savedNutrition
         }
 
         mutating func clearTransientMessages() {
@@ -696,6 +707,7 @@ public struct MealForm {
                       state.pendingSaveRequestID == request.requestID else { return .none }
                 state.pendingSaveRequestID = nil
                 state.baseline = state.currentSnapshot
+                state.savedNutrition = meal.recipeNutrition
                 return .send(.delegate(.saved(
                     meal,
                     generation: state.context.generation,
@@ -855,6 +867,7 @@ public struct MealForm {
     private static func apply(_ meal: Meal, to state: inout State) -> [Int] {
         state.name = meal.name
         state.notes = meal.notes ?? ""
+        state.savedNutrition = meal.recipeNutrition
         if let total = meal.totalQuantity,
            !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -1140,6 +1153,15 @@ public extension MealForm {
                     .listRowBackground(FamilyPalette.card)
                 componentsSection
                     .listRowBackground(FamilyPalette.card)
+                if let nutrition = store.currentNutrition {
+                    Section {
+                        MacroBreakdown(summary: nutrition)
+                            .accessibilityIdentifier("meals.editor.macros")
+                    } header: {
+                        Text(String(localized: "meals.editor.nutrition"))
+                    }
+                    .listRowBackground(FamilyPalette.card)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)

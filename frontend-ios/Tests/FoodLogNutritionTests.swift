@@ -47,9 +47,36 @@ final class FoodLogNutritionTests {
         }
     }
 
+    @Test func quickAmountsOfferTheTwoUsualPortionsOrTheFoodsOwn() {
+        func quantity(_ amount: String, _ unit: String) -> NutritionQuantity {
+            NutritionQuantity(amount: amount, unit: unit)
+        }
+        let food = FoodDetail(
+            id: "food-1", name: "Oats", nutrients: [],
+            servings: [FoodServing(unit: "bowl", gramsPerUnit: "50")],
+            allowedUnits: [FoodUnit(code: "g", name: "Gram"), FoodUnit(code: "bowl", name: "Bowl")],
+        )
+        let cases: [(name: String, history: [NutritionQuantity], expected: [NutritionQuantity])] = [
+            ("keeps the ranking and stops at two",
+             [quantity("80", "g"), quantity("1", "bowl"), quantity("50", "g")],
+             [quantity("80", "g"), quantity("1", "bowl")]),
+            ("skips a unit the food no longer has",
+             [quantity("1", "cup"), quantity("80", "g")], [quantity("80", "g")]),
+            ("shows equal portions once",
+             [quantity("80", "g"), quantity("80.0", "g")], [quantity("80", "g")]),
+            ("falls back to a serving", [], [quantity("1", "bowl")]),
+        ]
+        for item in cases {
+            #expect(quickAmounts(food: food, history: item.history) == item.expected, Comment(rawValue: item.name))
+        }
+        #expect(quickAmounts(food: nil, history: [quantity("80", "g")]).isEmpty)
+    }
+
     @Test @MainActor
     func editorPreviewUsesTheLoadedFoodOnceTheAmountChanges() async {
         let food = food
+        let usual = NutritionQuantity(amount: "2", unit: "bowl")
+        let (historyReady, releaseHistory) = AsyncStream<Void>.makeStream()
         let state = FoodLogEntry.State(
             log: DiaryLog(
                 id: "log-1", title: "Oats", quantity: saved.quantity,
@@ -65,10 +92,23 @@ final class FoodLogNutritionTests {
                 updateLog: { _, _, _ in throw DiaryServiceError.unknown },
                 deleteLog: { _, _ in },
                 fetchFood: { _, _ in food },
+                lastUsed: { _, _, _, _ in
+                    for await _ in historyReady {}
+                    return RecentLogItem(
+                        item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+                        lastUsedDate: LocalDiaryDate(year: 2026, month: 11, day: 16), mealSlot: nil,
+                        quantity: usual, topQuantities: [QuantityLogUsage(quantity: usual, logCount: 3)],
+                    )
+                },
             )
         }
         await store.send(.task)
         await store.receive(.foodLoaded(context: state.requestContext, food: food)) { $0.food = food }
+        releaseHistory.finish()
+        await store.receive(.historyLoaded(context: state.requestContext, quantities: [usual])) {
+            $0.history = [usual]
+        }
+        #expect(store.state.amount == "150")
         #expect(store.state.nutritionPreview?.first?.amount == "300.0")
         await store.send(.notesChanged("Late")) { $0.notes = "Late" }
         #expect(store.state.nutritionPreview?.first?.amount == "150.0")
@@ -77,6 +117,11 @@ final class FoodLogNutritionTests {
         #expect(store.state.nutritionPreview?.first?.amount == "50.0")
         await store.send(.amountChanged("abc")) { $0.amount = "abc" }
         #expect(store.state.nutritionPreview == nil)
+        await store.send(.quickAmountSelected(usual)) {
+            $0.amount = "2"
+            $0.unit = "bowl"
+        }
+        #expect(store.state.nutritionPreview?.first?.amount == "100.0")
     }
 
     @Test func decimalCommaIsSentAsAPoint() {

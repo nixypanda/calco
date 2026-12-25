@@ -160,6 +160,13 @@ final class NativeWindowRuntime: ObservableObject {
                     else { throw DiaryServiceError.cancelled }
                     return try await foodDetailService.fetchFoodDetail(id: id)
                 },
+                lastUsed: { context, id, date, slot in
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
+                    return try await foodDetailService.lastUsed(
+                        for: .product(id: id), date: date, mealSlot: slot,
+                    )
+                },
             )
             $0.logUndoClient = .live(
                 client: sessionAuthority.client,

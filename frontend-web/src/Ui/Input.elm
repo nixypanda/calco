@@ -10,6 +10,7 @@ module Ui.Input exposing
     , fieldLabel
     , input
     , numericInput
+    , numericInputBesideSelect
     , numericInputMode
     , optionRow
     , optionRowWithState
@@ -137,6 +138,16 @@ numericInput : Theme -> InputConfig msg -> Element msg
 numericInput theme config =
     textInput theme
         ([ inputMode "decimal", Font.alignLeft ] ++ numeral sizeBody)
+        { config | onChange = config.onChange << Number.normalizeDecimalSeparator }
+
+
+{-| `numericInput` with the label gap of `selectDropdown`, so the two line up on
+one row.
+-}
+numericInputBesideSelect : Theme -> InputConfig msg -> Element msg
+numericInputBesideSelect theme config =
+    textInput theme
+        ([ inputMode "decimal", Font.alignLeft, Element.spacing space4 ] ++ numeral sizeBody)
         { config | onChange = config.onChange << Number.normalizeDecimalSeparator }
 
 

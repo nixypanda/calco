@@ -764,6 +764,8 @@ nutritionView env loaded =
                 , onUnitChange = UnitChanged
                 , unitOpen = input.unitOpen
                 , onUnitToggle = ToggleUnitDropdown
+                , quickAmounts = []
+                , onQuickAmount = .amount >> AmountChanged
                 }
             ]
         , View.Nutrients.preview env loaded.nutrition
@@ -833,7 +835,7 @@ skeletonView env =
             [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
             [ Surface.formSection env.theme
                 (I18n.t env.language TidFoodShowPortion)
-                [ quantitySkeleton env.theme ]
+                [ View.QuantityInput.dropdownSkeleton env.theme ]
             , View.Nutrients.skeletonCard env
             ]
         , Skeleton.bottomActions env.theme { count = 2 }
@@ -886,18 +888,4 @@ componentSkeleton theme =
             [ Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
             , Skeleton.elLine theme { size = Typography.sizeBody, width = Element.fill }
             ]
-        ]
-
-
-{-| Mirrors `View.QuantityInput.dropdown`: an amount text field above a unit
-dropdown, separated by the same 12px column spacing.
--}
-quantitySkeleton : Theme -> Element msg
-quantitySkeleton theme =
-    Element.column
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
-        ]
-        [ Skeleton.field theme { labelWidth = Element.px 80 }
-        , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]

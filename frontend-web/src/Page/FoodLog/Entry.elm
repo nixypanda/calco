@@ -20,7 +20,7 @@ module Page.FoodLog.Entry exposing
 
 import Api.Client as Client
 import Api.Foods as Foods exposing (ProductDetail, UnitItem)
-import Api.Logs exposing (UpdateLogRequest)
+import Api.Logs exposing (RecentItemsResponse, UpdateLogRequest)
 import Component.FoodLogForm as FoodLogForm
 import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.Nutrition as Nutrition
@@ -30,7 +30,6 @@ import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
-import Ui.Chip as Chip
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
@@ -43,7 +42,6 @@ import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
 import View.Nutrients
-import View.Product
 
 
 
@@ -57,7 +55,11 @@ type Model
 
 
 type alias LoadingModel =
-    { logId : String, log : Maybe FoodLog, units : Maybe (List UnitItem) }
+    { logId : String
+    , log : Maybe FoodLog
+    , units : Maybe (List UnitItem)
+    , history : List Nutrition.Quantity
+    }
 
 
 type alias LoadedModel =
@@ -66,6 +68,7 @@ type alias LoadedModel =
     , item : LoadedItem
     , units : List UnitItem
     , form : FoodLogForm.Model
+    , history : List Nutrition.Quantity
     , delete : DeleteState
     }
 
@@ -97,7 +100,9 @@ type alias LoadFailedModel =
 
 init : String -> ( Model, OutMsg )
 init logId =
-    ( Loading { logId = logId, log = Nothing, units = Nothing }, RequestInitialData logId )
+    ( Loading { logId = logId, log = Nothing, units = Nothing, history = [] }
+    , RequestInitialData logId
+    )
 
 
 {-| Only the initial fetch is busy; `LoadFailed` is a settled error state.
@@ -119,6 +124,7 @@ isBusy model =
 type Msg
     = LogLoaded String (Result Client.ApiError FoodLog)
     | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
+    | LastUsedLoaded String (Result Client.ApiError RecentItemsResponse)
     | ProductDetailLoaded (Result Client.ApiError ProductDetail)
     | FormMsg FoodLogForm.Msg
     | SubmitClicked
@@ -149,6 +155,9 @@ loadId msg =
         LogLoaded logId _ ->
             Just logId
 
+        LastUsedLoaded logId _ ->
+            Just logId
+
         _ ->
             Nothing
 
@@ -156,7 +165,7 @@ loadId msg =
 type OutMsg
     = NoOp
     | RequestInitialData String
-    | RequestProductDetail String
+    | RequestProductDetail FoodLog String
     | RequestUpdateLog String UpdateLogRequest
     | RequestDeleteLog String
     | LogUpdated LocalDate
@@ -186,6 +195,23 @@ update msg model =
 
                 Err error ->
                     loadFailure error model
+
+        LastUsedLoaded _ result ->
+            case result of
+                Ok response ->
+                    ( setHistory
+                        (List.concatMap .topQuantities response.items |> List.map .quantity)
+                        model
+                    , Cmd.none
+                    , NoOp
+                    )
+
+                Err error ->
+                    if Client.isUnauthorized error then
+                        ( model, Cmd.none, SessionExpired )
+
+                    else
+                        ( model, Cmd.none, NoOp )
 
         ProductDetailLoaded result ->
             ( updateLoadedItem (applyProductDetail result) model, Cmd.none, NoOp )
@@ -370,6 +396,19 @@ setLoadedUnits units model =
             model
 
 
+setHistory : List Nutrition.Quantity -> Model -> Model
+setHistory history model =
+    case model of
+        Loading loading ->
+            Loading { loading | history = history }
+
+        Loaded loaded ->
+            Loaded { loaded | history = history }
+
+        LoadFailed _ ->
+            model
+
+
 completeLoading : LoadingModel -> Model
 completeLoading loading =
     case ( loading.log, loading.units ) of
@@ -380,6 +419,7 @@ completeLoading loading =
                 , item = initialLoadedItem log
                 , units = units
                 , form = FoodLogForm.initLogFormFromLog log
+                , history = loading.history
                 , delete = DeleteIdle
                 }
 
@@ -508,7 +548,7 @@ itemResolutionOutMsg : FoodLog -> OutMsg
 itemResolutionOutMsg log =
     case log.item of
         FoodLog.ProductLogItem product ->
-            RequestProductDetail product.id
+            RequestProductDetail log product.id
 
         -- Products need servings, nutrients and allowed units the log lacks. A
         -- meal log already carries everything its view renders.
@@ -609,42 +649,38 @@ loadedView env model =
                 AdHocItem _ ->
                     Nothing
 
-        categories : List (Element Msg)
-        categories =
-            itemCategories env.theme model.item
+        maybeNutrients : Maybe (List Nutrition.NutrientAmount)
+        maybeNutrients =
+            nutrientsForDisplay model.item model.log model.form
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ Surface.panel env.theme
-            { header = Just (itemHeaderElement env model)
-            , sections =
-                (if List.isEmpty categories then
-                    []
-
-                 else
-                    [ { title = Nothing, body = categories } ]
-                )
-                    ++ [ { title =
-                            Just
-                                (Typography.subsectionTitle env.theme
-                                    (I18n.t env.language TidFoodShowPortion)
-                                )
-                         , body =
-                            List.map (Element.map FormMsg)
-                                (FoodLogForm.fields env
-                                    maybeFood
-                                    (unitsForItem model)
-                                    model.form
-                                )
-                         }
-                       ]
-            , footer = Just (detailActionsView env model)
+        [ itemHeaderElement env model
+        , Surface.section env.theme
+            { header = Nothing
+            , body =
+                List.map (Element.map FormMsg)
+                    (FoodLogForm.fields env
+                        maybeFood
+                        (unitsForItem model)
+                        model.history
+                        model.form
+                    )
+            , footer = Nothing
             }
-        , case nutrientsForDisplay model.item model.log model.form of
-            Just nutrients ->
-                View.Nutrients.nutritionCard env nutrients
-
-            Nothing ->
-                View.Nutrients.unavailableCard env
+        , maybeNutrients
+            |> Maybe.map (View.Nutrients.compositionCard env)
+            |> Maybe.withDefault (View.Nutrients.unavailableCard env)
+        , saveButton env model
+        , maybeNutrients
+            |> Maybe.map (View.Nutrients.otherNutrientsCard env)
+            |> Maybe.withDefault Element.none
+        , Button.bottomActionButtons env.device
+            env.theme
+            [ { label = I18n.t env.language TidFoodLogDelete
+              , onPress = DeleteClicked
+              , tone = Button.Destructive
+              }
+            ]
         ]
 
 
@@ -730,31 +766,6 @@ itemHeaderElement env model =
         }
 
 
-itemCategories : Theme -> LoadedItem -> List (Element Msg)
-itemCategories theme item =
-    case item of
-        ProductItem (DetailLoaded food) ->
-            if List.isEmpty food.categories then
-                []
-
-            else
-                [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-                    [ View.Product.macroDotGhost, Chip.chips theme food.categories ]
-                ]
-
-        ProductItem (DetailLoading _) ->
-            []
-
-        ProductItem (DetailUnavailable _) ->
-            []
-
-        MealItem _ ->
-            []
-
-        AdHocItem _ ->
-            []
-
-
 itemTitle : Theme -> LoadedItem -> Element msg
 itemTitle theme item =
     case item of
@@ -815,34 +826,19 @@ unitsForItem model =
             model.units
 
 
-detailActionsView : Env -> LoadedModel -> Element Msg
-detailActionsView env model =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-            [ Element.el [ Element.width Element.fill ]
-                (Button.textButtonWithAttributes env.device
-                    env.theme
-                    [ UiCommon.testId "bottom-action" ]
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label = I18n.t env.language TidCommonSave
-                    , onPress = SubmitClicked
-                    , submitState = Just (submitState model)
-                    , submittingLabel = Just (I18n.t env.language TidCommonSaving)
-                    , trailing = Nothing
-                    }
-                )
-            , Element.el [ Element.width Element.fill ]
-                (Button.bottomActionButtons env.device
-                    env.theme
-                    [ { label = I18n.t env.language TidFoodLogDelete
-                      , onPress = DeleteClicked
-                      , tone = Button.Destructive
-                      }
-                    ]
-                )
-            ]
-        ]
+saveButton : Env -> LoadedModel -> Element Msg
+saveButton env model =
+    Button.textButtonWithAttributes env.device
+        env.theme
+        [ UiCommon.testId "action-primary" ]
+        { tone = Button.Primary
+        , width = Button.FullWidth
+        , label = I18n.t env.language TidCommonSave
+        , onPress = SubmitClicked
+        , submitState = Just (submitState model)
+        , submittingLabel = Just (I18n.t env.language TidCommonSaving)
+        , trailing = Nothing
+        }
 
 
 deleteModalView : Env -> LoadedModel -> Maybe (Element Msg)
@@ -861,11 +857,6 @@ deleteModalView env loaded =
 {-| The page body below `contentView`'s column. `Page.bootstrapView` calls the
 same function, so the date-gate and page-local loading frames cannot drift.
 
-The skeleton represents the no-category case: category chips are optional and
-unknown while loading, so a log with categories pushes the portion section and
-the footer down. That shift is documented as variable content; the panel top,
-header band, title line and control heights stay stable.
-
 The subtitle line count comes from the loaded log snapshot when available:
 branded logs reserve two Phone lines, unbranded logs one. The boot path has no log
 snapshot yet and uses the two-line product-with-brand over-approximation; this
@@ -879,24 +870,12 @@ skeletonView env maybeLog =
         , Element.spacing DesignTokens.space16
         ]
         [ responsiveHeaderSkeleton env
-        , Surface.panel env.theme
-            { header = Just (panelHeaderSkeleton env maybeLog)
-            , sections =
-                [ { title =
-                        Just
-                            (Skeleton.elLine env.theme
-                                { size = Typography.sizeCardTitle, width = Element.fill }
-                            )
-                  , body =
-                        [ Skeleton.selectField env.theme { labelWidth = Element.px 80 }
-                        , quantitySkeleton env.theme
-                        , Skeleton.field env.theme { labelWidth = Element.px 80 }
-                        ]
-                  }
-                ]
-            , footer = Just (Skeleton.bottomActions env.theme { count = 2 })
-            }
-        , View.Nutrients.skeletonCard env
+        , panelHeaderSkeleton env maybeLog
+        , Surface.section env.theme
+            { header = Nothing, body = FoodLogForm.fieldSkeletons env.theme, footer = Nothing }
+        , View.Nutrients.compositionSkeletonCard env
+        , Skeleton.button env.theme
+        , Skeleton.bottomActions env.theme { count = 1 }
         ]
 
 
@@ -956,20 +935,6 @@ subtitlePlaceholders env lineCount =
 
     else
         [ line ]
-
-
-{-| Mirrors `View.QuantityInput.dropdown`: an amount text field above a unit
-dropdown, separated by the same 12px column spacing.
--}
-quantitySkeleton : Theme -> Element msg
-quantitySkeleton theme =
-    Element.column
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
-        ]
-        [ Skeleton.field theme { labelWidth = Element.px 80 }
-        , Skeleton.selectField theme { labelWidth = Element.px 80 }
-        ]
 
 
 responsiveHeaderSkeleton : Env -> Element msg

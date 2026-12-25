@@ -1099,6 +1099,6 @@ final class SearchTabTests {
         #expect(foodLog.originDate == date)
         #expect(foodLog.originMealSlot == .dinner)
         #expect(foodLog.initialQuantity == quantity)
-        #expect(foodLog.shortcuts == [quantity])
+        #expect(foodLog.history == [quantity])
     }
 }
