@@ -4812,8 +4812,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertHistoricalFanout(_ baseline: FanoutBaseline, addedCalories: Int) throws {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.app.collectionViews["diary.list"].isHittable
-                || self.isSignedInDiaryVisible()
+            // The Diary returns scrolled to the tapped slot, so its top summary may be unloaded.
+            self.isDiaryScreenReturned()
         }, "The Diary did not return after the external mutation.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummaryAndCommit(
