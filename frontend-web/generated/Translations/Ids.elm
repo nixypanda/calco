@@ -344,15 +344,22 @@ type TranslationId
     | TidFoodShowLogging
     | TidFoodShowPortion
     | TidGoalSettingsCalories
-    | TidGoalSettingsCarbs
+    | TidGoalSettingsCaloriesHint
+    | TidGoalSettingsCaloriesPerDay
+    | TidGoalSettingsChangesFromToday
     | TidGoalSettingsDailyTargetsTitle
+    | TidGoalSettingsDecrease String
     | TidGoalSettingsErrorCaloriesMacros
     | TidGoalSettingsErrorCaloriesPositive
     | TidGoalSettingsErrorInvalidNumbers
+    | TidGoalSettingsErrorMacrosExceedCalories String
     | TidGoalSettingsErrorMacrosNonNegative
     | TidGoalSettingsFat
+    | TidGoalSettingsIncrease String
     | TidGoalSettingsProtein
     | TidGoalSettingsSave
+    | TidGoalSettingsShare String
+    | TidGoalSettingsShareFillsRest String
     | TidGoalSettingsStatusDefaultAfter String
     | TidGoalSettingsStatusDefaultForDate
     | TidGoalSettingsStatusSavedActive
@@ -406,6 +413,7 @@ type TranslationId
     | TidNutrientCalcium
     | TidNutrientCarbRich
     | TidNutrientCarbohydrates
+    | TidNutrientCarbs
     | TidNutrientCholesterol
     | TidNutrientEnergy
     | TidNutrientFat

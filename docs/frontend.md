@@ -175,6 +175,11 @@ came from; goal data is always scoped to today. Plain `/settings/goals` still
 works. Goals, calendar, and meal-slot settings group under the Diary
 destination in the navigation.
 
+Users set calories, protein and fat; carbs are read-only and take the calories
+those leave, so a goal always adds up. The exact carbs are saved and shown
+rounded to a gram. When protein and fat already use more than the calories, the
+page says so and Save is disabled. `Ui.Stepper` renders each −/+ number field.
+
 ### Library
 
 `Page.Library` renders `/library`, the saved-item landing page. It links to the

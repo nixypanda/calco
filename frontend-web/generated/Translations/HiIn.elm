@@ -1032,11 +1032,20 @@ hiInTranslations tid =
         TidGoalSettingsCalories ->
             "कैलोरी"
 
-        TidGoalSettingsCarbs ->
-            "कार्ब्स (g)"
+        TidGoalSettingsCaloriesHint ->
+            "kcal, 50 के चरणों में या टाइप करें"
+
+        TidGoalSettingsCaloriesPerDay ->
+            "प्रतिदिन कैलोरी"
+
+        TidGoalSettingsChangesFromToday ->
+            "लक्ष्य में बदलाव आज से लागू होते हैं; पिछले दिनों में उस समय का लक्ष्य बना रहता है।"
 
         TidGoalSettingsDailyTargetsTitle ->
             "दैनिक लक्ष्य"
+
+        TidGoalSettingsDecrease hole0 ->
+            hole0 ++ " घटाएँ"
 
         TidGoalSettingsErrorCaloriesMacros ->
             "कैलोरी प्रोटीन*4 + कार्ब्स*4 + वसा*9 के बराबर होनी चाहिए।"
@@ -1047,17 +1056,29 @@ hiInTranslations tid =
         TidGoalSettingsErrorInvalidNumbers ->
             "सभी लक्ष्य फ़ील्ड के लिए मान्य संख्याएँ दर्ज करें।"
 
+        TidGoalSettingsErrorMacrosExceedCalories hole0 ->
+            "प्रोटीन और वसा पहले ही " ++ hole0 ++ " kcal लेते हैं। इनमें से एक घटाएँ या कैलोरी बढ़ाएँ।"
+
         TidGoalSettingsErrorMacrosNonNegative ->
             "प्रोटीन, कार्ब्स और वसा 0 या उससे अधिक होने चाहिए।"
 
         TidGoalSettingsFat ->
             "वसा (g)"
 
+        TidGoalSettingsIncrease hole0 ->
+            hole0 ++ " बढ़ाएँ"
+
         TidGoalSettingsProtein ->
             "प्रोटीन (g)"
 
         TidGoalSettingsSave ->
             "लक्ष्य सहेजें"
+
+        TidGoalSettingsShare hole0 ->
+            "कैलोरी का " ++ hole0 ++ "%"
+
+        TidGoalSettingsShareFillsRest hole0 ->
+            hole0 ++ "%, शेष भरता है"
 
         TidGoalSettingsStatusDefaultAfter hole0 ->
             hole0 ++ " के बाद बैकएंड डिफ़ॉल्ट का उपयोग।"
@@ -1217,6 +1238,9 @@ hiInTranslations tid =
 
         TidNutrientCarbohydrates ->
             "कार्बोहाइड्रेट"
+
+        TidNutrientCarbs ->
+            "कार्ब्स"
 
         TidNutrientCholesterol ->
             "कोलेस्ट्रॉल"

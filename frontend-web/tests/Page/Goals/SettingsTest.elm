@@ -1,8 +1,9 @@
 module Page.Goals.SettingsTest exposing (tests)
 
 import Api.Client as Client
-import Data.Goals exposing (GoalSnapshot, GoalSource(..))
+import Data.Goals exposing (GoalSnapshot, GoalSource(..), GoalTargets)
 import Data.LocalCtx exposing (LocalCtx)
+import Element
 import Expect
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
@@ -11,7 +12,10 @@ import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 import Translations.Ids exposing (TranslationId(..))
+import Ui.Stepper as Stepper
 
 
 tests : Test
@@ -20,10 +24,9 @@ tests =
         [ test "a user edits and saves goal targets" <|
             \_ ->
                 loaded
-                    |> step (S.CalorieTargetChanged "2150")
-                    |> step (S.ProteinTargetChanged "170")
-                    |> step (S.CarbsTargetChanged "210")
-                    |> step (S.FatTargetChanged "70")
+                    |> step (S.FieldChanged S.Calories "2150")
+                    |> step (S.FieldChanged S.Protein "170")
+                    |> step (S.FieldChanged S.Fat "70")
                     |> step S.SaveClicked
                     |> step (S.LocalCtxReceived context)
                     |> step (S.SaveCompleted (Ok savedSnapshot))
@@ -38,6 +41,52 @@ tests =
                                     , status = Just savedStatus
                                     , finalOut = S.NoOp
                                     }
+                        )
+        , test "every edit refills carbs so the goal adds up" <|
+            \_ ->
+                loaded
+                    |> step (S.FieldChanged S.Calories "2000")
+                    |> step (S.FieldChanged S.Fat "66.66666")
+                    |> step (S.FieldStepped S.Protein Stepper.Up)
+                    |> step (S.FieldStepped S.Fat Stepper.Down)
+                    |> step S.SaveClicked
+                    |> step (S.LocalCtxReceived context)
+                    |> finish
+                        (\( model, outMsg ) ->
+                            ( fieldsOf model, savedTargets outMsg )
+                                |> Expect.equal
+                                    ( [ "2000", "165", "187.25015", "65.6666" ]
+                                    , Just
+                                        { calorieTarget = 2000
+                                        , proteinTargetG = 165
+                                        , carbsTargetG = 187.25015
+                                        , fatTargetG = 65.6666
+                                        }
+                                    )
+                        )
+        , test "protein and fat above the calories explain themselves and block Save" <|
+            \_ ->
+                loaded
+                    |> step (S.FieldChanged S.Calories "1000")
+                    |> step S.SaveClicked
+                    |> finish
+                        (\( model, outMsg ) ->
+                            Expect.all
+                                [ \_ -> outMsg |> Expect.equal S.NoOp
+                                , \_ -> viewShows (overspentMessage "1270") model
+                                ]
+                                ()
+                        )
+        , test "a cleared field blocks Save, and stepping it recovers" <|
+            \_ ->
+                loaded
+                    |> step (S.FieldChanged S.Calories "")
+                    |> step S.SaveClicked
+                    |> step (S.FieldStepped S.Calories Stepper.Down)
+                    |> finish
+                        (\( model, outMsg ) ->
+                            ( fieldsOf model |> List.head, outMsg )
+                                |> Expect.equal ( Just "50", S.NoOp )
                         )
         , test "6dp targets round-trip through the form on an untouched save" <|
             \_ ->
@@ -102,10 +151,9 @@ tests =
         , test "a failed save keeps edits, retries, and a 401 expires the session" <|
             \_ ->
                 loaded
-                    |> step (S.CalorieTargetChanged "2150")
-                    |> step (S.ProteinTargetChanged "170")
-                    |> step (S.CarbsTargetChanged "210")
-                    |> step (S.FatTargetChanged "70")
+                    |> step (S.FieldChanged S.Calories "2150")
+                    |> step (S.FieldChanged S.Protein "170")
+                    |> step (S.FieldChanged S.Fat "70")
                     |> step S.SaveClicked
                     |> step (S.LocalCtxReceived context)
                     |> step (S.SaveCompleted (Err Client.NetworkError))
@@ -220,6 +268,29 @@ fieldsOf model =
 
         _ ->
             []
+
+
+overspentMessage : String -> String
+overspentMessage used =
+    I18n.en (TidGoalSettingsErrorMacrosExceedCalories used)
+
+
+viewShows : String -> S.Model -> Expect.Expectation
+viewShows text model =
+    S.view ErrorState.viewEnv model
+        |> Element.layout []
+        |> Query.fromHtml
+        |> Query.has [ Selector.text text ]
+
+
+savedTargets : S.OutMsg -> Maybe GoalTargets
+savedTargets outMsg =
+    case outMsg of
+        S.RequestSaveGoal request ->
+            Just request.targets
+
+        _ ->
+            Nothing
 
 
 statusOf : S.Model -> Maybe String

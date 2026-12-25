@@ -2,8 +2,11 @@ module View.Nutrients exposing
     ( NutritionInput
     , NutritionState(..)
     , defaultNutritionInput
+    , legendDot
+    , macroBar
     , macroDot
     , macroDotSmall
+    , macroPercents
     , mapNutritionInput
     , nutrientLabel
     , nutritionCard
@@ -466,7 +469,7 @@ macroBreakdownViewWithLegend legend theme nutrients =
             macroPortions nutrients
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-        [ macroBarRow theme 24 portions, legend portions ]
+        [ macroBar theme portions, legend portions ]
 
 
 type alias MacroPortions =
@@ -480,36 +483,64 @@ macroPortions nutrients =
         totals =
             Nutrition.macroTotals [ { nutrients = nutrients } ]
 
-        pProtein : Int
-        pProtein =
-            round totals.proteinPct
-
-        pCarbs : Int
-        pCarbs =
-            round totals.carbsPct
-
-        pFat : Int
-        pFat =
-            if pProtein + pCarbs > 0 then
-                max 0 (100 - pProtein - pCarbs)
-
-            else
-                round totals.fatPct
+        percents : MacroPercents
+        percents =
+            macroPercents totals
     in
     { protein = totals.protein
     , carbs = totals.carbs
     , fat = totals.fat
-    , proteinPct = pProtein
-    , carbsPct = pCarbs
-    , fatPct = pFat
+    , proteinPct = percents.proteinPct
+    , carbsPct = percents.carbsPct
+    , fatPct = percents.fatPct
     }
 
 
-macroBarRow : Theme -> Int -> MacroPortions -> Element msg
-macroBarRow theme height portions =
+type alias MacroPercents =
+    { proteinPct : Int, carbsPct : Int, fatPct : Int }
+
+
+{-| Whole shares of the macro calories. They add up to 100, or are all 0 when
+there are no macros.
+-}
+macroPercents : { macros | protein : Float, carbs : Float, fat : Float } -> MacroPercents
+macroPercents grams =
+    let
+        kcal : { protein : Float, carbs : Float, fat : Float }
+        kcal =
+            { protein = max 0 grams.protein * 4
+            , carbs = max 0 grams.carbs * 4
+            , fat = max 0 grams.fat * 9
+            }
+
+        total : Float
+        total =
+            kcal.protein + kcal.carbs + kcal.fat
+    in
+    if total > 0 then
+        let
+            protein : Int
+            protein =
+                round (kcal.protein / total * 100)
+
+            carbs : Int
+            carbs =
+                min (100 - protein) (round (kcal.carbs / total * 100))
+        in
+        { proteinPct = protein, carbsPct = carbs, fatPct = 100 - protein - carbs }
+
+    else
+        { proteinPct = 0, carbsPct = 0, fatPct = 0 }
+
+
+macroBar :
+    Theme
+    -> { portions | proteinPct : Int, carbsPct : Int, fatPct : Int }
+    -> Element msg
+macroBar theme portions =
     Element.row
         [ Element.width Element.fill
-        , Element.height (Element.px height)
+        , Element.height (Element.px 24)
         , Background.color theme.divider
         , Border.rounded DesignTokens.radiusPill
         , Element.clip
