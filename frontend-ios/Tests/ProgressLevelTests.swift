@@ -197,7 +197,7 @@ final class ProgressLevelTests {
     @Test func ringoPoseFollowsCaloriesFirst() {
         #expect(pose(0) == .hungry)
         #expect(pose(999, protein: 120) == .hungry)
-        #expect(pose(1000, protein: 119) == .idle)
+        #expect(pose(1000, protein: 119) == .eating)
         #expect(pose(1000, protein: 120) == .strong)
         #expect(pose(2050, protein: 120) == .strong)
         #expect(pose(2051, protein: 120) == .idle)
@@ -214,7 +214,7 @@ final class ProgressLevelTests {
     @Test func ringoPoseStaysCalmWithoutGoalsOrData() {
         for missing in [0.0, -1, .infinity, .nan] {
             #expect(pose(500, protein: 120, target: missing) == .idle, "target \(missing)")
-            #expect(pose(1500, protein: 120, proteinTarget: missing) == .idle, "protein target \(missing)")
+            #expect(pose(1500, protein: 120, proteinTarget: missing) == .eating, "protein target \(missing)")
         }
         #expect(pose(.nan, protein: 120) == .idle)
         #expect(pose(.infinity, protein: 120) == .idle)

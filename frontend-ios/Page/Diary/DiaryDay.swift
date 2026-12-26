@@ -2218,7 +2218,7 @@ public extension DiaryDay {
                     legend
                 }
             } else {
-                HStack(alignment: .center, spacing: Spacing.l) {
+                HStack(alignment: .center, spacing: Spacing.m) {
                     plate
                     legend
                 }
@@ -2226,8 +2226,8 @@ public extension DiaryDay {
         }
 
         private func summaryPlate(_ page: PageContext) -> some View {
-            DiarySummaryPlate(size: 116) {
-                let ringoSize: CGFloat = usesAccessibilityLayout ? 88 : 108
+            DiarySummaryPlate(size: usesAccessibilityLayout ? 116 : 136) {
+                let ringoSize: CGFloat = usesAccessibilityLayout ? 88 : 120
                 if page.isPlaceholder {
                     Circle()
                         .fill(FamilyPalette.track)
@@ -2311,7 +2311,7 @@ public extension DiaryDay {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Spacer(minLength: Spacing.s)
+                Spacer(minLength: 0)
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(macroCurrentText(progress))
                         .numeral(.subheadline, weight: .bold)

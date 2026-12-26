@@ -155,22 +155,21 @@ The four roles are shared. In CalCo:
 - One Home Screen widget (`frontend-ios/Widget/`) in two sizes. Ringo is the
   progress display: his ring is three macro arcs (fat, protein, carbs,
   clockwise from the top) with the real fractions. The small widget
-  (`systemSmall`) draws edge to edge: the eaten calories and a small status
-  line ("N left" or "N over") across the top, eaten grams per macro down the
-  left, and a large Ringo at the lower right holding a second, concentric
-  calorie ring with both hands. He shrinks as he widens, to stay clear of the
-  macro column. The calorie ring fills towards the target, then stays full in
-  the over colour. The medium widget
+  (`systemSmall`) draws edge to edge: the eaten calories with the status line
+  ("N left" or "N over") under them, eaten grams per macro down the left, and a
+  calorie bar along the bottom that Ringo stands on, at 104 of 170. He shrinks
+  as he widens, to stay clear of the macro column. The bar fills towards the
+  target, then stays full in the over colour. Signed out, he is 90. The medium widget
   (`systemMedium`) puts the calories eyebrow, eaten number, status line and one
   12 pt calorie bar on the left, Ringo at 92 on the right, and one labelled row
-  per macro (colour dot, P/C/F, eaten/target grams) on the far right. The
-  medium widget has no calorie ring, and there is no per-macro progress bar. Over goal, the status text
+  per macro (colour dot, P/C/F, eaten/target grams) on the far right. Neither
+  widget has a calorie ring or a per-macro progress bar. Over goal, the status text
   uses the apricot over text (never red) and says "kcal over", so meaning is
   not carried by colour alone.
 - Ringo's mood in the diary and both widgets comes from
   `CalorieStatus.ringoPose` (ringo-spec §6): `hungry` under 50% of calories,
-  `strong` when protein is met between 50% and target, both for today only. In the small widget his
-  hands hold the calorie ring, so only the bib, headband and face show it.
+  from 50% to target `strong` when protein is met and `eating` otherwise, all for
+  today only.
 - Exception: the small widget labels macros by colour dot only, in the fixed
   order protein, carbs, fat. In tinted and clear modes, which flatten colour,
   P/C/F letters replace the dots. The VoiceOver label names every macro in full

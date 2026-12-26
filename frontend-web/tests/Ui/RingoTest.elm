@@ -44,6 +44,7 @@ allPoses =
     , ( Ringo.Celebrate, "celebrate" )
     , ( Ringo.Stuffed, "stuffed" )
     , ( Ringo.Hungry, "hungry" )
+    , ( Ringo.Eating, "eating" )
     , ( Ringo.Strong, "strong" )
     ]
 
@@ -188,6 +189,7 @@ handMatrix =
     , ( Ringo.Celebrate, "translate(34 50)", "translate(166 50) scale(-1 1)" )
     , ( Ringo.Stuffed, "translate(124 141)", "translate(76 141) scale(-1 1)" )
     , ( Ringo.Hungry, "translate(22 126)", "translate(178 126) scale(-1 1)" )
+    , ( Ringo.Eating, "translate(24 132)", "translate(176 132) scale(-1 1)" )
     , ( Ringo.Strong, "translate(24 132)", "translate(180 84) scale(-1 1)" )
     ]
 
@@ -269,6 +271,7 @@ faceMatrix =
     , ( Ringo.Empty, FilledEyes "93", PathMouth smileMouth )
     , ( Ringo.Celebrate, PathEyes happyEye, EllipseMouth "121" )
     , ( Ringo.Stuffed, PathEyes closedEye, PathMouth smileMouth )
+    , ( Ringo.Eating, FilledEyes "95.9", PathMouth smileMouth )
     , ( Ringo.Strong, PathEyes happyEye, EllipseMouth "121" )
     ]
 
@@ -431,6 +434,11 @@ distinctivePoseTests =
                             ]
                 ]
                 ()
+    , test "eating holds one fork, ready for the next bite" <|
+        \_ ->
+            root Theme.light (Ringo.config Ringo.Eating 150)
+                |> Query.find [ Selector.class "ui-ringo-hand-r" ]
+                |> Query.has [ attribute "data-ringo-prop" "table-fork" ]
     , test "strong wears a headband and lifts a dumbbell" <|
         \_ ->
             let

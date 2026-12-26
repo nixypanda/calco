@@ -554,6 +554,7 @@ body {
 
 .ui-ringo--idle .ui-ringo-body,
 .ui-ringo--hungry .ui-ringo-body,
+.ui-ringo--eating .ui-ringo-body,
 .ui-ringo--strong .ui-ringo-body,
 .ui-ringo--empty .ui-ringo-body,
 .ui-ringo--offline .ui-ringo-body,

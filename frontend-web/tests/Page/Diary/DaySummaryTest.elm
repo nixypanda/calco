@@ -225,7 +225,7 @@ tests =
                     , stackedStructureTest "narrow phone" narrowPhoneEnv
                     , summaryStageTest "phone"
                         phoneEnv
-                        { ringo = 108, plate = 116, plateClass = "ui-plate-small" }
+                        { ringo = 120, plate = 136, plateClass = "ui-plate-large" }
                     , summaryStageTest "narrow phone"
                         narrowPhoneEnv
                         { ringo = 88, plate = 96, plateClass = "ui-plate-small" }
@@ -770,7 +770,7 @@ tests =
                     , skeletonStackedTest "tablet" tabletEnv
                     , skeletonStackedTest "phone" phoneEnv
                     , skeletonStackedTest "narrow phone" narrowPhoneEnv
-                    , skeletonPlateSizeTest "phone" phoneEnv 116
+                    , skeletonPlateSizeTest "phone" phoneEnv 136
                     , skeletonPlateSizeTest "narrow phone" narrowPhoneEnv 96
                     ]
                , describe "meal cards"
@@ -1413,10 +1413,10 @@ moodCases =
     [ on today "nothing eaten yet is hungry" 0 0 "hungry"
     , on today "just under 50% is hungry" 999 short "hungry"
     , on today "under 50% stays hungry with protein met" 999 met "hungry"
-    , on today "50% is idle" 1000 short "idle"
+    , on today "50% has him mid-meal" 1000 short "eating"
     , on today "50% with protein met is strong" 1000 met "strong"
     , on today "the top of the target band with protein met is strong" 2050 met "strong"
-    , on today "on target without protein is idle" 2000 short "idle"
+    , on today "on target without protein has him mid-meal" 2000 short "eating"
     , on today "over with protein met is idle" 2051 met "idle"
     , on today "far over with protein met is stuffed" 3050 met "stuffed"
     , on past "a low past day is idle" 600 0 "idle"
@@ -1429,12 +1429,12 @@ moodCases =
       , targets = { targets | calorieTarget = 0 }
       , pose = "idle"
       }
-    , { name = "no protein goal is idle"
+    , { name = "no protein goal has him mid-meal"
       , date = today
       , calories = 1500
       , protein = met
       , targets = { targets | proteinTargetG = 0 }
-      , pose = "idle"
+      , pose = "eating"
       }
     ]
 

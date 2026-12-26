@@ -1129,7 +1129,7 @@ summaryPlateSize env =
         96
 
     else if UiCommon.isSmall env.device then
-        116
+        136
 
     else
         168
@@ -1141,18 +1141,18 @@ summaryRingoSize env =
         88
 
     else if UiCommon.isSmall env.device then
-        108
+        120
 
     else
         156
 
 
-{-| The narrowest stacked row tightens its gap too, since every pixel left over
-belongs to the macro legend.
+{-| The phone row tightens its gap too, since every pixel left over belongs to
+the macro legend.
 -}
 summaryStackedSpacing : Env -> Int
 summaryStackedSpacing env =
-    if env.viewport == Env.NarrowViewport then
+    if UiCommon.isSmall env.device then
         DesignTokens.space12
 
     else
@@ -1160,8 +1160,9 @@ summaryStackedSpacing env =
 
 
 {-| Ringo shows one mood at a time: calories decide, and protein only counts
-from 50% of the calorie target up to the over band. The moods are for today,
-because an older low day may just be one that was never fully logged.
+from 50% of the calorie target up to the over band, where he is otherwise
+mid-meal. The moods are for today, because an older low day may just be one
+that was never fully logged.
 -}
 restingPose :
     { isToday : Bool, targets : GoalTargets, protein : Float }
@@ -1178,7 +1179,7 @@ restingPose { isToday, targets, protein } status =
                 Ringo.Strong
 
             else
-                Ringo.Idle
+                Ringo.Eating
     in
     case status of
         Level.Over _ overKcal ->

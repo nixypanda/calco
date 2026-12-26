@@ -117,5 +117,8 @@ poseTitle pose_ =
         Ringo.Hungry ->
             TidRingoTitleServerError
 
+        Ringo.Eating ->
+            TidRingoTitleServerError
+
         Ringo.Strong ->
             TidRingoTitleServerError

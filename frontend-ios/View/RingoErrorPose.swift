@@ -91,7 +91,7 @@ extension RingoPose {
         case .rateLimited: String(localized: "ringo.title.rateLimited")
         case .maintenance: String(localized: "ringo.title.maintenance")
         case .serverError: String(localized: "ringo.title.serverError")
-        case .idle, .loading, .offline, .empty, .celebrate, .stuffed, .hungry, .strong: nil
+        case .idle, .loading, .offline, .empty, .celebrate, .stuffed, .hungry, .eating, .strong: nil
         }
     }
 }

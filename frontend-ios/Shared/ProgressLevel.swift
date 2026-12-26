@@ -90,7 +90,7 @@ enum CalorieStatus: Equatable, Sendable {
 
     /// Ringo's resting pose for a day (ringo-spec.md §6). He shows one mood at
     /// a time: calories decide, and protein only counts from 50% of the
-    /// calorie target up to the over band. The moods are for today, because an
+    /// calorie target up to the over band, where he is otherwise mid-meal. The moods are for today, because an
     /// older low day may just be one that was never fully logged.
     static func ringoPose(
         calories: (eaten: Double, target: Double),
@@ -108,6 +108,6 @@ enum CalorieStatus: Equatable, Sendable {
         if case .under(.far, _) = status {
             return .hungry
         }
-        return ProgressLevel.level(value: protein.eaten, target: protein.target) == .met ? .strong : .idle
+        return ProgressLevel.level(value: protein.eaten, target: protein.target) == .met ? .strong : .eating
     }
 }

@@ -52,6 +52,7 @@ type Pose
     | Celebrate
     | Stuffed
     | Hungry
+    | Eating
     | Strong
 
 
@@ -1484,6 +1485,16 @@ poseSpec pose =
             , overlays = []
             }
 
+        Eating ->
+            { eyes = Open
+            , mouth = Smile
+            , ringMode = Progress
+            , hands = ( ( 24, 132 ), ( 176, 132 ) )
+            , leftProp = Nothing
+            , prop = Just TableFork
+            , overlays = []
+            }
+
         Strong ->
             { eyes = Happy
             , mouth = Big
@@ -1540,6 +1551,9 @@ poseKey pose =
         Hungry ->
             "hungry"
 
+        Eating ->
+            "eating"
+
         Strong ->
             "strong"
 
@@ -1589,8 +1603,11 @@ poseIndex pose =
         Hungry ->
             13
 
-        Strong ->
+        Eating ->
             14
+
+        Strong ->
+            15
 
 
 {-| Deterministic blink period and phase: no random numbers in Elm views.

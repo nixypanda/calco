@@ -8,7 +8,7 @@ import SwiftUI
 
 // MARK: - Contract
 
-/// The 15 Ringo poses from `ringo-spec.md` §3, in spec order.
+/// The Ringo poses from `ringo-spec.md` §3 and §6, in spec order.
 enum RingoPose: String, CaseIterable, Sendable {
     case idle
     case loading
@@ -24,6 +24,7 @@ enum RingoPose: String, CaseIterable, Sendable {
     case celebrate
     case stuffed
     case hungry
+    case eating
     case strong
 }
 
@@ -46,13 +47,6 @@ enum RingoBody: Equatable, Sendable {
     case fat(Double)
 }
 
-/// A second progress ring around the first, held by both hands. It follows the
-/// body, so the two rings stay concentric when Ringo is wide or sitting down.
-struct RingoHeldRing: Equatable, Sendable {
-    let progress: Double
-    let color: Color
-}
-
 // MARK: - View
 
 /// Draws Ringo. Decorative for accessibility: adjacent text carries the
@@ -62,7 +56,6 @@ struct RingoView: View {
     let size: CGFloat
     private let ring: RingoRing
     private let ringoBody: RingoBody
-    private let heldRing: RingoHeldRing?
     private let tracksOpacity: Double
     private let animated: Bool
 
@@ -75,7 +68,6 @@ struct RingoView: View {
         size: CGFloat,
         ring: RingoRing = .decorative,
         body: RingoBody = .normal,
-        heldRing: RingoHeldRing? = nil,
         tracksOpacity: Double = 1,
         animated: Bool = true,
     ) {
@@ -83,7 +75,6 @@ struct RingoView: View {
         self.size = size
         self.ring = ring
         ringoBody = body
-        self.heldRing = heldRing
         self.tracksOpacity = tracksOpacity
         self.animated = animated
     }
@@ -100,7 +91,6 @@ struct RingoView: View {
                         pose: pose,
                         ring: ring,
                         ringoBody: ringoBody,
-                        heldRing: heldRing,
                         tracksOpacity: tracksOpacity,
                         size: size,
                         colorScheme: colorScheme,
@@ -117,7 +107,6 @@ struct RingoView: View {
                     pose: pose,
                     ring: ring,
                     ringoBody: ringoBody,
-                    heldRing: heldRing,
                     tracksOpacity: tracksOpacity,
                     size: size,
                     colorScheme: colorScheme,
@@ -139,9 +128,6 @@ enum RingoMetrics {
     static let ringRadius: CGFloat = 62
     static let ringWidth: CGFloat = 12
     static let ringDiameter: CGFloat = ringRadius * 2
-    /// The idle hands' distance from the ring centre, so the ring runs through both.
-    static let heldRingRadius: CGFloat = 81
-    static let heldRingWidth: CGFloat = 11
     static let ringCenter = UnitPoint(x: 0.5, y: 0.52)
     static let bodyAnchor = UnitPoint(x: 0.5, y: 0.88)
     static let eyesAnchor = UnitPoint(x: 0.5, y: 0.49)
@@ -153,7 +139,6 @@ private struct RingoCanvas: View {
     let pose: RingoPose
     let ring: RingoRing
     let ringoBody: RingoBody
-    let heldRing: RingoHeldRing?
     let tracksOpacity: Double
     let size: CGFloat
     let colorScheme: ColorScheme
@@ -161,7 +146,7 @@ private struct RingoCanvas: View {
     let isAnimating: Bool
 
     private var figureTransform: RingoFigureTransform {
-        RingoGeometry.figureTransform(pose: pose, body: ringoBody, holdsRing: heldRing != nil)
+        RingoGeometry.figureTransform(pose: pose, body: ringoBody)
     }
 
     var body: some View {
@@ -171,7 +156,7 @@ private struct RingoCanvas: View {
             if isNapping, RingoGeometry.showsLegs(size: size) {
                 RingoSoles()
             }
-            RingoOverlayLayer(frame: overlayFrame, isNapping: isNapping, isAnimating: isAnimating)
+            RingoOverlayLayer(frame: frame, isNapping: isNapping, isAnimating: isAnimating)
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
         .scaleEffect(size / RingoMetrics.canvas, anchor: .topLeading)
@@ -180,14 +165,6 @@ private struct RingoCanvas: View {
 
     private var isNapping: Bool {
         RingoGeometry.isNapping(pose)
-    }
-
-    /// The held ring reaches the corner where the nap's Zs float.
-    private var overlayFrame: RingoFrame {
-        guard isNapping, heldRing != nil else { return frame }
-        var frame = frame
-        frame.overlays.remove(.zs)
-        return frame
     }
 
     private var ground: some View {
@@ -214,16 +191,8 @@ private struct RingoCanvas: View {
         RingoPalette.track(for: colorScheme).opacity(tracksOpacity)
     }
 
-    private var hands: (left: CGPoint, right: CGPoint) {
-        guard heldRing != nil else { return pose.hands }
-        return isNapping ? RingoGeometry.napGrip : RingoPose.idle.hands
-    }
-
     private var shell: some View {
         ZStack(alignment: .topLeading) {
-            if let heldRing {
-                RingoHeldRingView(ring: heldRing, track: track)
-            }
             if RingoGeometry.showsRingAndFace(size: size) {
                 RingoRingView(
                     pose: pose,
@@ -274,18 +243,18 @@ private struct RingoCanvas: View {
             if RingoGeometry.showsHands(size: size) {
                 RingoHand(
                     side: .left,
-                    origin: hands.left,
-                    motion: heldRing == nil ? frame.leftHand : RingoHandFrame(),
-                    prop: heldRing == nil ? pose.leftProp : nil,
+                    origin: pose.hands.left,
+                    motion: frame.leftHand,
+                    prop: pose.leftProp,
                     time: frame.time,
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
                 )
                 RingoHand(
                     side: .right,
-                    origin: hands.right,
-                    motion: heldRing == nil ? frame.rightHand : RingoHandFrame(),
-                    prop: heldRing == nil ? pose.rightProp : nil,
+                    origin: pose.hands.right,
+                    motion: frame.rightHand,
+                    prop: pose.rightProp,
                     time: frame.time,
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
@@ -360,30 +329,6 @@ private struct RingoFace: View {
                 ),
             )
             .frame(width: 92, height: 92)
-            .position(x: 100, y: 104)
-    }
-}
-
-private struct RingoHeldRingView: View {
-    let ring: RingoHeldRing
-    let track: Color
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            circle(fraction: 1, color: track)
-            if ring.progress.clampedUnit > 0 {
-                circle(fraction: ring.progress.clampedUnit, color: ring.color)
-            }
-        }
-        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
-    }
-
-    private func circle(fraction: Double, color: Color) -> some View {
-        Circle()
-            .trim(from: 0, to: fraction)
-            .stroke(color, style: StrokeStyle(lineWidth: RingoMetrics.heldRingWidth, lineCap: .round))
-            .frame(width: RingoMetrics.heldRingRadius * 2, height: RingoMetrics.heldRingRadius * 2)
-            .rotationEffect(.degrees(-90))
             .position(x: 100, y: 104)
     }
 }
@@ -1283,7 +1228,7 @@ enum RingoMotion {
             frame.eyeScaleY = blink(time: time, seed: blinkSeed)
         }
         switch pose {
-        case .idle, .hungry, .strong, .empty, .offline, .forbidden, .maintenance, .notFound, .unreachable:
+        case .idle, .hungry, .eating, .strong, .empty, .offline, .forbidden, .maintenance, .notFound, .unreachable:
             frame.bodyScale = breathe(time, duration: breatheDuration)
         case .signedOut, .stuffed:
             frame.bodyScale = breathe(time, duration: signedOutBreatheDuration)
@@ -1299,7 +1244,7 @@ enum RingoMotion {
             break
         }
         switch pose {
-        case .idle, .hungry, .strong, .empty, .offline, .loading:
+        case .idle, .hungry, .eating, .strong, .empty, .offline, .loading:
             frame.leftHand.offset.height = handBob(time)
             frame.rightHand.offset.height = handBob(time - handBobDuration / 2)
         case .notFound:
@@ -1543,27 +1488,13 @@ enum RingoGeometry {
 
     static let napZs = [CGPoint(x: 166, y: 58), CGPoint(x: 178, y: 40), CGPoint(x: 193, y: 18)]
 
-    /// The idle grip moved out with `napShellScale`, so both hands stay on the held ring.
-    static let napGrip: (left: CGPoint, right: CGPoint) = {
-        let idle = RingoPose.idle.hands
-        func moved(_ hand: CGPoint) -> CGPoint {
-            CGPoint(
-                x: 100 + (hand.x - 100) * napShellScale.width,
-                y: 104 + (hand.y - 104) * napShellScale.height,
-            )
-        }
-        return (moved(idle.left), moved(idle.right))
-    }()
-
     static func figureTransform(
         pose: RingoPose,
         body: RingoBody,
-        holdsRing: Bool = false,
     ) -> RingoFigureTransform {
         if isNapping(pose) {
             return RingoFigureTransform(
-                // The held ring already reaches the ground.
-                offset: CGSize(width: 0, height: holdsRing ? 0 : 18),
+                offset: CGSize(width: 0, height: 18),
                 scale: CGSize(width: 1, height: 1),
                 scaleAnchor: CGPoint(x: 100, y: 104),
             )
@@ -1617,7 +1548,7 @@ enum RingoRingMode {
 extension RingoPose {
     var eyes: RingoEyeKind {
         switch self {
-        case .idle, .loading, .notFound, .unreachable, .forbidden, .maintenance, .hungry: .open
+        case .idle, .loading, .notFound, .unreachable, .forbidden, .maintenance, .hungry, .eating: .open
         case .offline, .empty: .up
         case .serverError: .x
         case .signedOut, .stuffed: .closed
@@ -1628,7 +1559,7 @@ extension RingoPose {
 
     var mouth: RingoMouthKind {
         switch self {
-        case .idle, .maintenance, .empty, .stuffed: .smile
+        case .idle, .maintenance, .empty, .stuffed, .eating: .smile
         case .loading: .chew
         case .notFound, .unreachable, .offline: .wobbly
         case .serverError, .signedOut, .rateLimited: .o
@@ -1649,7 +1580,7 @@ extension RingoPose {
 
     var hands: (left: CGPoint, right: CGPoint) {
         switch self {
-        case .idle, .loading: (CGPoint(x: 24, y: 132), CGPoint(x: 176, y: 132))
+        case .idle, .loading, .eating: (CGPoint(x: 24, y: 132), CGPoint(x: 176, y: 132))
         case .notFound: (CGPoint(x: 24, y: 132), CGPoint(x: 150, y: 74))
         case .unreachable: (CGPoint(x: 24, y: 132), CGPoint(x: 174, y: 128))
         case .offline: (CGPoint(x: 26, y: 140), CGPoint(x: 174, y: 140))
@@ -1674,6 +1605,7 @@ extension RingoPose {
     var rightProp: RingoProp? {
         switch self {
         case .hungry: .spoon
+        case .eating: .tableFork
         case .strong: .dumbbell
         case .loading: .fork
         case .unreachable: .plug

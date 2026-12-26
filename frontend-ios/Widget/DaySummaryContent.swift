@@ -59,11 +59,11 @@ private struct DaySummaryCalories {
         return .fat(CalorieStatus.ringoFat(overKcal: overKcal))
     }
 
-    /// Ringo's share of the small widget's side. He widens as calories go over,
-    /// so he shrinks to stay clear of the macro column and the edge.
-    var smallRingoFraction: Double {
-        guard case let .over(_, overKcal) = status else { return 0.74 }
-        return pose == .stuffed ? 0.58 : 0.74 - 0.22 * CalorieStatus.ringoFat(overKcal: overKcal)
+    /// Ringo's size on a 170 pt small widget. He widens as calories go over, so
+    /// he shrinks to stay clear of the macro column and the edge.
+    var smallRingoSize: Double {
+        guard case let .over(_, overKcal) = status else { return 104 }
+        return 104 * (1 - 0.16 * CalorieStatus.ringoFat(overKcal: overKcal))
     }
 
     /// Shrinks as he widens, so his hands stay clear of the columns beside him.
@@ -105,17 +105,22 @@ private extension WidgetDayLayout {
 private extension WidgetRenderingMode {
     /// Tinted and clear widgets keep only opacity, so an opaque track would
     /// look the same as the progress drawn on it.
-    var ringoTracksOpacity: Double {
+    var tracksOpacity: Double {
         self == .fullColor ? 1 : 0.3
     }
 }
 
-/// Draws edge to edge, so every measure is a fraction of the widget's side.
+/// Ringo stands on the calorie bar. Drawn edge to edge, with every measure
+/// designed for a 170 pt side and scaled to the real one.
 private struct DaySummarySmall: View {
-    private static let caloriesSize: CGFloat = 17
-    private static let statusSize: CGFloat = 10
-    private static let macroSizeLimit: CGFloat = 12
-    private static let macroSizeFraction: CGFloat = 0.077
+    private static let designSide: CGFloat = 170
+    private static let caloriesSize: CGFloat = 29
+    private static let statusSize: CGFloat = 12.5
+    private static let macroSize: CGFloat = 12
+    private static let barHeight: CGFloat = 10
+    private static let ringoCenterX: CGFloat = 110
+    /// How far below his centre his feet are, as a share of his size.
+    private static let feetFraction: CGFloat = 0.44
 
     let layout: WidgetDayLayout
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -123,61 +128,71 @@ private struct DaySummarySmall: View {
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
         GeometryReader { proxy in
-            let side = min(proxy.size.width, proxy.size.height)
-            RingoView(
-                pose: calories.pose,
-                size: side * calories.smallRingoFraction,
-                ring: layout.ringoRing,
-                body: calories.ringoBody,
-                heldRing: RingoHeldRing(progress: calories.progress, color: calories.barColor),
-                tracksOpacity: renderingMode.ringoTracksOpacity,
-                animated: false,
-            )
-            .position(x: proxy.size.width - side * 0.345, y: proxy.size.height - side * 0.4)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: Spacing.xxs) {
-                    Text(DaySummaryAccessibility.number(layout.eatenKcal))
-                        .font(.system(size: Self.caloriesSize, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(FamilyPalette.text)
-                        .widgetAccentable()
-                        .layoutPriority(1)
-                    Spacer(minLength: Spacing.xxs)
-                    Text(DaySummaryAccessibility.statusText(for: layout))
-                        .font(.system(size: Self.statusSize, weight: .semibold))
-                        .foregroundStyle(calories.textColor)
+            let scale = min(proxy.size.width, proxy.size.height) / Self.designSide
+            let barTop = proxy.size.height - (Spacing.m + Self.barHeight) * scale
+            let ringoSize = calories.smallRingoSize * scale
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 0) {
+                    headline(calories, scale: scale)
+                    Spacer(minLength: 0)
+                    macros(scale: scale)
+                        .padding(.bottom, Spacing.s * scale)
+                    DaySummaryCaloriesBar(progress: calories.progress, color: calories.barColor)
+                        .frame(height: Self.barHeight * scale)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    ForEach(layout.stats, id: \.macro.rawValue) { stat in
-                        macro(stat, side: side)
-                    }
-                }
-                .frame(width: side * 0.24, alignment: .leading)
+                .padding(Spacing.m * scale)
+                RingoView(
+                    pose: calories.pose,
+                    size: ringoSize,
+                    ring: layout.ringoRing,
+                    body: calories.ringoBody,
+                    tracksOpacity: renderingMode.tracksOpacity,
+                    animated: false,
+                )
+                .position(
+                    x: proxy.size.width - (Self.designSide - Self.ringoCenterX) * scale,
+                    y: barTop - ringoSize * Self.feetFraction,
+                )
             }
-            .padding(Spacing.m)
         }
     }
 
-    private func macro(_ stat: WidgetDayLayout.Stat, side: CGFloat) -> some View {
-        HStack(spacing: Spacing.xs) {
-            // Tinted and clear modes flatten the dot colours, so the letter identifies the macro there.
-            if renderingMode == .fullColor {
-                Circle()
-                    .fill(MacroPalette.color(stat.macro))
-                    .frame(width: 7, height: 7)
-            } else {
-                Text(DaySummaryAccessibility.macroInitial(stat.macro))
-            }
-            Text(DaySummaryAccessibility.number(stat.eatenG))
+    private func headline(_ calories: DaySummaryCalories, scale: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(DaySummaryAccessibility.number(layout.eatenKcal))
+                .font(.system(size: Self.caloriesSize * scale, weight: .bold, design: .rounded))
                 .monospacedDigit()
+                .foregroundStyle(FamilyPalette.text)
+                .widgetAccentable()
+            Text(DaySummaryAccessibility.statusText(for: layout))
+                .font(.system(size: Self.statusSize * scale, weight: .semibold))
+                .foregroundStyle(calories.textColor)
         }
-        .font(.system(size: min(Self.macroSizeLimit, side * Self.macroSizeFraction), weight: .bold, design: .rounded))
-        .foregroundStyle(FamilyPalette.text)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
+    }
+
+    private func macros(scale: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s * scale) {
+            ForEach(layout.stats, id: \.macro.rawValue) { stat in
+                HStack(spacing: Spacing.xs * scale) {
+                    // Tinted and clear modes flatten the dot colours, so the letter identifies the macro there.
+                    if renderingMode == .fullColor {
+                        Circle()
+                            .fill(MacroPalette.color(stat.macro))
+                            .frame(width: 7 * scale, height: 7 * scale)
+                    } else {
+                        Text(DaySummaryAccessibility.macroInitial(stat.macro))
+                    }
+                    Text(DaySummaryAccessibility.number(stat.eatenG))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .font(.system(size: Self.macroSize * scale, weight: .bold, design: .rounded))
+        .foregroundStyle(FamilyPalette.text)
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -218,7 +233,7 @@ private struct DaySummaryMedium: View {
                 size: calories.mediumRingoSize,
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
-                tracksOpacity: renderingMode.ringoTracksOpacity,
+                tracksOpacity: renderingMode.tracksOpacity,
                 animated: false,
             )
             .frame(width: 92, height: 92)
@@ -235,12 +250,13 @@ private struct DaySummaryMedium: View {
 private struct DaySummaryCaloriesBar: View {
     let progress: Double
     let color: Color
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(FamilyPalette.track)
+                    .fill(FamilyPalette.track.opacity(renderingMode.tracksOpacity))
                 Capsule()
                     .fill(color)
                     .frame(width: proxy.size.width * min(max(progress, 0), 1))
@@ -287,7 +303,7 @@ private struct DaySummarySignedOut: View {
 
     var body: some View {
         VStack(alignment: centered ? .center : .leading, spacing: Spacing.s) {
-            RingoView(pose: .signedOut, size: 56, animated: false)
+            RingoView(pose: .signedOut, size: 90, animated: false)
             Text(String(localized: "widget.daySummary.signedOut"))
                 .font(.subheadline)
                 .foregroundStyle(FamilyPalette.text2)

@@ -363,7 +363,7 @@ final class WidgetDayLayoutTests {
         let target = canonicalTarget
         #expect(try requireLayout(eaten: macros(600, 0, 0, 0), target: target).ringoPose == .hungry)
         #expect(try requireLayout(eaten: macros(1560, 140, 0, 0), target: target).ringoPose == .strong)
-        #expect(try requireLayout(eaten: macros(1560, 92, 250, 70), target: target).ringoPose == .idle)
+        #expect(try requireLayout(eaten: macros(1560, 92, 250, 70), target: target).ringoPose == .eating)
         #expect(try requireLayout(eaten: macros(1560, 140, 0, 0), target: macros(0, 140, 250, 70)).ringoPose == .idle)
     }
 }

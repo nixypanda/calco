@@ -71,7 +71,7 @@ final class DiarySummaryPresentationTests {
         #expect(day(today, 600, protein: 0, carbs: 0).ringoPose(today: today) == .hungry)
         #expect(day(yesterday, 600, protein: 0, carbs: 0).ringoPose(today: today) == .idle)
         #expect(day(today, 1500, protein: 120, carbs: 0).ringoPose(today: today) == .strong)
-        #expect(day(today, 1500, protein: 50, carbs: 200).ringoPose(today: today) == .idle)
+        #expect(day(today, 1500, protein: 50, carbs: 200).ringoPose(today: today) == .eating)
     }
 
     @Test func nonFiniteEatenNeverFillsTheBar() {
