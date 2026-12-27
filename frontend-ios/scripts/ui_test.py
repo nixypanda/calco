@@ -44,6 +44,7 @@ from shard_planning import (
     default_shard_count,
     is_capture_selector,
     load_test_timings,
+    run_batches,
     select_test_methods,
     shard_count_error,
     suite_test_methods,
@@ -526,6 +527,30 @@ def planned_result_dir() -> str:
     return os.path.join(tempfile.gettempdir(), f"calco-ui-{uuid.uuid4().hex}")
 
 
+def boot_simulators(
+    runs: list[DeviceRun], env: dict[str, str], group: ProcessGroup
+) -> None:
+    pending = [
+        run.device["udid"] for run in runs if run.device["state"] != "Booted"
+    ]
+    # `boot` returns at once, so every simulator starts up at the same time.
+    for udid in pending:
+        if group.stopped:
+            return
+        subprocess.run(
+            ["/usr/bin/xcrun", "simctl", "boot", udid], env=env, check=True
+        )
+    for udid in pending:
+        if group.stopped:
+            return
+        subprocess.run(
+            ["/usr/bin/xcrun", "simctl", "bootstatus", udid, "-b"],
+            env=env,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+
+
 def print_shard_summary(
     run: DeviceRun,
     result_dir: str,
@@ -716,19 +741,6 @@ def main(argv: list[str] | None = None) -> int:
             if run.device["state"] != "Booted":
                 boot = ["/usr/bin/xcrun", "simctl", "boot", run.device["udid"]]
                 print(f"{'[dry-run] ' if dry_run else '+ '}{render(boot)}")
-                if not dry_run:
-                    subprocess.run(boot, env=env, check=True)
-                    if group.stopped:
-                        return interrupted()
-                    bootstatus = [
-                        "/usr/bin/xcrun",
-                        "simctl",
-                        "bootstatus",
-                        run.device["udid"],
-                        "-b",
-                    ]
-                    print(f"+ {render(bootstatus)}")
-                    subprocess.run(bootstatus, env=env, check=True)
             fixture_command = [
                 sys.executable,
                 FIXTURE,
@@ -750,6 +762,9 @@ def main(argv: list[str] | None = None) -> int:
         if dry_run:
             return 0 if cleanup_clones() else 1
 
+        # Boot every device up front: a fresh simulator is busy for minutes and
+        # halves journey speed, so later devices settle during the first one.
+        boot_simulators(runs, env, group)
         if group.stopped:
             return interrupted()
 
@@ -842,15 +857,25 @@ def main(argv: list[str] | None = None) -> int:
                     stop_process(process)
                 fixture_log.close()
 
-        threads = [
-            threading.Thread(target=run_device, args=(run,), daemon=False)
-            for run in runs
-        ]
-        for thread in threads:
-            thread.start()
-        while any(thread.is_alive() for thread in threads):
+        batches = run_batches(runs)
+        for batch in batches:
+            if group.stopped:
+                break
+            batch_started = time.monotonic()
+            threads = [
+                threading.Thread(target=run_device, args=(run,), daemon=False)
+                for run in batch
+            ]
             for thread in threads:
-                thread.join(timeout=0.2)
+                thread.start()
+            while any(thread.is_alive() for thread in threads):
+                for thread in threads:
+                    thread.join(timeout=0.2)
+            if len(batches) > 1:
+                print(
+                    f"{batch[0].token} elapsed: "
+                    f"{time.monotonic() - batch_started:.1f}s"
+                )
         if errors:
             for error in errors:
                 print(f"error: {error}", file=sys.stderr)

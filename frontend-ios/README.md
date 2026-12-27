@@ -182,8 +182,11 @@ Device labels are `ios:mini` (iPhone 13 mini) and `ipados:air` (iPad Air 11-inch
 M4). Select methods with `--only-testing`, repeated as needed; that uses one
 worker per device, with no clones. **Agents must ask the user before running the
 full suite**, a target or a class. `just test-frontend-ios-ui ios:mini` runs all
-the iPhone journeys on 6 simulators in about 5 minutes, at full load; journeys
-ending in `OnIPad` are left out.
+the iPhone journeys on 6 simulators and `ipados:air` all the iPad ones on 4;
+journeys ending in `OnIPad` are left out on iPhone.
+`just test-frontend-ios-ui-all` does the iPhone first, then the iPad. It keeps
+10 simulators booted, which needs swap on a 24 GB Mac, because freshly booted
+ones run journeys at half speed for a few minutes.
 An explicit `--shards-per-device N` splits each requested device family
 across N simulators, balancing the selected tests longest-first
 using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,
@@ -197,7 +200,8 @@ prefix is reserved for runner shards; cleanup only removes canonical names
 use the reserved prefix for personal simulators.
 Test builds reuse `frontend-ios/build/ui-tests`; use `--clean` to remove only
 that cache. Runs share an exclusive build lock; a waiting run reports the lock
-and Ctrl-C cancels the wait. Device workers within one run stay parallel. Extra
+and Ctrl-C cancels the wait. Devices within one run stay
+parallel up to 6 simulators in total; beyond that they take turns. Extra
 xcodebuild test selectors are forwarded, for example:
 
 ```bash

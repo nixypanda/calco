@@ -134,13 +134,24 @@ def select_test_methods(
     return sorted(selected)
 
 
-# Sized so a full iPhone run stays under five minutes; more shards starve the
-# host and slow every journey down.
-FULL_IPHONE_RUN_SHARDS = 6
+# More simulators at once starve the host and slow every journey down. iPads
+# are heavier: with six, a full run took five minutes and journeys timed out.
+MAX_PARALLEL_SIMULATORS = 6
+FULL_RUN_SHARDS = {"ios": 6, "ipados": 4}
 
 
 def default_shard_count(family: str, selectors: list[str]) -> int:
-    return FULL_IPHONE_RUN_SHARDS if family == "ios" and not selectors else 1
+    return 1 if selectors else FULL_RUN_SHARDS[family]
+
+
+def run_batches(runs: list) -> list[list]:
+    """Run devices together when they fit on the host, else one by one."""
+    if len(runs) <= MAX_PARALLEL_SIMULATORS:
+        return [runs]
+    by_token: dict[str, list] = {}
+    for run in runs:
+        by_token.setdefault(run.token, []).append(run)
+    return list(by_token.values())
 
 
 def tests_for_family(

@@ -7,8 +7,10 @@ import io
 import json
 import os
 import signal
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -290,10 +292,23 @@ class ShardPlanningTests(unittest.TestCase):
                 methods,
             )
 
-    def test_only_a_full_iphone_run_is_sharded_by_default(self):
+    def test_only_a_full_run_is_sharded_by_default(self):
         self.assertEqual(ui.default_shard_count("ios", []), 6)
-        self.assertEqual(ui.default_shard_count("ios", ["testOne"]), 1)
-        self.assertEqual(ui.default_shard_count("ipados", []), 1)
+        self.assertEqual(ui.default_shard_count("ipados", []), 4)
+        self.assertEqual(ui.default_shard_count("ipados", ["testOne"]), 1)
+
+    def test_devices_run_in_turn_only_when_the_host_cannot_hold_them(self):
+        def runs(per_device):
+            return [
+                mock.Mock(token=token, shard=shard)
+                for token in ("ios:mini", "ipados:air")
+                for shard in range(per_device)
+            ]
+
+        small = runs(3)
+        self.assertEqual(ui.run_batches(small), [small])
+        full = runs(6)
+        self.assertEqual(ui.run_batches(full), [full[:6], full[6:]])
 
     def test_ipad_journeys_run_on_iphone_only_when_named(self):
         selected = ["testAnywhere", "testPanesOnIPad"]
@@ -456,7 +471,7 @@ class MainTests(unittest.TestCase):
             os.path.join(self.temp.name, "frontend-ios", "build"),
         )
         self.shards_patch = mock.patch.object(
-            shard_planning, "FULL_IPHONE_RUN_SHARDS", 1
+            shard_planning, "FULL_RUN_SHARDS", {"ios": 1, "ipados": 1}
         )
         self.repo_patch.start()
         self.build_patch.start()
@@ -612,6 +627,60 @@ class MainTests(unittest.TestCase):
         self.assertIn(
             f"-derivedDataPath {ui.UI_TESTS_CACHE}",
             out.getvalue(),
+        )
+
+    def test_full_run_finishes_one_device_before_starting_the_next(self):
+        result = self.prepare_run("devices-in-turn")
+        clones = iter(["PHONE2", "PAD2"])
+        events: list[str] = []
+
+        def run(command, **_kwargs):
+            if command[2] == "create":
+                return subprocess.CompletedProcess(command, 0, next(clones), "")
+            events.append(f"{command[2]} {command[3]}")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        class RecordedTest(FakeProcess):
+            def __init__(self, udid):
+                super().__init__()
+                self.udid = udid
+
+            def wait(self, **kwargs):
+                # Long enough for a device started too early to show up first.
+                time.sleep(0.1)
+                code = super().wait(**kwargs)
+                events.append(f"done {self.udid}")
+                return code
+
+        def popen(command, **_kwargs):
+            if command[-1] == "build-for-testing":
+                return self.complete_build()
+            if command[1] == "test-without-building":
+                udid = command[command.index("-destination") + 1].split("id=")[1]
+                events.append(f"test {udid}")
+                return RecordedTest(udid)
+            return FakeProcess()
+
+        with (
+            mock.patch.object(shard_planning, "MAX_PARALLEL_SIMULATORS", 2),
+            mock.patch.object(
+                shard_planning, "FULL_RUN_SHARDS", {"ios": 2, "ipados": 2}
+            ),
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "run", side_effect=run),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture"),
+        ):
+            code = self.run_main(
+                ["--result-dir", result, "ios:mini", "ipados:air"], io.StringIO()
+            )
+
+        self.assertEqual(code, 0)
+        first_test = min(i for i, e in enumerate(events) if e.startswith("test "))
+        self.assertLess(events.index("bootstatus PAD2"), first_test)
+        phones_done = max(events.index("done PHONE"), events.index("done PHONE2"))
+        self.assertLess(
+            phones_done, min(events.index("test PAD"), events.index("test PAD2"))
         )
 
     def test_full_iphone_run_uses_the_default_shards(self):
