@@ -195,113 +195,17 @@ hiInTranslations tid =
         TidApiKeysUsageExample ->
             "Authorization: Bearer <your API key>"
 
-        TidAssistantApplyReplacesForm ->
-            "इस ड्राफ़्ट को लागू करने से फ़ॉर्म में पहले से मौजूद मान बदल जाएँगे।"
-
-        TidAssistantApplyToForm ->
-            "फ़ॉर्म पर लागू करें"
-
-        TidAssistantApplying ->
-            "लागू किया जा रहा है…"
-
-        TidAssistantAskForChanges ->
-            "बदलाव के लिए कहें"
-
         TidAssistantBusy ->
             "सहायक व्यस्त है। थोड़ी देर प्रतीक्षा करें, फिर दोबारा प्रयास करें।"
-
-        TidAssistantCancelChanges ->
-            "बदलाव रद्द करें"
-
-        TidAssistantChangesLabel ->
-            "क्या बदलना चाहिए?"
-
-        TidAssistantChangesPlaceholder ->
-            "उदाहरण: 250 g का उपयोग करें और तेल कम करें"
-
-        TidAssistantChooseMorePhotos ->
-            "और फ़ोटो चुनें"
 
         TidAssistantChoosePhotos ->
             "फ़ोटो चुनें"
 
-        TidAssistantConversation ->
-            "बातचीत"
-
-        TidAssistantConversationEmpty ->
-            "बातचीत में एक संदेश होना चाहिए।"
-
-        TidAssistantConversationFull ->
-            "यह बातचीत भर गई है। नया सहायक सत्र शुरू करें।"
-
-        TidAssistantConversationMessageRequired ->
-            "बातचीत का संदेश आवश्यक है।"
-
         TidAssistantConversationMessageTooLong ->
             "बातचीत के संदेश 4,000 वर्णों या उससे कम होने चाहिए।"
 
-        TidAssistantDefaultQuantity ->
-            "डिफ़ॉल्ट मात्रा"
-
-        TidAssistantDescriptionLabel ->
-            "भोजन का विवरण या उत्तर"
-
-        TidAssistantDescriptionPlaceholder ->
-            "उदाहरण: एक कटोरी दाल, लगभग 300 g"
-
-        TidAssistantDraftFailed ->
-            "सहायक ड्राफ़्ट नहीं बना सका। कृपया दोबारा प्रयास करें।"
-
-        TidAssistantDraftPreview ->
-            "ड्राफ़्ट पूर्वावलोकन"
-
-        TidAssistantEstimateFood ->
-            "भोजन का अनुमान लगाएँ"
-
-        TidAssistantEstimateNotes ->
-            "अनुमान की टिप्पणियाँ"
-
-        TidAssistantEstimatePrefix hole0 ->
-            "अनुमान: " ++ hole0
-
-        TidAssistantGeneratingDraft ->
-            "ड्राफ़्ट बनाया जा रहा है…"
-
-        TidAssistantHideAdditionalNutrients ->
-            "अतिरिक्त पोषक तत्व छिपाएँ"
-
-        TidAssistantLoadingPreview ->
-            "पूर्वावलोकन लोड हो रहा है…"
-
         TidAssistantNetworkError ->
             "सहायक तक पहुँच नहीं हो सकी। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
-
-        TidAssistantNewSession ->
-            "नया सत्र"
-
-        TidAssistantNoNutrientsSuggested ->
-            "कोई सुझाव नहीं।"
-
-        TidAssistantNutritionPer100g ->
-            "प्रति 100 g पोषण"
-
-        TidAssistantPhotoLimit ->
-            "केवल चार फ़ोटो संलग्न की जा सकती हैं।"
-
-        TidAssistantPhotoTooLarge ->
-            "प्रत्येक फ़ोटो 15 MiB या उससे छोटी होनी चाहिए।"
-
-        TidAssistantPhotoTypes ->
-            "फ़ोटो JPEG, PNG या WebP प्रारूप में होनी चाहिए।"
-
-        TidAssistantPhotosMax ->
-            "चार फ़ोटो संलग्न (अधिकतम)।"
-
-        TidAssistantPhotosOptional ->
-            "फ़ोटो (वैकल्पिक)"
-
-        TidAssistantPhotosTotalTooLarge ->
-            "फ़ोटो मिलकर 40 MiB या उससे छोटी होनी चाहिए।"
 
         TidAssistantRateLimitedRetry hole0 ->
             "सहायक व्यस्त है। " ++ hole0 ++ " सेकंड में दोबारा प्रयास करें।"
@@ -309,65 +213,11 @@ hiInTranslations tid =
         TidAssistantRemovePhoto ->
             "फ़ोटो हटाएँ"
 
-        TidAssistantReplaceFormValues ->
-            "फ़ॉर्म के मान बदलें"
-
-        TidAssistantRetryLastRequest ->
-            "पिछला अनुरोध दोबारा भेजें"
-
-        TidAssistantReviewEstimate ->
-            "अनुमान की समीक्षा करें"
-
-        TidAssistantReviewEstimatePrefix hole0 ->
-            "अनुमान की समीक्षा करें: " ++ hole0
-
-        TidAssistantReviewFoodEstimate ->
-            "भोजन अनुमान की समीक्षा करें"
-
-        TidAssistantReviewNutritionTotalsNote ->
-            "पोषण मान आपके द्वारा दर्ज किए जा रहे पूरे हिस्से के कुल मान हैं।"
-
-        TidAssistantRoleAssistant ->
-            "CalCo सहायक"
-
-        TidAssistantRoleUser ->
-            "आप"
-
         TidAssistantSend ->
             "भेजें"
 
-        TidAssistantServingConversion hole0 hole1 ->
-            "1 " ++ hole0 ++ " = " ++ hole1 ++ " g"
-
-        TidAssistantSessionExpired ->
-            "आपका सत्र समाप्त हो गया है।"
-
-        TidAssistantShowAdditionalNutrients ->
-            "अतिरिक्त पोषक तत्व दिखाएँ"
-
-        TidAssistantStartNewSession ->
-            "नया सत्र शुरू करें"
-
-        TidAssistantStartNewSessionBody ->
-            "मौजूदा बातचीत और ड्राफ़्ट हटा दिए जाएँगे। आपका भोजन फ़ॉर्म नहीं बदलेगा।"
-
-        TidAssistantStartNewSessionTitle ->
-            "नया सत्र शुरू करें?"
-
-        TidAssistantStatusCheckFailed ->
-            "भोजन-सहायक की उपलब्धता की जाँच नहीं हो सकी।"
-
-        TidAssistantTakePhoto ->
-            "फ़ोटो लें"
-
-        TidAssistantTakePhotoAria ->
-            "भोजन की फ़ोटो लें"
-
         TidAssistantTimeout ->
             "सहायक ने उत्तर देने में बहुत समय लिया। कृपया दोबारा प्रयास करें।"
-
-        TidAssistantUnavailable ->
-            "इस परिनियोजन पर भोजन सहायता उपलब्ध नहीं है।"
 
         TidCalendarMonthApril ->
             "अप्रैल"
@@ -408,6 +258,24 @@ hiInTranslations tid =
         TidCalendarMonthYear hole0 hole1 ->
             hole0 ++ " " ++ hole1
 
+        TidChatAdd ->
+            "संदेश में जोड़ें"
+
+        TidChatAllNutrients ->
+            "सभी"
+
+        TidChatBarcode ->
+            "बारकोड"
+
+        TidChatChangedSinceFound hole0 ->
+            "इसके बाद बदला गया: " ++ hole0
+
+        TidChatCopiedFood ->
+            "नया खाद्य पदार्थ, आपकी कॉपी"
+
+        TidChatCopiedIntoLibrary ->
+            "आपकी लाइब्रेरी में कॉपी किया गया"
+
         TidChatDone ->
             "हो गया"
 
@@ -420,20 +288,44 @@ hiInTranslations tid =
         TidChatEditHint ->
             "बदलने के लिए किसी पंक्ति पर टैप करें"
 
+        TidChatEditedFood ->
+            "सहेजा गया खाद्य पदार्थ बदलें"
+
         TidChatErrorInvalidAmount hole0 ->
             hole0 ++ " के लिए सही मात्रा दर्ज करें।"
+
+        TidChatErrorInvalidBarcode ->
+            "बारकोड 4 से 24 अंकों का होता है।"
 
         TidChatErrorInvalidFood ->
             "इसकी कुछ संख्याएँ सही नहीं हैं। पहले खाद्य पदार्थ को संपादित करें।"
 
+        TidChatErrorServingName ->
+            "हर सर्विंग को एक नाम दें।"
+
+        TidChatErrorTooMuchText ->
+            "कुछ टेक्स्ट बहुत लंबा है। नाम में 500 अक्षर, और एक खाने में 50 श्रेणियाँ और 50 सर्विंग हो सकती हैं।"
+
         TidChatEstimate ->
             "अनुमान"
+
+        TidChatFoodChanged ->
+            "बातचीत के पढ़ने के बाद यह खाद्य पदार्थ बदल गया है। बदलाव के लिए फिर से कहें।"
 
         TidChatFoundOnline hole0 ->
             "ऑनलाइन मिला · " ++ hole0
 
+        TidChatFromLibrary ->
+            "आपकी लाइब्रेरी में"
+
+        TidChatFromPhoto ->
+            "आपकी फ़ोटो से"
+
         TidChatFromYourMessage ->
             "आपके संदेश से"
+
+        TidChatHideNutrients ->
+            "छिपाएँ"
 
         TidChatIncomplete ->
             "एक संदेश के लिए यह बहुत ज़्यादा था। एक बार में कम चीज़ें माँगें।"
@@ -443,6 +335,15 @@ hiInTranslations tid =
 
         TidChatIntroTitle ->
             "आपने क्या खाया?"
+
+        TidChatMacroCarbs ->
+            "का"
+
+        TidChatMacroFat ->
+            "फ़ै"
+
+        TidChatMacroProtein ->
+            "प्रो"
 
         TidChatMaybeSaved hole0 ->
             hole0 ++ " हो सकता है यह सहेजा जा चुका हो। दोबारा प्रयास करने से पहले जाँच लें।"
@@ -459,14 +360,35 @@ hiInTranslations tid =
         TidChatNewFood ->
             "नया खाद्य पदार्थ"
 
+        TidChatNoChanges ->
+            "अभी कुछ नहीं बदलता।"
+
         TidChatNotSaved hole0 ->
             "सहेजा नहीं गया। " ++ hole0
 
         TidChatOpenPage ->
             "पेज खोलें"
 
+        TidChatPastEntriesKept ->
+            "और कुछ नहीं बदलता। पुरानी प्रविष्टियों के मान वही रहते हैं।"
+
         TidChatPer100g ->
             "प्रति 100 g"
+
+        TidChatPhoto ->
+            "फ़ोटो"
+
+        TidChatPhotoLimit ->
+            "एक संदेश में 4 और एक बातचीत में 8 फ़ोटो तक भेजी जा सकती हैं।"
+
+        TidChatPhotoUnreadable ->
+            "एक फ़ोटो पढ़ी नहीं जा सकी। कोई दूसरी फ़ोटो आज़माएँ।"
+
+        TidChatPortionUnit ->
+            "हिस्से की इकाई"
+
+        TidChatPreparingPhotos ->
+            "फ़ोटो तैयार की जा रही हैं…"
 
         TidChatPromptFirst ->
             "खाद्य पदार्थ या भोजन बताएँ"
@@ -474,8 +396,14 @@ hiInTranslations tid =
         TidChatPromptNext ->
             "कुछ जोड़ें या बदलें"
 
+        TidChatRemoveBarcode ->
+            "बारकोड हटाएँ"
+
         TidChatRemoveFromCard ->
             "कार्ड से हटाएँ"
+
+        TidChatRemoveServing hole0 ->
+            "सर्विंग " ++ hole0 ++ " हटाएँ"
 
         TidChatSaveAll ->
             "सभी सहेजें"
@@ -495,17 +423,32 @@ hiInTranslations tid =
         TidChatSavedNote hole0 ->
             "सहेजा गया: " ++ hole0
 
+        TidChatScanBarcode ->
+            "बारकोड स्कैन करें"
+
         TidChatSearchedWeb hole0 ->
             "वेब पर “" ++ hole0 ++ "” खोजा गया"
 
+        TidChatServingGrams ->
+            "ग्राम"
+
+        TidChatServingName ->
+            "सर्विंग"
+
         TidChatTotal ->
             "कुल"
+
+        TidChatTypeBarcode ->
+            "बारकोड टाइप करें"
 
         TidChatUnavailableBody ->
             "इस सर्वर पर AI बातचीत चालू नहीं है। आप अब भी खुद खाद्य पदार्थ खोज और जोड़ सकते हैं।"
 
         TidChatUnavailableTitle ->
             "AI उपलब्ध नहीं है"
+
+        TidChatUseBarcode ->
+            "उपयोग करें"
 
         TidChatWarningAmbiguousColumn ->
             "पेज में प्रति 100 g और प्रति सर्विंग के मान मिले हुए हो सकते हैं।"
@@ -518,6 +461,9 @@ hiInTranslations tid =
 
         TidChatWarningEnergyMismatch ->
             "कैलोरी प्रोटीन, कार्ब्स और फ़ैट से मेल नहीं खाती।"
+
+        TidChatWarningFoundByBarcode ->
+            "बारकोड से ऑनलाइन मिला। जाँच लें कि यह सही उत्पाद है।"
 
         TidChatWarningNameDiffers ->
             "पेज पर नाम आपके बताए नाम से अलग है।"
@@ -614,9 +560,6 @@ hiInTranslations tid =
 
         TidCustomFoodDuplicateServingUnit hole0 ->
             "प्रत्येक सर्विंग के लिए अनोखी इकाई होनी चाहिए (डुप्लिकेट: " ++ hole0 ++ ")"
-
-        TidCustomFoodEnterManually ->
-            "मैन्युअल रूप से दर्ज करें"
 
         TidCustomFoodInvalidDefaultPortion ->
             "डिफ़ॉल्ट हिस्सा ग्राम में होना चाहिए या कॉन्फ़िगर की गई सर्विंग इकाई का उपयोग करना चाहिए"
@@ -912,9 +855,6 @@ hiInTranslations tid =
         TidFoodEditorErrorInvalidDefaultPortion ->
             "डिफ़ॉल्ट हिस्सा ग्राम में होना चाहिए या कॉन्फ़िगर की गई सर्विंग इकाई का उपयोग करना चाहिए"
 
-        TidFoodEditorErrorMissingCoreMacros ->
-            "अनुमान में कैलोरी या कोई आवश्यक मैक्रोन्यूट्रिएंट गायब है।"
-
         TidFoodEditorErrorNameRequired ->
             "नाम आवश्यक है"
 
@@ -945,9 +885,6 @@ hiInTranslations tid =
         TidFoodEditorErrorServingGramsPositive hole0 ->
             "प्रति सर्विंग इकाई ग्राम एक धनात्मक संख्या होनी चाहिए (प्राप्त: " ++ hole0 ++ ")"
 
-        TidFoodEditorErrorUnsupportedNutrient hole0 ->
-            "अनुमान में एक असमर्थित पोषक तत्व है: " ++ hole0
-
         TidFoodEditorErrorZeroOrGreater hole0 ->
             hole0 ++ " शून्य या उससे अधिक होना चाहिए।"
 
@@ -957,14 +894,11 @@ hiInTranslations tid =
         TidFoodEditorGramsPerUnit ->
             "प्रति इकाई ग्राम"
 
-        TidFoodEditorLabelEstimatedNutrient ->
-            "अनुमानित पोषक तत्व"
+        TidFoodEditorKeepsBarcode hole0 ->
+            "खाना सहेजने पर बारकोड " ++ hole0 ++ " भी रहता है, ताकि अगली बार स्कैन करने पर यह मिल जाए।"
 
         TidFoodEditorLabelPortionWeight ->
             "इस दर्ज किए गए हिस्से का वज़न"
-
-        TidFoodEditorLabelSuggestedPortionWeight ->
-            "सुझाया गया हिस्सा वज़न"
 
         TidFoodEditorLogDetails ->
             "लॉग विवरण"
@@ -1671,9 +1605,6 @@ hiInTranslations tid =
         TidTitleCreateUser ->
             "उपयोगकर्ता बनाएँ"
 
-        TidTitleCreateWithAi ->
-            "AI के साथ बनाएँ"
-
         TidTitleDiary ->
             "डायरी"
 
@@ -1703,9 +1634,6 @@ hiInTranslations tid =
 
         TidTitleLogFood ->
             "भोजन दर्ज करें"
-
-        TidTitleLogWithAi ->
-            "AI के साथ दर्ज करें"
 
         TidTitleLogin ->
             "लॉग इन"

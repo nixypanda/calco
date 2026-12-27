@@ -195,113 +195,17 @@ enUsTranslations tid =
         TidApiKeysUsageExample ->
             "Authorization: Bearer <your API key>"
 
-        TidAssistantApplyReplacesForm ->
-            "Applying this draft will replace the values already in the form."
-
-        TidAssistantApplyToForm ->
-            "Apply to form"
-
-        TidAssistantApplying ->
-            "Applying…"
-
-        TidAssistantAskForChanges ->
-            "Ask for changes"
-
         TidAssistantBusy ->
             "The assistant is busy. Wait a moment, then retry."
-
-        TidAssistantCancelChanges ->
-            "Cancel changes"
-
-        TidAssistantChangesLabel ->
-            "What should change?"
-
-        TidAssistantChangesPlaceholder ->
-            "For example: use 250 g and reduce the oil"
-
-        TidAssistantChooseMorePhotos ->
-            "Choose more photos"
 
         TidAssistantChoosePhotos ->
             "Choose photos"
 
-        TidAssistantConversation ->
-            "Conversation"
-
-        TidAssistantConversationEmpty ->
-            "A conversation must contain a message."
-
-        TidAssistantConversationFull ->
-            "This conversation is full. Start a new assistant session."
-
-        TidAssistantConversationMessageRequired ->
-            "A conversation message is required."
-
         TidAssistantConversationMessageTooLong ->
             "Conversation messages must be 4,000 characters or fewer."
 
-        TidAssistantDefaultQuantity ->
-            "Default quantity"
-
-        TidAssistantDescriptionLabel ->
-            "Food description or answer"
-
-        TidAssistantDescriptionPlaceholder ->
-            "For example: one bowl of dal, about 300 g"
-
-        TidAssistantDraftFailed ->
-            "The assistant could not create a draft. Please retry."
-
-        TidAssistantDraftPreview ->
-            "Draft preview"
-
-        TidAssistantEstimateFood ->
-            "Estimate food"
-
-        TidAssistantEstimateNotes ->
-            "Estimate notes"
-
-        TidAssistantEstimatePrefix hole0 ->
-            "Estimate: " ++ hole0
-
-        TidAssistantGeneratingDraft ->
-            "Generating draft…"
-
-        TidAssistantHideAdditionalNutrients ->
-            "Hide additional nutrients"
-
-        TidAssistantLoadingPreview ->
-            "Loading preview…"
-
         TidAssistantNetworkError ->
             "The assistant could not be reached. Check your connection and retry."
-
-        TidAssistantNewSession ->
-            "New session"
-
-        TidAssistantNoNutrientsSuggested ->
-            "None suggested."
-
-        TidAssistantNutritionPer100g ->
-            "Nutrition per 100 g"
-
-        TidAssistantPhotoLimit ->
-            "Only four photos can be attached."
-
-        TidAssistantPhotoTooLarge ->
-            "Each photo must be 15 MiB or smaller."
-
-        TidAssistantPhotoTypes ->
-            "Photos must be JPEG, PNG, or WebP."
-
-        TidAssistantPhotosMax ->
-            "Four photos attached (maximum)."
-
-        TidAssistantPhotosOptional ->
-            "Photos (optional)"
-
-        TidAssistantPhotosTotalTooLarge ->
-            "Photos together must be 40 MiB or smaller."
 
         TidAssistantRateLimitedRetry hole0 ->
             "The assistant is busy. Try again in " ++ hole0 ++ " seconds."
@@ -309,65 +213,11 @@ enUsTranslations tid =
         TidAssistantRemovePhoto ->
             "Remove photo"
 
-        TidAssistantReplaceFormValues ->
-            "Replace form values"
-
-        TidAssistantRetryLastRequest ->
-            "Retry last request"
-
-        TidAssistantReviewEstimate ->
-            "Review estimate"
-
-        TidAssistantReviewEstimatePrefix hole0 ->
-            "Review estimate: " ++ hole0
-
-        TidAssistantReviewFoodEstimate ->
-            "Review food estimate"
-
-        TidAssistantReviewNutritionTotalsNote ->
-            "Nutrition values are totals for the entire portion you are logging."
-
-        TidAssistantRoleAssistant ->
-            "CalCo assistant"
-
-        TidAssistantRoleUser ->
-            "You"
-
         TidAssistantSend ->
             "Send"
 
-        TidAssistantServingConversion hole0 hole1 ->
-            "1 " ++ hole0 ++ " = " ++ hole1 ++ " g"
-
-        TidAssistantSessionExpired ->
-            "Your session has expired."
-
-        TidAssistantShowAdditionalNutrients ->
-            "Show additional nutrients"
-
-        TidAssistantStartNewSession ->
-            "Start new session"
-
-        TidAssistantStartNewSessionBody ->
-            "The current conversation and draft will be discarded. Your food form will not be changed."
-
-        TidAssistantStartNewSessionTitle ->
-            "Start new session?"
-
-        TidAssistantStatusCheckFailed ->
-            "Food-assistant availability could not be checked."
-
-        TidAssistantTakePhoto ->
-            "Take photo"
-
-        TidAssistantTakePhotoAria ->
-            "Take a food photo"
-
         TidAssistantTimeout ->
             "The assistant took too long to respond. Please retry."
-
-        TidAssistantUnavailable ->
-            "Food assistance is unavailable on this deployment."
 
         TidCalendarMonthApril ->
             "April"
@@ -408,6 +258,24 @@ enUsTranslations tid =
         TidCalendarMonthYear hole0 hole1 ->
             hole0 ++ " " ++ hole1
 
+        TidChatAdd ->
+            "Add to message"
+
+        TidChatAllNutrients ->
+            "All"
+
+        TidChatBarcode ->
+            "Barcode"
+
+        TidChatChangedSinceFound hole0 ->
+            "Changed since: " ++ hole0
+
+        TidChatCopiedFood ->
+            "New food, your copy"
+
+        TidChatCopiedIntoLibrary ->
+            "Copied into your Library"
+
         TidChatDone ->
             "Done"
 
@@ -420,20 +288,44 @@ enUsTranslations tid =
         TidChatEditHint ->
             "Tap a row to edit it"
 
+        TidChatEditedFood ->
+            "Edit saved food"
+
         TidChatErrorInvalidAmount hole0 ->
             "Enter a valid amount for " ++ hole0 ++ "."
+
+        TidChatErrorInvalidBarcode ->
+            "A barcode is 4 to 24 digits."
 
         TidChatErrorInvalidFood ->
             "Some of its numbers are not valid. Edit the food first."
 
+        TidChatErrorServingName ->
+            "Give each serving a name."
+
+        TidChatErrorTooMuchText ->
+            "Some text is too long. Names can have 500 characters, and a food 50 categories and 50 servings."
+
         TidChatEstimate ->
             "Estimate"
+
+        TidChatFoodChanged ->
+            "This food changed since the chat read it. Ask for the change again."
 
         TidChatFoundOnline hole0 ->
             "Found online · " ++ hole0
 
+        TidChatFromLibrary ->
+            "In your Library"
+
+        TidChatFromPhoto ->
+            "From your photo"
+
         TidChatFromYourMessage ->
             "From your message"
+
+        TidChatHideNutrients ->
+            "Hide"
 
         TidChatIncomplete ->
             "That was too much to do in one message. Ask for less at a time."
@@ -443,6 +335,15 @@ enUsTranslations tid =
 
         TidChatIntroTitle ->
             "What did you eat?"
+
+        TidChatMacroCarbs ->
+            "C"
+
+        TidChatMacroFat ->
+            "F"
+
+        TidChatMacroProtein ->
+            "P"
 
         TidChatMaybeSaved hole0 ->
             hole0 ++ " It may have been saved. Check before you retry."
@@ -459,14 +360,35 @@ enUsTranslations tid =
         TidChatNewFood ->
             "New food"
 
+        TidChatNoChanges ->
+            "Nothing changes yet."
+
         TidChatNotSaved hole0 ->
             "Not saved. " ++ hole0
 
         TidChatOpenPage ->
             "Open the page"
 
+        TidChatPastEntriesKept ->
+            "Nothing else changes. Past entries keep their old values."
+
         TidChatPer100g ->
             "per 100 g"
+
+        TidChatPhoto ->
+            "Photo"
+
+        TidChatPhotoLimit ->
+            "Up to 4 photos fit in one message, and 8 in one chat."
+
+        TidChatPhotoUnreadable ->
+            "A photo couldn't be read. Try a different one."
+
+        TidChatPortionUnit ->
+            "Portion unit"
+
+        TidChatPreparingPhotos ->
+            "Preparing photos…"
 
         TidChatPromptFirst ->
             "Describe a food or meal"
@@ -474,8 +396,14 @@ enUsTranslations tid =
         TidChatPromptNext ->
             "Add or change something"
 
+        TidChatRemoveBarcode ->
+            "Remove barcode"
+
         TidChatRemoveFromCard ->
             "Remove from card"
+
+        TidChatRemoveServing hole0 ->
+            "Remove serving " ++ hole0
 
         TidChatSaveAll ->
             "Save all"
@@ -495,17 +423,32 @@ enUsTranslations tid =
         TidChatSavedNote hole0 ->
             "Saved: " ++ hole0
 
+        TidChatScanBarcode ->
+            "Scan barcode"
+
         TidChatSearchedWeb hole0 ->
             "Searched the web for “" ++ hole0 ++ "”"
 
+        TidChatServingGrams ->
+            "Grams"
+
+        TidChatServingName ->
+            "Serving"
+
         TidChatTotal ->
             "Total"
+
+        TidChatTypeBarcode ->
+            "Type barcode"
 
         TidChatUnavailableBody ->
             "This server has not turned on AI chat. You can still search and add foods yourself."
 
         TidChatUnavailableTitle ->
             "AI is unavailable"
+
+        TidChatUseBarcode ->
+            "Use"
 
         TidChatWarningAmbiguousColumn ->
             "The page may mix per 100 g and per serving values."
@@ -518,6 +461,9 @@ enUsTranslations tid =
 
         TidChatWarningEnergyMismatch ->
             "The calories don't match the protein, carbs and fat."
+
+        TidChatWarningFoundByBarcode ->
+            "Found online by barcode. Check this is the right product."
 
         TidChatWarningNameDiffers ->
             "The page's name differs from yours."
@@ -614,9 +560,6 @@ enUsTranslations tid =
 
         TidCustomFoodDuplicateServingUnit hole0 ->
             "Each serving must use a unique unit (duplicate: " ++ hole0 ++ ")"
-
-        TidCustomFoodEnterManually ->
-            "Enter manually"
 
         TidCustomFoodInvalidDefaultPortion ->
             "Default portion must be grams or use a configured serving unit"
@@ -912,9 +855,6 @@ enUsTranslations tid =
         TidFoodEditorErrorInvalidDefaultPortion ->
             "Default portion must be grams or use a configured serving unit"
 
-        TidFoodEditorErrorMissingCoreMacros ->
-            "The estimate is missing calories or a required macronutrient."
-
         TidFoodEditorErrorNameRequired ->
             "Name is required"
 
@@ -945,9 +885,6 @@ enUsTranslations tid =
         TidFoodEditorErrorServingGramsPositive hole0 ->
             "Grams per serving unit must be a positive number (got: " ++ hole0 ++ ")"
 
-        TidFoodEditorErrorUnsupportedNutrient hole0 ->
-            "The estimate contains an unsupported nutrient: " ++ hole0
-
         TidFoodEditorErrorZeroOrGreater hole0 ->
             hole0 ++ " must be zero or greater."
 
@@ -957,14 +894,11 @@ enUsTranslations tid =
         TidFoodEditorGramsPerUnit ->
             "Grams per unit"
 
-        TidFoodEditorLabelEstimatedNutrient ->
-            "Estimated nutrient"
+        TidFoodEditorKeepsBarcode hole0 ->
+            "Saving the food also keeps barcode " ++ hole0 ++ ", so your next scan finds it."
 
         TidFoodEditorLabelPortionWeight ->
             "Weight of this logged portion"
-
-        TidFoodEditorLabelSuggestedPortionWeight ->
-            "Suggested portion weight"
 
         TidFoodEditorLogDetails ->
             "Log details"
@@ -1671,9 +1605,6 @@ enUsTranslations tid =
         TidTitleCreateUser ->
             "Create user"
 
-        TidTitleCreateWithAi ->
-            "Create with AI"
-
         TidTitleDiary ->
             "Diary"
 
@@ -1703,9 +1634,6 @@ enUsTranslations tid =
 
         TidTitleLogFood ->
             "Log food"
-
-        TidTitleLogWithAi ->
-            "Log with AI"
 
         TidTitleLogin ->
             "Login"

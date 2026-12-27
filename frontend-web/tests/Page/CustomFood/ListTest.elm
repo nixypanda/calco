@@ -26,18 +26,10 @@ tests =
         , test "a loaded list starts manual food creation" <|
             \_ ->
                 loadedList
-                    |> step CustomFoodList.CreateManuallyClicked
+                    |> step CustomFoodList.CreateClicked
                     |> finish
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CustomFoodList.Navigate CustomFoodCreate)
-                        )
-        , test "a loaded list starts AI food creation" <|
-            \_ ->
-                loadedList
-                    |> step CustomFoodList.CreateWithAiClicked
-                    |> finish
-                        (\( _, outMsg ) ->
-                            outMsg |> Expect.equal (CustomFoodList.Navigate CustomFoodCreateWithAi)
                         )
         , test "a failed load can be retried" <|
             \_ ->

@@ -14,8 +14,12 @@ module Page.AssistantChat exposing
     , Status
     , init
     , isBusy
+    , isReadingBarcode
+    , leave
     , modalView
+    , photoPreviewUrls
     , reset
+    , scannerEventReceived
     , update
     , view
     )
@@ -25,22 +29,36 @@ is written until the user saves the card.
 -}
 
 import Api.Client as Client exposing (ApiError)
-import Api.Foods exposing (CreateFoodRequest, CreateFoodResponse)
+import Api.Foods
+    exposing
+        ( CreateFoodRequest
+        , CreateFoodResponse
+        , NutrientItem
+        , NutrientListResponse
+        )
 import Api.Logs exposing (CreateAdHocLogRequest, CreateLogRequest)
 import Browser.Dom
+import Component.ChatAttachments as Attachments
 import Component.ChatRowEditor as Editor
 import Data.AssistantChat as AssistantChat
     exposing
-        ( CardFood
+        ( AssistantStatus
+        , CardFood
         , CardItem(..)
         , CardLog
         , ChatCtx
         , ChatReply
         , ChatRequest
+        , ChatTurn
+        , FoodChange
+        , FoodChangeLabel(..)
+        , FoodDraft
         , FoodOrigin(..)
+        , Photo
         , SourceWarning(..)
+        , Speaker(..)
         )
-import Data.FoodAssistant as FoodAssistant exposing (AssistantStatus, ConversationTurn)
+import Data.BarcodeScan exposing (ScannerEvent)
 import Data.FoodLog exposing (FoodLog)
 import Data.ItemRef exposing (ItemType(..))
 import Data.MealSlot as MealSlot exposing (MealSlot)
@@ -75,6 +93,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
+import View.Nutrients
 
 
 
@@ -89,6 +108,9 @@ type alias Model =
     , request : Request
     , card : Maybe Card
     , editor : Maybe ( RowId, Editor.Model )
+    , attachments : Attachments.Model
+    , expanded : List RowId
+    , nutrientCatalog : List NutrientItem
     , saving : Maybe { ticket : Int, row : RowId }
     , saveQueue : List RowId
     , savedNames : List String
@@ -104,11 +126,16 @@ type Status
     | StatusLoading
     | StatusFailed ApiError
     | Unavailable
-    | Available
+    | Available { supportsImages : Bool }
 
 
 type alias Message =
-    { id : Int, kind : MessageKind, text : String }
+    { id : Int
+    , kind : MessageKind
+    , text : String
+    , photos : List Photo
+    , barcode : Maybe Attachments.Barcode
+    }
 
 
 {-| `SavedNote` is what the user saved from a card. It is sent as the user's own
@@ -132,7 +159,7 @@ type Request
 
 type RowId
     = FoodRow String
-    | LogRow Int
+    | LogRow String
 
 
 type alias Card =
@@ -144,7 +171,7 @@ type alias FoodRowModel =
 
 
 type alias LogRowModel =
-    { id : Int, log : CardLog, save : RowSave }
+    { log : CardLog, save : RowSave }
 
 
 {-| `Uncertain` means the server may have saved the row, so saving everything
@@ -161,6 +188,7 @@ type RowSave
 type SaveProblem
     = FoodNotSavedYet
     | InvalidFood
+    | FoodChangedElsewhere
     | SaveRejected ApiError
 
 
@@ -173,6 +201,9 @@ init =
     , request = Idle
     , card = Nothing
     , editor = Nothing
+    , attachments = Attachments.init
+    , expanded = []
+    , nutrientCatalog = []
     , saving = Nothing
     , saveQueue = []
     , savedNames = []
@@ -188,7 +219,76 @@ for a new one.
 -}
 reset : Model -> Model
 reset model =
-    { init | nextId = model.nextId }
+    { init | nextId = model.nextId, attachments = Attachments.reset model.attachments }
+
+
+{-| Closes what must not outlive the page: the camera, above all. True when the
+camera may have been running.
+-}
+leave : Model -> Model
+leave model =
+    { model | attachments = Attachments.closeEntry model.attachments }
+
+
+isReadingBarcode : Model -> Bool
+isReadingBarcode model =
+    Attachments.isReading model.attachments
+
+
+{-| Every preview still on screen or waiting to be sent.
+-}
+photoPreviewUrls : Model -> List String
+photoPreviewUrls model =
+    List.map .url (sentPhotos model ++ model.attachments.photos)
+
+
+sentPhotos : Model -> List Photo
+sentPhotos model =
+    List.concatMap .photos model.messages
+
+
+sentPhotoCount : Model -> Int
+sentPhotoCount model =
+    List.length (sentPhotos model)
+
+
+supportsImages : Model -> Bool
+supportsImages model =
+    case model.status of
+        Available status ->
+            status.supportsImages
+
+        _ ->
+            False
+
+
+{-| Nothing was found for a barcode sent on its own, so photos of the label are
+the likely next step.
+-}
+isWaitingForPhotos : Model -> Bool
+isWaitingForPhotos model =
+    supportsImages model
+        && (model.card == Nothing)
+        && (model.request == Idle)
+        && Attachments.canAddPhotos (sentPhotoCount model) model.attachments
+        && List.isEmpty model.attachments.photos
+        && (case List.reverse model.messages of
+                reply :: question :: _ ->
+                    isReply reply && question.barcode /= Nothing && List.isEmpty question.photos
+
+                _ ->
+                    False
+           )
+
+
+isReply : Message -> Bool
+isReply message =
+    case message.kind of
+        FromAssistant _ ->
+            True
+
+        _ ->
+            False
 
 
 isBusy : Model -> Bool
@@ -204,16 +304,59 @@ cardFrom card =
     else
         Just
             { foods = List.map (\food -> { food = food, save = Unsaved }) card.foods
-            , logs =
-                List.indexedMap (\index log -> { id = index, log = log, save = Unsaved })
-                    card.logs
+            , logs = List.map (\log -> { log = log, save = Unsaved }) card.logs
             }
+
+
+{-| A reply says nothing about a save that may have gone through. Without this,
+saving everything after the next message could log the same food twice. The name
+is compared because the server can reuse the id of a removed row.
+-}
+keepUncertain : Maybe Card -> Card -> Card
+keepUncertain previous card =
+    let
+        uncertain : List ( RowId, String, RowSave )
+        uncertain =
+            case previous of
+                Just old ->
+                    List.map (\row -> ( FoodRow row.food.id, row.food.draft.name, row.save ))
+                        old.foods
+                        ++ List.map (\row -> ( LogRow row.log.id, row.log.name, row.save )) old.logs
+                        |> List.filter (\( _, _, save ) -> not (isCertain save))
+
+                Nothing ->
+                    []
+
+        saveOf : RowId -> String -> RowSave
+        saveOf id name =
+            uncertain
+                |> List.filter (\( oldId, oldName, _ ) -> oldId == id && oldName == name)
+                |> List.head
+                |> Maybe.map (\( _, _, save ) -> save)
+                |> Maybe.withDefault Unsaved
+    in
+    { foods =
+        List.map (\row -> { row | save = saveOf (FoodRow row.food.id) row.food.draft.name })
+            card.foods
+    , logs =
+        List.map (\row -> { row | save = saveOf (LogRow row.log.id) row.log.name }) card.logs
+    }
+
+
+isCertain : RowSave -> Bool
+isCertain save =
+    case save of
+        Uncertain _ ->
+            False
+
+        _ ->
+            True
 
 
 rowSaves : Card -> List ( RowId, RowSave )
 rowSaves card =
     List.map (\row -> ( FoodRow row.food.id, row.save )) card.foods
-        ++ List.map (\row -> ( LogRow row.id, row.save )) card.logs
+        ++ List.map (\row -> ( LogRow row.log.id, row.save )) card.logs
 
 
 savedCount : Card -> Int
@@ -300,7 +443,10 @@ canChangeCard model =
 
 canSend : Model -> Bool
 canSend model =
-    canChangeCard model && model.editor == Nothing && not (Text.isBlank model.composer)
+    canChangeCard model
+        && (model.editor == Nothing)
+        && not (Attachments.isBusy model.attachments)
+        && not (Text.isBlank model.composer && Attachments.isEmpty model.attachments)
 
 
 canRetry : ApiError -> Bool
@@ -310,16 +456,39 @@ canRetry error =
             False
 
         Client.BadStatus _ code _ ->
-            not (List.member code [ "chat_incomplete", "assistant_disabled", "invalid_chat" ])
+            code /= "chat_incomplete" && code /= "assistant_disabled" && not (refusesMessage error)
 
         _ ->
             True
 
 
+{-| Errors about the message itself. Left in the chat, it would make every later
+request fail too.
+-}
+refusesMessage : ApiError -> Bool
+refusesMessage error =
+    case error of
+        Client.BadStatus status code _ ->
+            (status == 413)
+                || String.startsWith "photo" code
+                || List.member code [ "too_many_photos", "invalid_chat", "unexpected_field" ]
+
+        _ ->
+            False
+
+
 addMessage : MessageKind -> String -> Model -> Model
 addMessage kind text model =
     { model
-        | messages = model.messages ++ [ { id = model.nextId, kind = kind, text = text } ]
+        | messages =
+            model.messages
+                ++ [ { id = model.nextId
+                     , kind = kind
+                     , text = text
+                     , photos = []
+                     , barcode = Nothing
+                     }
+                   ]
         , nextId = model.nextId + 1
     }
 
@@ -341,6 +510,9 @@ type Msg
     | NewChatClicked
     | NewChatConfirmed
     | NewChatCancelled
+    | AttachmentsMsg Attachments.Msg
+    | RowExpansionToggled RowId
+    | NutrientsLoaded (Result ApiError NutrientListResponse)
     | RowClicked RowId
     | RowRetryClicked RowId
     | SaveAllClicked
@@ -357,6 +529,9 @@ type OutMsg
     | RequestReply Int ChatRequest
     | CancelReply
     | RequestCreateFood Int CreateFoodRequest
+    | RequestUpdateFood Int String CreateFoodRequest
+    | RequestNutrients
+    | AttachmentsRequest Attachments.OutMsg
     | RequestProductLog Int CreateLogRequest
     | RequestAdHocLog Int CreateAdHocLogRequest
     | SessionExpired
@@ -382,8 +557,8 @@ update msg model =
         StatusLoaded (Ok status) ->
             ( { model
                 | status =
-                    if status.enabled && status.supportsChat then
-                        Available
+                    if status.enabled then
+                        Available { supportsImages = status.supportsImages }
 
                     else
                         Unavailable
@@ -411,7 +586,13 @@ update msg model =
             case model.request of
                 RequestFailed error ->
                     if canRetry error && canChangeCard model then
-                        ( { model | request = Preparing Nothing }, Cmd.none, RequestChatCtx )
+                        ( { model
+                            | request = Preparing (lastUserMessage model)
+                            , messages = askLast model
+                          }
+                        , Cmd.none
+                        , RequestChatCtx
+                        )
 
                     else
                         ( model, Cmd.none, NoOp )
@@ -466,6 +647,38 @@ update msg model =
         NewChatCancelled ->
             ( { model | confirmingNewChat = False }, Cmd.none, NoOp )
 
+        AttachmentsMsg attachmentsMsg ->
+            let
+                ( attachments, outMsg ) =
+                    Attachments.update { sentPhotoCount = sentPhotoCount model }
+                        attachmentsMsg
+                        model.attachments
+            in
+            ( { model | attachments = attachments }, Cmd.none, AttachmentsRequest outMsg )
+
+        RowExpansionToggled row ->
+            ( { model
+                | expanded =
+                    if List.member row model.expanded then
+                        List.filter ((/=) row) model.expanded
+
+                    else
+                        row :: model.expanded
+              }
+            , Cmd.none
+            , NoOp
+            )
+
+        NutrientsLoaded result ->
+            -- Without the list only adding a nutrient is unavailable.
+            ( { model
+                | nutrientCatalog =
+                    Result.map .items result |> Result.withDefault model.nutrientCatalog
+              }
+            , Cmd.none
+            , NoOp
+            )
+
         RowClicked row ->
             if canChangeCard model then
                 openEditor row model
@@ -507,6 +720,32 @@ update msg model =
             ( model, Cmd.none, NoOp )
 
 
+scannerEventReceived : ScannerEvent -> Msg
+scannerEventReceived =
+    AttachmentsMsg << Attachments.ScannerEventReceived
+
+
+{-| Something saved since the failed message left a note after it, and the server
+answers the last turn.
+-}
+askLast : Model -> List Message
+askLast model =
+    let
+        ( asked, others ) =
+            List.partition (\message -> Just message.id == lastUserMessage model) model.messages
+    in
+    others ++ asked
+
+
+lastUserMessage : Model -> Maybe Int
+lastUserMessage model =
+    model.messages
+        |> List.filter (\message -> message.kind == FromUserMessage)
+        |> List.reverse
+        |> List.head
+        |> Maybe.map .id
+
+
 
 -- SENDING
 
@@ -521,13 +760,25 @@ sendComposer model =
     if not (canSend model) then
         ( model, Cmd.none, NoOp )
 
-    else if String.length text > FoodAssistant.maximumMessageLength then
+    else if String.length text > AssistantChat.maximumMessageLength then
         ( { model | composerTooLong = True }, Cmd.none, NoOp )
 
     else
-        ( addMessage FromUserMessage
-            text
-            { model | composer = "", request = Preparing (Just model.nextId) }
+        ( { model
+            | composer = ""
+            , request = Preparing (Just model.nextId)
+            , nextId = model.nextId + 1
+            , attachments = Attachments.cleared model.attachments
+            , messages =
+                model.messages
+                    ++ [ { id = model.nextId
+                         , kind = FromUserMessage
+                         , text = text
+                         , photos = model.attachments.photos
+                         , barcode = model.attachments.barcode
+                         }
+                       ]
+          }
         , scrollToEnd
         , RequestChatCtx
         )
@@ -554,6 +805,7 @@ sendTurns ctx messageId model =
     , RequestReply ticket
         { conversationId = conversationId
         , turns = newestTurns model.messages
+        , photos = sentPhotos model
         , today = ctx.today
         , localTime = ctx.localTime
         , country = ctx.country
@@ -564,22 +816,30 @@ sendTurns ctx messageId model =
 
 {-| The newest turns the server accepts, starting with something the user said.
 -}
-newestTurns : List Message -> List ConversationTurn
+newestTurns : List Message -> List ChatTurn
 newestTurns messages =
     messages
-        |> List.drop (List.length messages - FoodAssistant.maximumTurns)
+        |> List.drop (List.length messages - AssistantChat.maximumTurns)
         |> dropLeadingReplies
-        |> List.filterMap
+        |> List.map
             (\message ->
-                String.left FoodAssistant.maximumMessageLength message.text
-                    |> (case message.kind of
-                            FromAssistant _ ->
-                                FoodAssistant.assistantTurn
+                { speaker =
+                    if isReply message then
+                        Assistant
 
-                            _ ->
-                                FoodAssistant.userTurn
-                       )
-                    |> Result.toMaybe
+                    else
+                        User
+                , text =
+                    String.left AssistantChat.maximumMessageLength
+                        (if message.kind == SavedNote then
+                            "Saved: " ++ message.text
+
+                         else
+                            message.text
+                        )
+                , photoCount = List.length message.photos
+                , barcode = Maybe.map .code message.barcode
+                }
             )
 
 
@@ -587,17 +847,18 @@ dropLeadingReplies : List Message -> List Message
 dropLeadingReplies messages =
     case messages of
         first :: rest ->
-            case first.kind of
-                FromAssistant _ ->
-                    dropLeadingReplies rest
+            if isReply first then
+                dropLeadingReplies rest
 
-                _ ->
-                    messages
+            else
+                messages
 
         [] ->
             []
 
 
+{-| Takes a message out of the chat so the user can change it and send it again.
+-}
 takeBack : Maybe Int -> Model -> Model
 takeBack messageId model =
     let
@@ -608,11 +869,11 @@ takeBack messageId model =
         | request = Idle
         , messages = kept
         , composer =
-            if Text.isBlank model.composer then
-                cancelled |> List.map .text |> String.concat
-
-            else
-                model.composer
+            List.map .text cancelled
+                ++ [ model.composer ]
+                |> List.filter (not << Text.isBlank)
+                |> String.join "\n"
+        , attachments = List.foldl Attachments.restore model.attachments cancelled
     }
 
 
@@ -627,10 +888,18 @@ applyReply result model =
                     , card =
                         case reply.card of
                             Just card ->
-                                cardFrom card
+                                cardFrom card |> Maybe.map (keepUncertain model.card)
 
                             Nothing ->
                                 model.card
+                    , expanded =
+                        case reply.card of
+                            Just card ->
+                                List.filter (\row -> List.member row (cardRows card))
+                                    model.expanded
+
+                            Nothing ->
+                                model.expanded
                 }
             , -- A long card must not push the reply above it out of view.
               scrollTo (messageElementId model.nextId)
@@ -642,7 +911,16 @@ applyReply result model =
                 { noOp = NoOp
                 , sessionExpired = SessionExpired
                 , applyError =
-                    \failure current ->
+                    \failure sent ->
+                        let
+                            current : Model
+                            current =
+                                if refusesMessage failure then
+                                    takeBack (sendingMessage sent) sent
+
+                                else
+                                    sent
+                        in
                         { current
                             | request = RequestFailed failure
                             , status =
@@ -658,6 +936,21 @@ applyReply result model =
                 model
 
 
+cardRows : AssistantChat.Card -> List RowId
+cardRows card =
+    List.map (FoodRow << .id) card.foods ++ List.map (LogRow << .id) card.logs
+
+
+sendingMessage : Model -> Maybe Int
+sendingMessage model =
+    case model.request of
+        Sending { messageId } ->
+            messageId
+
+        _ ->
+            Nothing
+
+
 startNewChat : Model -> ( Model, Cmd Msg, OutMsg )
 startNewChat model =
     let
@@ -669,7 +962,7 @@ startNewChat model =
         ( { model | confirmingNewChat = False }, Cmd.none, NoOp )
 
     else
-        ( { fresh | status = model.status }
+        ( { fresh | status = model.status, nutrientCatalog = model.nutrientCatalog }
         , Cmd.none
         , if isSending model then
             CancelReply
@@ -713,7 +1006,14 @@ openEditor row model =
     in
     case editor of
         Just opened ->
-            ( { model | editor = Just ( row, opened ) }, scrollTo cardElementId, NoOp )
+            ( { model | editor = Just ( row, opened ) }
+            , scrollTo cardElementId
+            , if List.isEmpty model.nutrientCatalog then
+                RequestNutrients
+
+              else
+                NoOp
+            )
 
         Nothing ->
             ( model, Cmd.none, NoOp )
@@ -764,7 +1064,7 @@ applyEditorOutMsg outMsg row model =
                             | logs =
                                 List.map
                                     (\current ->
-                                        if LogRow current.id == row then
+                                        if LogRow current.log.id == row then
                                             { current | log = log, save = Unsaved }
 
                                         else
@@ -777,8 +1077,6 @@ applyEditorOutMsg outMsg row model =
                 )
 
 
-{-| A log keeps its portion totals, so it can still be logged without the food.
--}
 removeRow : RowId -> Card -> Maybe Card
 removeRow row card =
     let
@@ -786,12 +1084,19 @@ removeRow row card =
         kept =
             case row of
                 FoodRow id ->
-                    { foods = List.filter (\current -> current.food.id /= id) card.foods
-                    , logs = mapLogs (replaceNewFood id OneOffItem) card.logs
+                    let
+                        ( removed, others ) =
+                            List.partition (\current -> current.food.id == id) card.foods
+                    in
+                    { foods = others
+                    , logs =
+                        List.foldl (\gone -> mapLogs (AssistantChat.revertLog gone.food))
+                            card.logs
+                            removed
                     }
 
                 LogRow id ->
-                    { card | logs = List.filter (\current -> current.id /= id) card.logs }
+                    { card | logs = List.filter (\current -> current.log.id /= id) card.logs }
     in
     if rowCount kept == 0 then
         Nothing
@@ -826,10 +1131,10 @@ findFood id model =
             (\card -> card.foods |> List.filter (\row -> row.food.id == id) |> List.head)
 
 
-findLog : Int -> Model -> Maybe LogRowModel
+findLog : String -> Model -> Maybe LogRowModel
 findLog id model =
     model.card
-        |> Maybe.andThen (\card -> card.logs |> List.filter (\row -> row.id == id) |> List.head)
+        |> Maybe.andThen (\card -> card.logs |> List.filter (\row -> row.log.id == id) |> List.head)
 
 
 
@@ -907,7 +1212,15 @@ saveRequest row model =
                     (\found ->
                         createFoodRequest found.food
                             |> Result.fromMaybe InvalidFood
-                            |> Result.map (\request ticket -> RequestCreateFood ticket request)
+                            |> Result.map
+                                (\request ticket ->
+                                    case found.food.edits of
+                                        Just edit ->
+                                            RequestUpdateFood ticket edit.foodId request
+
+                                        Nothing ->
+                                            RequestCreateFood ticket request
+                                )
                     )
 
         LogRow id ->
@@ -946,6 +1259,8 @@ createFoodRequest food =
             , nutrients = nutrients
             , servings = servings
             , sourceUrl = food.source.sourceUrl
+            , barcode = food.draft.barcode
+            , expectedUpdatedAt = Maybe.map .updatedAt food.edits
             }
         )
         (food.draft.nutrients
@@ -1038,7 +1353,7 @@ rowSaved ticket result model =
                                         Uncertain error
 
                                      else
-                                        SaveFailed (SaveRejected error)
+                                        SaveFailed (saveProblem error)
                                     )
                                 |> saveNext
 
@@ -1056,6 +1371,16 @@ productSaved productId row card =
 
         LogRow _ ->
             card
+
+
+saveProblem : ApiError -> SaveProblem
+saveProblem error =
+    case error of
+        Client.BadStatus 409 _ _ ->
+            FoodChangedElsewhere
+
+        _ ->
+            SaveRejected error
 
 
 mayHaveSaved : ApiError -> Bool
@@ -1132,7 +1457,7 @@ setSave row save =
                         | logs =
                             List.map
                                 (\current ->
-                                    if current.id == id then
+                                    if current.log.id == id then
                                         { current | save = save }
 
                                     else
@@ -1224,7 +1549,7 @@ view env model =
                             }
                         ]
 
-                    Available ->
+                    Available _ ->
                         conversationView env model
                )
         )
@@ -1298,7 +1623,7 @@ conversationView env model =
     , Element.el [ Element.width Element.fill, elementId cardElementId ]
         (case ( model.editor, model.card ) of
             ( Just ( _, editor ), _ ) ->
-                Element.map EditorMsg (Editor.view env editor)
+                Element.map EditorMsg (Editor.view env model.nutrientCatalog editor)
 
             ( Nothing, Just card ) ->
                 cardView env model card
@@ -1306,6 +1631,14 @@ conversationView env model =
             ( Nothing, Nothing ) ->
                 Element.none
         )
+    , if isWaitingForPhotos model then
+        Element.el [ UiCommon.testId "chat-photo-prompt" ]
+            (Element.map AttachmentsMsg
+                (Attachments.photoButton env (attachmentLimits model) model.attachments)
+            )
+
+      else
+        Element.none
     , requestView env model
     , Element.el [ elementId endElementId ] Element.none
     , if model.editor == Nothing then
@@ -1348,7 +1681,7 @@ modalView env model =
             )
 
     else
-        Nothing
+        Attachments.modalView env model.attachments |> Maybe.map (Element.map AttachmentsMsg)
 
 
 
@@ -1359,16 +1692,14 @@ messageView : Env -> Message -> Element Msg
 messageView env message =
     case message.kind of
         FromUserMessage ->
-            Element.el
+            Element.column
                 [ Element.alignRight
                 , Element.width (Element.shrink |> Element.maximum bubbleWidth)
-                , Element.padding DesignTokens.space12
-                , Background.color env.theme.accentSoft
-                , Border.rounded DesignTokens.radiusCard
+                , Element.spacing DesignTokens.space8
                 , elementId (messageElementId message.id)
                 , UiCommon.testId "chat-user-message"
                 ]
-                (plainText message.text)
+                (sentPhotosView env message.photos ++ sentTextView env message)
 
         FromAssistant searches ->
             Element.column
@@ -1396,6 +1727,57 @@ messageView env message =
                 , UiCommon.testId "chat-saved-note"
                 ]
                 [ Element.text (I18n.t env.language (TidChatSavedNote message.text)) ]
+
+
+sentPhotosView : Env -> List Photo -> List (Element Msg)
+sentPhotosView env photos =
+    if List.isEmpty photos then
+        []
+
+    else
+        [ Element.wrappedRow [ Element.alignRight, Element.spacing DesignTokens.space8 ]
+            (List.map (Attachments.thumbnail (I18n.t env.language TidChatPhoto)) photos)
+        ]
+
+
+sentTextView : Env -> Message -> List (Element Msg)
+sentTextView env message =
+    let
+        barcode : List (Element Msg)
+        barcode =
+            case message.barcode of
+                Just sent ->
+                    [ Typography.mutedCaptionParagraph env.theme
+                        (I18n.t env.language TidChatBarcode
+                            ++ " "
+                            ++ Maybe.withDefault sent.code sent.name
+                        )
+                    ]
+
+                Nothing ->
+                    []
+
+        text : List (Element Msg)
+        text =
+            if String.isEmpty message.text then
+                []
+
+            else
+                [ plainText message.text ]
+    in
+    if List.isEmpty (barcode ++ text) then
+        []
+
+    else
+        [ Element.column
+            [ Element.alignRight
+            , Element.spacing DesignTokens.space4
+            , Element.padding DesignTokens.space12
+            , Background.color env.theme.accentSoft
+            , Border.rounded DesignTokens.radiusCard
+            ]
+            (barcode ++ text)
+        ]
 
 
 {-| Leaves room on the left, so the user's words read as theirs.
@@ -1520,13 +1902,12 @@ cardView : Env -> Model -> Card -> Element Msg
 cardView env model card =
     Element.el [ Element.width Element.fill, UiCommon.testId "chat-card" ]
         (Surface.card env.theme
-            ((if List.isEmpty card.foods then
-                []
-
-              else
-                groupTitle env (I18n.t env.language TidChatNewFood)
-                    :: List.map (foodRowView env model) card.foods
-             )
+            (List.concatMap
+                (\group ->
+                    groupTitle env (I18n.t env.language group.title)
+                        :: List.map (foodRowView env model) group.rows
+                )
+                (foodGroups card.foods)
                 ++ List.concatMap
                     (\group ->
                         groupTitle env (logGroupTitle env model group)
@@ -1536,6 +1917,26 @@ cardView env model card =
                 ++ [ Surface.hairline env.theme, cardFooter env model card ]
             )
         )
+
+
+foodGroups : List FoodRowModel -> List { title : TranslationId, rows : List FoodRowModel }
+foodGroups rows =
+    let
+        isCopy : FoodRowModel -> Bool
+        isCopy row =
+            row.food.source.origin == CopiedFood
+
+        ( edited, others ) =
+            List.partition (\row -> row.food.edits /= Nothing) rows
+
+        ( copied, new ) =
+            List.partition isCopy others
+    in
+    [ { title = TidChatEditedFood, rows = edited }
+    , { title = TidChatCopiedFood, rows = copied }
+    , { title = TidChatNewFood, rows = new }
+    ]
+        |> List.filter (\group -> not (List.isEmpty group.rows))
 
 
 groupTitle : Env -> String -> Element msg
@@ -1607,10 +2008,28 @@ foodRowView env model row =
         , note = Just (originText env.language row.food.source.origin)
         , kcal = kcal
         , quantity = I18n.t env.language TidChatPer100g
-        , extras =
+        , changes =
+            if row.food.edits == Nothing then
+                Nothing
+
+            else
+                Just (AssistantChat.changes row.food)
+        , nutrients =
             List.map
-                (Feedback.warningBanner env.theme << warningText env.language)
-                row.food.source.warnings
+                (\nutrient ->
+                    { code = nutrient.code
+                    , amount = nutrient.amountPer100g
+                    , unit = AssistantChat.nutrientUnit nutrient.code
+                    }
+                )
+                row.food.draft.nutrients
+        , details = foodDetails env.language row.food.draft
+        , assumptions = row.food.assumptions
+        , extras =
+            changedSinceFound env row.food
+                ++ List.map
+                    (Feedback.warningBanner env.theme << warningText env.language)
+                    row.food.source.warnings
                 ++ (case row.food.source.origin of
                         FoundOnline page ->
                             [ UiPage.externalLink env.theme
@@ -1625,18 +2044,48 @@ foodRowView env model row =
         }
 
 
+{-| Names the numbers that no longer come from the web page the row links to.
+-}
+changedSinceFound : Env -> CardFood -> List (Element Msg)
+changedSinceFound env food =
+    case ( food.source.origin, food.changedCodes ) of
+        ( FoundOnline _, _ :: _ ) ->
+            [ Typography.mutedCaptionParagraph env.theme
+                (I18n.t env.language
+                    (TidChatChangedSinceFound
+                        (food.changedCodes
+                            |> List.map (View.Nutrients.nutrientLabel env.language)
+                            |> String.join ", "
+                        )
+                    )
+                )
+            ]
+
+        _ ->
+            []
+
+
 logRowView : Env -> Model -> LogRowModel -> Element Msg
 logRowView env model row =
     rowView env
         model
-        { id = LogRow row.id
+        { id = LogRow row.log.id
         , save = row.save
         , name = row.log.name
         , brand = row.log.brand
         , note =
             case row.log.item of
-                NewFoodItem _ ->
-                    Just (I18n.t env.language TidChatNewFood)
+                NewFoodItem foodId ->
+                    Just
+                        (I18n.t env.language
+                            (case findFood foodId model |> Maybe.andThen (.food >> .edits) of
+                                Just _ ->
+                                    TidChatEditedFood
+
+                                Nothing ->
+                                    TidChatNewFood
+                            )
+                        )
 
                 OneOffItem ->
                     Just (I18n.t env.language TidChatEstimate)
@@ -1645,6 +2094,10 @@ logRowView env model row =
                     Nothing
         , kcal = kcalText env.language (AssistantChat.energyKcal row.log.nutrients)
         , quantity = Nutrition.displayQuantityText row.log.quantity
+        , changes = Nothing
+        , nutrients = row.log.nutrients
+        , details = []
+        , assumptions = row.log.assumptions
         , extras = []
         }
 
@@ -1660,6 +2113,10 @@ rowView :
         , note : Maybe String
         , kcal : String
         , quantity : String
+        , changes : Maybe (List FoodChange)
+        , nutrients : List Nutrition.NutrientAmount
+        , details : List ( String, String )
+        , assumptions : List String
         , extras : List (Element Msg)
         }
     -> Element Msg
@@ -1710,9 +2167,292 @@ rowView env model config =
           else
             content
          )
-            :: config.extras
+            :: (Maybe.map (changesView env) config.changes |> Maybe.withDefault [])
+            ++ nutritionView env (List.member config.id model.expanded) config
+            ++ (if List.isEmpty config.assumptions then
+                    []
+
+                else
+                    [ Feedback.warningBanner env.theme (String.join " " config.assumptions) ]
+               )
+            ++ config.extras
             ++ rowSaveView env model config.id config.save
         )
+
+
+foodDetails : Language -> FoodDraft -> List ( String, String )
+foodDetails language draft =
+    let
+        portion : Maybe ( String, String )
+        portion =
+            Maybe.map2
+                (\amount unit ->
+                    ( I18n.t language TidFoodEditorDefaultPortion
+                    , shownAmount amount ++ " " ++ unit
+                    )
+                )
+                draft.defaultQuantity
+                draft.defaultUnit
+
+        categories : Maybe ( String, String )
+        categories =
+            if List.isEmpty draft.categories then
+                Nothing
+
+            else
+                Just
+                    ( I18n.t language TidFoodEditorCategories
+                    , String.join ", " draft.categories
+                    )
+
+        servings : List ( String, String )
+        servings =
+            List.map
+                (\serving -> ( "1 " ++ serving.unit, shownAmount serving.gramsPerUnit ++ " g" ))
+                draft.servings
+    in
+    List.filterMap identity [ portion ]
+        ++ servings
+        ++ List.filterMap identity
+            [ categories
+            , Maybe.map (Tuple.pair (I18n.t language TidChatBarcode)) draft.barcode
+            ]
+
+
+shownAmount : String -> String
+shownAmount raw =
+    AssistantChat.parseAmount raw |> Maybe.map (Number.toFixedTrimmed 2) |> Maybe.withDefault raw
+
+
+{-| Old and new values of a saved food the card would change.
+-}
+changesView : Env -> List FoodChange -> List (Element Msg)
+changesView env changes =
+    [ Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space4
+        , UiCommon.testId "chat-food-changes"
+        ]
+        (List.map (changeView env) changes)
+    , Typography.mutedCaptionParagraph env.theme
+        (I18n.t env.language
+            (if List.isEmpty changes then
+                TidChatNoChanges
+
+             else
+                TidChatPastEntriesKept
+            )
+        )
+    ]
+
+
+changeView : Env -> FoodChange -> Element Msg
+changeView env change =
+    let
+        label : String
+        label =
+            changeLabel env.language change.label
+
+        before : String
+        before =
+            Maybe.withDefault "—" change.before
+
+        after : String
+        after =
+            Maybe.withDefault "—" change.after
+    in
+    Element.wrappedRow
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space8
+        , Typography.caption
+        ]
+        [ Element.paragraph [ Element.width Element.fill, Font.color env.theme.muted ]
+            [ Element.text label ]
+        , Element.el [ Font.strike, Font.color env.theme.muted ] (Element.text before)
+        , Element.el [ Font.color env.theme.muted ] (Element.text "→")
+        , Element.el [ Font.semiBold ] (Element.text after)
+        ]
+
+
+changeLabel : Language -> FoodChangeLabel -> String
+changeLabel language label =
+    case label of
+        NameChange ->
+            I18n.t language TidFoodEditorName
+
+        BrandChange ->
+            I18n.t language TidFoodEditorBrand
+
+        CategoriesChange ->
+            I18n.t language TidFoodEditorCategories
+
+        BarcodeChange ->
+            I18n.t language TidChatBarcode
+
+        PortionChange ->
+            I18n.t language TidFoodEditorDefaultPortion
+
+        NutrientChange code ->
+            View.Nutrients.nutrientLabel language code
+
+        ServingChange unit ->
+            "1 " ++ unit
+
+
+{-| Protein, carbs and fat in one line, and every nutrient once opened.
+-}
+nutritionView :
+    Env
+    -> Bool
+    ->
+        { row
+            | id : RowId
+            , nutrients : List Nutrition.NutrientAmount
+            , details : List ( String, String )
+        }
+    -> List (Element Msg)
+nutritionView env isExpanded config =
+    let
+        macro : TranslationId -> String -> Element Msg
+        macro letter code =
+            Element.el (Typography.numeral Typography.sizeCaption)
+                (Element.text
+                    (I18n.t env.language letter
+                        ++ " "
+                        ++ (Nutrition.summaryValue code config.nutrients
+                                |> Maybe.map (.amount >> shownAmount)
+                                |> Maybe.withDefault "—"
+                           )
+                        ++ " g"
+                    )
+                )
+
+        toggle : Element Msg
+        toggle =
+            Input.button
+                [ Element.width Element.fill
+                , Element.height (Element.minimum DesignTokens.minimumTargetSize Element.shrink)
+                , Font.color env.theme.muted
+                , Typography.caption
+                , UiCommon.uiClass "ui-motion ui-pressable"
+                , UiCommon.testId (rowTestId config.id ++ "-nutrients")
+                , Element.htmlAttribute
+                    (Html.Attributes.attribute "aria-expanded"
+                        (if isExpanded then
+                            "true"
+
+                         else
+                            "false"
+                        )
+                    )
+                ]
+                { onPress = Just (RowExpansionToggled config.id)
+                , label =
+                    Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+                        [ macro TidChatMacroProtein "PROTEIN_G"
+                        , macro TidChatMacroCarbs "CARBS_G"
+                        , macro TidChatMacroFat "FAT_G"
+                        , Element.row
+                            [ Element.alignRight, Element.spacing DesignTokens.space4 ]
+                            [ Element.text
+                                (I18n.t env.language
+                                    (if isExpanded then
+                                        TidChatHideNutrients
+
+                                     else
+                                        TidChatAllNutrients
+                                    )
+                                )
+                            , Icon.view
+                                { icon =
+                                    if isExpanded then
+                                        Icon.ChevronUp
+
+                                    else
+                                        Icon.ChevronDown
+                                , size = 16
+                                , color = env.theme.muted
+                                }
+                            ]
+                        ]
+                }
+    in
+    if isExpanded then
+        [ toggle
+        , valueGrid env
+            (List.map
+                (\nutrient ->
+                    ( View.Nutrients.nutrientLabel env.language nutrient.code
+                    , shownAmount nutrient.amount ++ " " ++ nutrient.unit
+                    )
+                )
+                config.nutrients
+            )
+        , detailLines env config.details
+        ]
+
+    else
+        [ toggle ]
+
+
+{-| One line each, because a food's categories can be long.
+-}
+detailLines : Env -> List ( String, String ) -> Element Msg
+detailLines env details =
+    if List.isEmpty details then
+        Element.none
+
+    else
+        Element.column
+            [ Element.width Element.fill
+            , Element.spacing DesignTokens.space8
+            , Typography.caption
+            ]
+            (List.map
+                (\( label, value ) ->
+                    Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
+                        [ Element.el [ Element.alignTop, Font.color env.theme.muted ]
+                            (Element.text label)
+                        , Element.paragraph [ Element.width Element.fill, Font.alignRight ]
+                            [ Element.text value ]
+                        ]
+                )
+                details
+            )
+
+
+valueGrid : Env -> List ( String, String ) -> Element Msg
+valueGrid env values =
+    if List.isEmpty values then
+        Element.none
+
+    else
+        Element.wrappedRow
+            [ Element.width Element.fill
+            , Element.spacingXY DesignTokens.space16 DesignTokens.space8
+            , Typography.caption
+            ]
+            (List.map
+                (\( label, value ) ->
+                    Element.row
+                        [ Element.width (Element.fill |> Element.minimum valueMinimumWidth)
+                        , Element.spacing DesignTokens.space8
+                        ]
+                        [ Element.paragraph
+                            [ Element.width Element.fill, Font.color env.theme.muted ]
+                            [ Element.text label ]
+                        , Element.el [ Element.alignRight ] (Element.text value)
+                        ]
+                )
+                values
+            )
+
+
+{-| Two columns on a phone and three on a wide screen.
+-}
+valueMinimumWidth : Int
+valueMinimumWidth =
+    140
 
 
 rowTestId : RowId -> String
@@ -1722,7 +2462,7 @@ rowTestId row =
             "chat-food-" ++ id
 
         LogRow id ->
-            "chat-log-" ++ String.fromInt id
+            "chat-log-" ++ id
 
 
 rowSaveView : Env -> Model -> RowId -> RowSave -> List (Element Msg)
@@ -1774,6 +2514,9 @@ saveProblemText language problem =
         InvalidFood ->
             I18n.t language TidChatErrorInvalidFood
 
+        FoodChangedElsewhere ->
+            I18n.t language TidChatFoodChanged
+
         SaveRejected error ->
             Client.displayError language error
 
@@ -1786,6 +2529,15 @@ originText language origin =
 
         FromUser ->
             I18n.t language TidChatFromYourMessage
+
+        FromPhoto ->
+            I18n.t language TidChatFromPhoto
+
+        FromLibrary ->
+            I18n.t language TidChatFromLibrary
+
+        CopiedFood ->
+            I18n.t language TidChatCopiedIntoLibrary
 
         Estimated ->
             I18n.t language TidChatEstimate
@@ -1812,6 +2564,9 @@ warningText language warning =
 
             SourcesDisagree ->
                 TidChatWarningSourcesDisagree
+
+            FoundByBarcode ->
+                TidChatWarningFoundByBarcode
         )
 
 
@@ -1896,6 +2651,14 @@ cardFooter env model card =
 -- COMPOSER
 
 
+attachmentLimits : Model -> Attachments.Limits
+attachmentLimits model =
+    { supportsImages = supportsImages model
+    , sentPhotoCount = sentPhotoCount model
+    , enabled = canChangeCard model
+    }
+
+
 composerView : Env -> Model -> Element Msg
 composerView env model =
     let
@@ -1908,6 +2671,10 @@ composerView env model =
                  else
                     TidChatPromptNext
                 )
+
+        menu : { button : Element Attachments.Msg, choices : Element Attachments.Msg }
+        menu =
+            Attachments.addMenu env (attachmentLimits model) model.attachments
     in
     Element.column
         [ Element.width Element.fill
@@ -1923,41 +2690,48 @@ composerView env model =
             )
         , UiCommon.testId "chat-composer"
         ]
-        [ if model.composerTooLong then
+        ((if model.composerTooLong then
             Feedback.errorBanner env.theme
                 (I18n.t env.language TidAssistantConversationMessageTooLong)
 
           else
             Element.none
-        , Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-            [ UiInput.composer env.theme
-                { label = prompt
-                , value = model.composer
-                , onChange = ComposerChanged
-                }
-                (if UiCommon.isSmall env.device then
-                    []
-
-                 else
-                    [ sendOnEnter ]
+         )
+            :: List.map (Element.map AttachmentsMsg)
+                (Attachments.trayView env { enabled = canChangeCard model } model.attachments
+                    ++ [ menu.choices ]
                 )
-            , Element.el [ Element.alignBottom ]
-                (Button.iconButtonWithAttributes env.device
-                    env.theme
-                    [ UiCommon.testId "chat-send" ]
-                    { icon = Icon.ChevronUp
-                    , title = I18n.t env.language TidAssistantSend
-                    , onPress =
-                        if canSend model then
-                            Just SendClicked
+            ++ [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                    [ Element.el [ Element.alignBottom ] (Element.map AttachmentsMsg menu.button)
+                    , UiInput.composer env.theme
+                        { label = prompt
+                        , value = model.composer
+                        , onChange = ComposerChanged
+                        }
+                        (if UiCommon.isSmall env.device then
+                            []
 
-                        else
-                            Nothing
-                    , tone = Button.Primary
-                    }
-                )
-            ]
-        ]
+                         else
+                            [ sendOnEnter ]
+                        )
+                    , Element.el [ Element.alignBottom ]
+                        (Button.iconButtonWithAttributes env.device
+                            env.theme
+                            [ UiCommon.testId "chat-send" ]
+                            { icon = Icon.ChevronUp
+                            , title = I18n.t env.language TidAssistantSend
+                            , onPress =
+                                if canSend model then
+                                    Just SendClicked
+
+                                else
+                                    Nothing
+                            , tone = Button.Primary
+                            }
+                        )
+                    ]
+               ]
+        )
 
 
 {-| Shift+Enter starts a new line, and Enter that ends a composed word (Hindi

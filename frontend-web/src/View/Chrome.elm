@@ -1030,20 +1030,14 @@ pageName env route =
         FoodLogEntry _ _ _ ->
             I18n.t env.language TidTitleEditLog
 
-        AdHocLogCreate _ _ ->
+        AdHocLogCreate _ _ _ ->
             I18n.t env.language TidTitleManualFoodLog
-
-        AiLogCreate _ _ ->
-            I18n.t env.language TidTitleLogWithAi
 
         AiChat ->
             I18n.t env.language TidTitleAi
 
         CustomFoodCreate ->
             I18n.t env.language TidTitleCreateFood
-
-        CustomFoodCreateWithAi ->
-            I18n.t env.language TidTitleCreateWithAi
 
         CustomFoodEdit _ ->
             I18n.t env.language TidTitleEditFood

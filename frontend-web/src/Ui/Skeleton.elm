@@ -14,7 +14,6 @@ module Ui.Skeleton exposing
     , field
     , fieldWithoutLabel
     , icon
-    , input
     , lineBox
     , pageHeader
     , paragraphLine
@@ -368,15 +367,6 @@ control theme inset =
             ]
             Element.none
         )
-
-
-{-| The legacy 64px field wrapper. It now shares `field` geometry so every
-call site gets the real 13px label and 44px control without changing the
-measured outer height.
--}
-input : Theme -> Element msg
-input theme =
-    field theme { labelWidth = Element.px 80 }
 
 
 {-| A removable-chip placeholder: a 44px-tall target around a pill, matching

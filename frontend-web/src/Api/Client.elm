@@ -10,9 +10,8 @@ module Api.Client exposing
     , messageText
     , post
     , postEmpty
-    , postMultipart
+    , postMultipartTracked
     , postNoBody
-    , postTracked
     , put
     )
 
@@ -59,30 +58,20 @@ post path body decoder toMsg =
 
 {-| A POST that `Http.cancel` can stop, for a reply the user may not wait for.
 -}
-postTracked :
+postMultipartTracked :
     { tracker : String, timeoutMillis : Int }
     -> String
-    -> Encode.Value
-    -> Decoder value
-    -> (Result ApiError value -> msg)
-    -> Cmd msg
-postTracked config path body decoder toMsg =
-    requestWith { timeoutMillis = Just config.timeoutMillis, tracker = Just config.tracker }
-        "POST"
-        path
-        (Http.jsonBody body)
-        decoder
-        toMsg
-
-
-postMultipart :
-    String
     -> List Http.Part
     -> Decoder value
     -> (Result ApiError value -> msg)
     -> Cmd msg
-postMultipart path parts decoder toMsg =
-    request "POST" path (Http.multipartBody parts) decoder toMsg
+postMultipartTracked config path parts decoder toMsg =
+    requestWith { timeoutMillis = Just config.timeoutMillis, tracker = Just config.tracker }
+        "POST"
+        path
+        (Http.multipartBody parts)
+        decoder
+        toMsg
 
 
 postEmpty : String -> Encode.Value -> (Result ApiError () -> msg) -> Cmd msg

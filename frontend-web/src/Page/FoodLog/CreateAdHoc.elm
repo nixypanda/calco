@@ -6,7 +6,6 @@ module Page.FoodLog.CreateAdHoc exposing
     , init
     , update
     , view
-    , viewForAi
     )
 
 import Api.Client as Client
@@ -56,9 +55,9 @@ type SubmitState
     | LogFailedAfterFoodSaved { productId : String, message : String }
 
 
-init : Maybe LocalDate -> Maybe MealSlot -> Model
-init date mealSlot =
-    { form = Editor.emptyLogForm date mealSlot
+init : Maybe LocalDate -> Maybe MealSlot -> Maybe String -> Model
+init date mealSlot barcode =
+    { form = Editor.emptyLogForm date mealSlot barcode
     , units = []
     , nutrients = []
     , deviceTimezone = Nothing
@@ -352,93 +351,66 @@ failure error model =
 
 view : Env -> Model -> Element Msg
 view env model =
-    viewForAiWithHeader env True (Just (I18n.t env.language TidTitleManualFoodLog)) model
-
-
-viewForAi : Env -> Bool -> Model -> Element Msg
-viewForAi env showOptional model =
-    viewForAiWithHeader env showOptional Nothing model
-
-
-viewForAiWithHeader : Env -> Bool -> Maybe String -> Model -> Element Msg
-viewForAiWithHeader env showOptional header model =
-    let
-        visibility : Editor.NutrientVisibility
-        visibility =
-            if showOptional then
-                Editor.AllNutrients
-
-            else
-                Editor.CoreNutrientsOnly
-    in
     UiPage.pageContainer
-        ((case header of
-            Just title ->
-                [ UiPage.titledHeaderLink env
-                    { backHref = Route.routeToPath (Route.FoodSearch Nothing Nothing)
-                    , backTitle = I18n.t env.language TidNavBack
-                    , title = title
-                    , actions = []
+        [ UiPage.titledHeaderLink env
+            { backHref = Route.routeToPath (Route.FoodSearch Nothing Nothing)
+            , backTitle = I18n.t env.language TidNavBack
+            , title = I18n.t env.language TidTitleManualFoodLog
+            , actions = []
+            }
+        , case model.catalogError of
+            Just error ->
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError env.language error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryCatalogClicked
                     }
-                ]
 
             Nothing ->
-                []
-         )
-            ++ [ case model.catalogError of
-                    Just error ->
-                        Feedback.errorRetry env.theme
-                            env.language
-                            env.device
-                            { message = Client.displayError env.language error
-                            , pose = ApiProblem.pose error
-                            , title = ApiProblem.title env.language error
-                            , onRetry = RetryCatalogClicked
-                            }
+                Element.none
+        , case model.submit of
+            SubmitFailed message ->
+                Feedback.errorBanner env.theme (Client.messageText env.language message)
 
-                    Nothing ->
-                        Element.none
-               , case model.submit of
-                    SubmitFailed message ->
-                        Feedback.errorBanner env.theme (Client.messageText env.language message)
+            LogFailedAfterFoodSaved saved ->
+                Feedback.errorBanner env.theme saved.message
 
-                    LogFailedAfterFoodSaved saved ->
-                        Feedback.errorBanner env.theme saved.message
+            SubmitIdle ->
+                Element.none
 
-                    SubmitIdle ->
-                        Element.none
+            AwaitingLocalCtx ->
+                Element.none
 
-                    AwaitingLocalCtx ->
-                        Element.none
+            LoggingAdHoc ->
+                Element.none
 
-                    LoggingAdHoc ->
-                        Element.none
+            SavingCustomFood ->
+                Element.none
 
-                    SavingCustomFood ->
-                        Element.none
+            LoggingSavedFood _ ->
+                Element.none
+        , Element.map FormMsg
+            (Editor.viewForLog env model.nutrients model.units model.form)
+        , Button.textButton env.device
+            env.theme
+            { tone = Button.Primary
+            , width = Button.FullWidth
+            , label =
+                case model.submit of
+                    LogFailedAfterFoodSaved _ ->
+                        I18n.t env.language TidFoodLogRetryLogging
 
-                    LoggingSavedFood _ ->
-                        Element.none
-               , Element.map FormMsg
-                    (Editor.viewForLog env visibility model.nutrients model.units model.form)
-               , Button.textButton env.device
-                    env.theme
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label =
-                        case model.submit of
-                            LogFailedAfterFoodSaved _ ->
-                                I18n.t env.language TidFoodLogRetryLogging
-
-                            _ ->
-                                I18n.t env.language TidTitleLogFood
-                    , onPress = SubmitClicked
-                    , submitState = Just (Button.submittingOrIdle (isSubmitting model.submit))
-                    , submittingLabel = Just (I18n.t env.language TidFoodShowLogging)
-                    , trailing = Nothing
-                    }
-               ]
-        )
+                    _ ->
+                        I18n.t env.language TidTitleLogFood
+            , onPress = SubmitClicked
+            , submitState = Just (Button.submittingOrIdle (isSubmitting model.submit))
+            , submittingLabel = Just (I18n.t env.language TidFoodShowLogging)
+            , trailing = Nothing
+            }
+        ]
 
 
 isSubmitting : SubmitState -> Bool

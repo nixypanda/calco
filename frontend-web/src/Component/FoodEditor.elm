@@ -7,26 +7,17 @@ module Component.FoodEditor exposing
     , Msg(..)
     , NutrientBasis(..)
     , NutrientRow
-    , NutrientVisibility(..)
     , OpenDropdown
     , OutMsg(..)
-    , PortionNutrition(..)
     , ServingRow
     , SubmitState(..)
     , ValidatedLog
     , ValidationError(..)
     , addCategoryTag
-    , allowedLogUnitCodes
-    , applyAiDraft
-    , applyAiLogDraft
-    , changeLogQuantity
-    , changeLogUnit
     , emptyForm
     , emptyLogForm
-    , foodLogFields
     , fromProductDetail
     , isSubmitting
-    , logPortionWeight
     , skeletonView
     , toAdHocLogRequest
     , toCreateFoodRequest
@@ -52,7 +43,6 @@ import Api.Foods
         , UnitItem
         )
 import Api.Logs exposing (CreateAdHocLogRequest, CreateLogRequest)
-import Data.FoodAssistant exposing (FoodDraft)
 import Data.ItemRef exposing (ItemType(..))
 import Data.MealSlot as MealSlot exposing (MealSlot(..))
 import Data.Nutrition as Nutrition
@@ -95,6 +85,7 @@ type alias FormModel =
     , nutrients : List NutrientRow
     , servings : List ServingRow
     , sourceUrl : Maybe String
+    , barcode : Maybe String
     , submit : SubmitState
     , openDropdown : OpenDropdown
     , ctx : Ctx
@@ -112,13 +103,7 @@ type alias LogFields =
     , quantity : String
     , unit : String
     , notes : String
-    , nutrition : PortionNutrition
     }
-
-
-type PortionNutrition
-    = IndependentPortion
-    | DerivedPortion { weightGrams : String }
 
 
 type LogPersistence
@@ -182,11 +167,6 @@ type NutrientBasis
     | PerLoggedPortion
 
 
-type NutrientVisibility
-    = AllNutrients
-    | CoreNutrientsOnly
-
-
 type alias ServingRow =
     { unit : String, gramsPerUnit : String }
 
@@ -227,16 +207,21 @@ emptyForm =
     , nutrients = [ emptyNutrientRow ]
     , servings = []
     , sourceUrl = Nothing
+    , barcode = Nothing
     , submit = Idle
     , openDropdown = NoneOpen
     , ctx = CustomFoodCtx
     }
 
 
-emptyLogForm : Maybe LocalDate -> Maybe MealSlot -> FormModel
-emptyLogForm maybeDate maybeMealSlot =
+{-| A barcode comes from a scan that found nothing. Only a saved food can keep it,
+so the form then starts with saving on.
+-}
+emptyLogForm : Maybe LocalDate -> Maybe MealSlot -> Maybe String -> FormModel
+emptyLogForm maybeDate maybeMealSlot barcode =
     { emptyForm
-        | nutrients =
+        | barcode = barcode
+        , nutrients =
             [ { code = "ENERGY_KCAL", amount = "", unit = "kcal" }
             , { code = "PROTEIN_G", amount = "", unit = "g" }
             , { code = "CARBS_G", amount = "", unit = "g" }
@@ -250,9 +235,13 @@ emptyLogForm maybeDate maybeMealSlot =
                 , quantity = "1"
                 , unit = "serving"
                 , notes = ""
-                , nutrition = IndependentPortion
                 }
-                LogAdHocOnly
+                (if barcode == Nothing then
+                    LogAdHocOnly
+
+                 else
+                    SaveCustomFoodThenLog { portionWeight = "" }
+                )
     }
 
 
@@ -274,320 +263,6 @@ emptyServingRow =
 noDefaultOption : String
 noDefaultOption =
     "__no_default__"
-
-
-applyAiDraft : FoodDraft -> FormModel -> FormModel
-applyAiDraft draft form =
-    let
-        categoryInput : CategoryInput
-        categoryInput =
-            form.categoryInput
-    in
-    { form
-        | name = draft.name
-        , brand = Maybe.withDefault "" draft.brand
-        , categoryInput =
-            { categoryInput
-                | selected = List.map String.toLower draft.categories
-                , query = ""
-                , suggestions = []
-            }
-        , defaultQuantity = Maybe.withDefault "" draft.defaultQuantity
-        , defaultUnit = Maybe.withDefault "" draft.defaultUnit
-        , nutrients =
-            List.map
-                (\nutrient ->
-                    { code = nutrient.code
-                    , amount = nutrient.amountPer100g
-                    , unit =
-                        Dict.get nutrient.code form.nutrientCatalog |> Maybe.withDefault ""
-                    }
-                )
-                draft.nutrients
-        , servings =
-            List.map
-                (\serving ->
-                    { unit = serving.unit, gramsPerUnit = serving.gramsPerUnit }
-                )
-                draft.servings
-        , submit = Idle
-        , openDropdown = NoneOpen
-    }
-
-
-applyAiLogDraft :
-    List NutrientItem
-    -> FoodDraft
-    -> Data.FoodAssistant.SuggestedLog
-    -> FormModel
-    -> Result String FormModel
-applyAiLogDraft catalog draft suggested form =
-    Result.map2
-        (\_ rows ->
-            let
-                categoryInput : CategoryInput
-                categoryInput =
-                    form.categoryInput
-
-                ctx : Ctx
-                ctx =
-                    case form.ctx of
-                        FoodLogCtx logFields persistence ->
-                            FoodLogCtx
-                                { logFields
-                                    | quantity = suggested.amount
-                                    , unit = suggested.unit
-                                    , nutrition =
-                                        DerivedPortion { weightGrams = suggested.totalWeightGrams }
-                                }
-                                persistence
-
-                        CustomFoodCtx ->
-                            CustomFoodCtx
-            in
-            { form
-                | name = draft.name
-                , brand = Maybe.withDefault "" draft.brand
-                , categoryInput =
-                    { categoryInput
-                        | selected = List.map String.toLower draft.categories
-                        , query = ""
-                        , suggestions = []
-                    }
-                , defaultQuantity = Maybe.withDefault "" draft.defaultQuantity
-                , defaultUnit = Maybe.withDefault "" draft.defaultUnit
-                , nutrients = rows
-                , servings =
-                    List.map
-                        (\serving ->
-                            { unit = serving.unit, gramsPerUnit = serving.gramsPerUnit }
-                        )
-                        draft.servings
-                , ctx = ctx
-            }
-        )
-        (positiveNumber (I18n.en TidFoodEditorLabelSuggestedPortionWeight)
-            suggested.totalWeightGrams
-        )
-        (draft.nutrients
-            |> List.map (aiLogNutrientRow catalog suggested.totalWeightGrams)
-            |> ListExtra.combineErrors
-            |> Result.andThen requireCoreNutrients
-        )
-
-
-aiLogNutrientRow :
-    List NutrientItem
-    -> String
-    -> Data.FoodAssistant.DraftNutrient
-    -> Result String NutrientRow
-aiLogNutrientRow catalog rawWeight nutrient =
-    case List.filter (\item -> item.code == nutrient.code) catalog |> List.head of
-        Nothing ->
-            Err (I18n.en (TidFoodEditorErrorUnsupportedNutrient nutrient.code))
-
-        Just item ->
-            Result.map2
-                (\weight amountPer100g ->
-                    { code = nutrient.code
-                    , amount = String.fromFloat (amountPer100g * weight / 100)
-                    , unit = item.unit
-                    }
-                )
-                (positiveNumber (I18n.en TidFoodEditorLabelSuggestedPortionWeight) rawWeight)
-                (nonNegativeNumber (I18n.en TidFoodEditorLabelEstimatedNutrient)
-                    nutrient.amountPer100g
-                )
-
-
-requireCoreNutrients : List NutrientRow -> Result String (List NutrientRow)
-requireCoreNutrients rows =
-    case
-        coreNutrientCodes
-            |> List.filter (\code -> not (List.any (\row -> row.code == code) rows))
-            |> List.head
-    of
-        Just _ ->
-            Err (I18n.en TidFoodEditorErrorMissingCoreMacros)
-
-        Nothing ->
-            Ok rows
-
-
-changeLogQuantity : String -> FormModel -> FormModel
-changeLogQuantity rawQuantity form =
-    case form.ctx of
-        FoodLogCtx logFields persistence ->
-            case ( String.toFloat logFields.quantity, String.toFloat rawQuantity ) of
-                ( Just oldQuantity, Just newQuantity ) ->
-                    if oldQuantity > 0 && newQuantity > 0 then
-                        scaleLogPortion (newQuantity / oldQuantity)
-                            { form
-                                | ctx =
-                                    FoodLogCtx { logFields | quantity = rawQuantity } persistence
-                            }
-
-                    else
-                        { form
-                            | ctx =
-                                FoodLogCtx { logFields | quantity = rawQuantity } persistence
-                        }
-
-                _ ->
-                    { form
-                        | ctx =
-                            FoodLogCtx { logFields | quantity = rawQuantity } persistence
-                    }
-
-        CustomFoodCtx ->
-            form
-
-
-changeLogUnit : FoodDraft -> String -> FormModel -> FormModel
-changeLogUnit draft unit form =
-    case form.ctx of
-        FoodLogCtx logFields persistence ->
-            case
-                ( String.toFloat logFields.quantity
-                , gramsPerLogUnit draft unit
-                , effectivePortionWeight logFields persistence
-                )
-            of
-                ( Just quantity, Just grams, Just oldWeight ) ->
-                    let
-                        changed : FormModel
-                        changed =
-                            { form
-                                | ctx =
-                                    FoodLogCtx { logFields | unit = unit } persistence
-                            }
-                    in
-                    if quantity > 0 && grams > 0 && oldWeight > 0 then
-                        scaleLogPortion (quantity * grams / oldWeight) changed
-
-                    else
-                        changed
-
-                _ ->
-                    { form | ctx = FoodLogCtx { logFields | unit = unit } persistence }
-
-        CustomFoodCtx ->
-            form
-
-
-scaleLogPortion : Float -> FormModel -> FormModel
-scaleLogPortion ratio form =
-    { form
-        | nutrients =
-            List.map (\row -> { row | amount = scaleNumberString ratio row.amount }) form.nutrients
-        , ctx =
-            case form.ctx of
-                FoodLogCtx logFields persistence ->
-                    FoodLogCtx
-                        { logFields | nutrition = scalePortionNutrition ratio logFields.nutrition }
-                        (scalePersistenceWeight ratio persistence)
-
-                other ->
-                    other
-    }
-
-
-scaleNumberString : Float -> String -> String
-scaleNumberString ratio raw =
-    String.toFloat raw |> Maybe.map ((*) ratio >> String.fromFloat) |> Maybe.withDefault raw
-
-
-effectivePortionWeight : LogFields -> LogPersistence -> Maybe Float
-effectivePortionWeight logFields persistence =
-    case logFields.nutrition of
-        DerivedPortion details ->
-            String.toFloat details.weightGrams
-
-        IndependentPortion ->
-            case persistence of
-                SaveCustomFoodThenLog details ->
-                    String.toFloat details.portionWeight
-
-                LogAdHocOnly ->
-                    Nothing
-
-
-portionWeightFromNutrition : PortionNutrition -> String
-portionWeightFromNutrition nutrition =
-    case nutrition of
-        DerivedPortion details ->
-            details.weightGrams
-
-        IndependentPortion ->
-            ""
-
-
-scalePortionNutrition : Float -> PortionNutrition -> PortionNutrition
-scalePortionNutrition ratio nutrition =
-    case nutrition of
-        DerivedPortion details ->
-            DerivedPortion { details | weightGrams = scaleNumberString ratio details.weightGrams }
-
-        IndependentPortion ->
-            IndependentPortion
-
-
-scalePersistenceWeight : Float -> LogPersistence -> LogPersistence
-scalePersistenceWeight ratio persistence =
-    case persistence of
-        SaveCustomFoodThenLog details ->
-            SaveCustomFoodThenLog
-                { details | portionWeight = scaleNumberString ratio details.portionWeight }
-
-        LogAdHocOnly ->
-            LogAdHocOnly
-
-
-gramsPerLogUnit : FoodDraft -> String -> Maybe Float
-gramsPerLogUnit draft unit =
-    if unit == "g" then
-        Just 1
-
-    else
-        draft.servings
-            |> List.filter (\serving -> serving.unit == unit)
-            |> List.head
-            |> Maybe.andThen (.gramsPerUnit >> String.toFloat)
-
-
-allowedLogUnitCodes : FoodDraft -> List String
-allowedLogUnitCodes draft =
-    "g" :: List.map .unit draft.servings
-
-
-foodLogFields : FormModel -> Maybe LogFields
-foodLogFields form =
-    case form.ctx of
-        FoodLogCtx fields _ ->
-            Just fields
-
-        CustomFoodCtx ->
-            Nothing
-
-
-logPortionWeight : FormModel -> Maybe String
-logPortionWeight form =
-    case form.ctx of
-        FoodLogCtx fields persistence ->
-            case fields.nutrition of
-                DerivedPortion details ->
-                    Just details.weightGrams
-
-                IndependentPortion ->
-                    case persistence of
-                        SaveCustomFoodThenLog details ->
-                            Just details.portionWeight
-
-                        LogAdHocOnly ->
-                            Nothing
-
-        CustomFoodCtx ->
-            Nothing
 
 
 
@@ -655,6 +330,7 @@ fromProductDetail food =
                 )
                 food.servings
         , sourceUrl = food.sourceUrl
+        , barcode = food.barcode
     }
 
 
@@ -709,6 +385,8 @@ toCreateFoodRequest form =
                 , nutrients = nutrients
                 , servings = servings
                 , sourceUrl = form.sourceUrl
+                , barcode = form.barcode
+                , expectedUpdatedAt = Nothing
                 }
             )
             nutrientsResult
@@ -914,6 +592,8 @@ toCustomFoodFromLogRequest form =
                                             else
                                                 servings
                                         , sourceUrl = form.sourceUrl
+                                        , barcode = form.barcode
+                                        , expectedUpdatedAt = Nothing
                                         }
                                     )
             )
@@ -1382,11 +1062,7 @@ update msg formIn =
                     case form.ctx of
                         FoodLogCtx logFields LogAdHocOnly ->
                             FoodLogCtx logFields
-                                (SaveCustomFoodThenLog
-                                    { portionWeight =
-                                        portionWeightFromNutrition logFields.nutrition
-                                    }
-                                )
+                                (SaveCustomFoodThenLog { portionWeight = "" })
 
                         FoodLogCtx logFields (SaveCustomFoodThenLog _) ->
                             FoodLogCtx logFields LogAdHocOnly
@@ -1418,16 +1094,7 @@ setPortionWeight value form =
         FoodLogCtx logFields (SaveCustomFoodThenLog details) ->
             { form
                 | ctx =
-                    FoodLogCtx
-                        { logFields
-                            | nutrition =
-                                case logFields.nutrition of
-                                    DerivedPortion _ ->
-                                        DerivedPortion { weightGrams = value }
-
-                                    IndependentPortion ->
-                                        IndependentPortion
-                        }
+                    FoodLogCtx logFields
                         (SaveCustomFoodThenLog { details | portionWeight = value })
             }
 
@@ -1560,7 +1227,7 @@ view env nutrients units form =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ submitErrorBanner env form.submit
         , basicInfoCard env True form
-        , nutrientsCard env Per100Grams AllNutrients form nutrients
+        , nutrientsCard env Per100Grams form nutrients
         , servingsCard env form units
         , defaultPortionCard env units form
         ]
@@ -1765,18 +1432,17 @@ viewForCreate env nutrients form =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ submitErrorBanner env form.submit
         , basicInfoCard env True form
-        , nutrientsCard env Per100Grams AllNutrients form nutrients
+        , nutrientsCard env Per100Grams form nutrients
         ]
 
 
 viewForLog :
     Env
-    -> NutrientVisibility
     -> List NutrientItem
     -> List UnitItem
     -> FormModel
     -> Element Msg
-viewForLog env visibility nutrients units form =
+viewForLog env nutrients units form =
     case form.ctx of
         CustomFoodCtx ->
             Element.none
@@ -1795,9 +1461,9 @@ viewForLog env visibility nutrients units form =
             Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
                 ([ basicInfoCard env saving form
                  , loggedPortionCard env units form logFields
-                 , nutrientsCard env PerLoggedPortion visibility form nutrients
+                 , nutrientsCard env PerLoggedPortion form nutrients
                  , logDetailsCard env form logFields
-                 , saveToFoodsCard env persistence
+                 , saveToFoodsCard env form.barcode persistence
                  ]
                     ++ (if saving then
                             [ servingsCard env form units ]
@@ -1887,8 +1553,8 @@ logDetailsCard env form logFields =
         ]
 
 
-saveToFoodsCard : Env -> LogPersistence -> Element Msg
-saveToFoodsCard env persistence =
+saveToFoodsCard : Env -> Maybe String -> LogPersistence -> Element Msg
+saveToFoodsCard env barcode persistence =
     Surface.section env.theme
         { header =
             Just
@@ -1918,17 +1584,27 @@ saveToFoodsCard env persistence =
                     }
                 )
         , body =
-            case persistence of
-                LogAdHocOnly ->
-                    []
-
-                SaveCustomFoodThenLog details ->
-                    [ UiInput.numericInput env.theme
-                        { label = I18n.t env.language TidFoodEditorPortionWeightLabel
-                        , value = details.portionWeight
-                        , onChange = PortionWeightChanged
-                        }
+            (case barcode of
+                Just code ->
+                    [ Typography.mutedParagraph env.theme
+                        (I18n.t env.language (TidFoodEditorKeepsBarcode code))
                     ]
+
+                Nothing ->
+                    []
+            )
+                ++ (case persistence of
+                        LogAdHocOnly ->
+                            []
+
+                        SaveCustomFoodThenLog details ->
+                            [ UiInput.numericInput env.theme
+                                { label = I18n.t env.language TidFoodEditorPortionWeightLabel
+                                , value = details.portionWeight
+                                , onChange = PortionWeightChanged
+                                }
+                            ]
+                   )
         , footer = Nothing
         }
 
@@ -2022,11 +1698,10 @@ servingUnitLabel language units code =
 nutrientsCard :
     Env
     -> NutrientBasis
-    -> NutrientVisibility
     -> FormModel
     -> List NutrientItem
     -> Element Msg
-nutrientsCard env basis visibility form nutrients =
+nutrientsCard env basis form nutrients =
     Surface.section env.theme
         { header =
             Just
@@ -2050,15 +1725,6 @@ nutrientsCard env basis visibility form nutrients =
             [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
                 (form.nutrients
                     |> List.indexedMap Tuple.pair
-                    |> List.filter
-                        (\( _, row ) ->
-                            case visibility of
-                                AllNutrients ->
-                                    True
-
-                                CoreNutrientsOnly ->
-                                    List.member row.code coreNutrientCodes
-                        )
                     |> List.map
                         (\( index, row ) ->
                             nutrientRowView env basis nutrients form.openDropdown index row

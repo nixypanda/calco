@@ -7,6 +7,8 @@ import Data.AssistantChat as AssistantChat
         , CardLog
         , ChatReply
         , ChatRequest
+        , FoodChangeLabel(..)
+        , FoodDraft
         , FoodOrigin(..)
         , SourceWarning(..)
         )
@@ -85,7 +87,57 @@ tests =
 
                     Nothing ->
                         Expect.fail "The reply has no food"
+        , test "an edited food lists only what would change" <|
+            \_ ->
+                decodedFood replyJson
+                    |> Maybe.map (editedFrom >> AssistantChat.changes)
+                    |> Expect.equal
+                        (Just
+                            [ { label = NameChange
+                              , before = Just "Old dal"
+                              , after = Just "Dal"
+                              }
+                            , { label = NutrientChange "IRON_MG"
+                              , before = Just "3 mg"
+                              , after = Nothing
+                              }
+                            ]
+                        )
+        , test "removing an edit logs the saved food with its old values" <|
+            \_ ->
+                decodedFood replyJson
+                    |> Maybe.map
+                        (\food ->
+                            AssistantChat.revertLog (editedFrom food)
+                                (log (NewFoodItem food.id) "bowl")
+                        )
+                    |> Maybe.map (\reverted -> ( reverted.item, reverted.name ))
+                    |> Expect.equal (Just ( ProductItem "saved-food", "Old dal" ))
         ]
+
+
+{-| The food as an edit of a saved one that had another name and some iron.
+-}
+editedFrom : CardFood -> CardFood
+editedFrom food =
+    let
+        draft : FoodDraft
+        draft =
+            food.draft
+    in
+    { food
+        | edits =
+            Just
+                { foodId = "saved-food"
+                , updatedAt = "2026-08-18T10:00:00.123456Z"
+                , before =
+                    { draft
+                        | name = "Old dal"
+                        , nutrients =
+                            draft.nutrients ++ [ { code = "IRON_MG", amountPer100g = "3" } ]
+                    }
+                }
+    }
 
 
 encoded : Encode.Value -> String
@@ -112,13 +164,15 @@ foods reply =
 
 log : CardItem -> String -> CardLog
 log item unit =
-    { logDate = Fixtures.today
+    { id = "l1"
+    , logDate = Fixtures.today
     , mealSlot = Nothing
     , item = item
     , name = "Old name"
     , brand = Nothing
     , quantity = { amount = "2", unit = unit }
     , nutrients = []
+    , assumptions = []
     }
 
 
@@ -126,6 +180,7 @@ request : ChatRequest
 request =
     { conversationId = "8a9d3a42-7a0f-4b3b-9a1e-0d2f5a7c1b11"
     , turns = []
+    , photos = []
     , today = Fixtures.today
     , localTime = "13:05"
     , country = Nothing
@@ -142,12 +197,14 @@ sourceJson : String -> String
 sourceJson url =
     """{"message":"Here is your lunch.","web_searches":["dal"],"card":{"foods":[{"id":"f1",
     "draft":{"name":"Dal","brand":null,"categories":[],"default_quantity":null,
-    "default_unit":null,"nutrients":[{"code":"ENERGY_KCAL","amount_per_100g":"90"}],
+    "default_unit":null,"barcode":null,
+    "nutrients":[{"code":"ENERGY_KCAL","amount_per_100g":"90"}],
     "servings":[{"unit":"bowl","grams_per_unit":"200"}]},
     "source":{"kind":"web","source_url":\""""
         ++ url
-        ++ """","warnings":["basis_assumed","something_new"]}}],
-    "logs":[{"log_date":"2026-08-18","meal_slot":"lunch",
+        ++ """","warnings":["basis_assumed","something_new"]},
+    "changed_codes":[],"assumptions":["Cooked without oil."],"edits":null}],
+    "logs":[{"id":"l1","log_date":"2026-08-18","meal_slot":"lunch",
     "item":{"type":"new_food","food_id":"f1"},"name":"Dal","brand":null,
     "quantity":{"amount":"1","unit":"bowl"},
-    "nutrients":[{"code":"ENERGY_KCAL","amount":"180","unit":"kcal"}]}]}}"""
+    "nutrients":[{"code":"ENERGY_KCAL","amount":"180","unit":"kcal"}],"assumptions":[]}]}}"""

@@ -65,64 +65,14 @@ type TranslationId
     | TidApiKeysSecretLabel
     | TidApiKeysUsage
     | TidApiKeysUsageExample
-    | TidAssistantApplyReplacesForm
-    | TidAssistantApplyToForm
-    | TidAssistantApplying
-    | TidAssistantAskForChanges
     | TidAssistantBusy
-    | TidAssistantCancelChanges
-    | TidAssistantChangesLabel
-    | TidAssistantChangesPlaceholder
-    | TidAssistantChooseMorePhotos
     | TidAssistantChoosePhotos
-    | TidAssistantConversation
-    | TidAssistantConversationEmpty
-    | TidAssistantConversationFull
-    | TidAssistantConversationMessageRequired
     | TidAssistantConversationMessageTooLong
-    | TidAssistantDefaultQuantity
-    | TidAssistantDescriptionLabel
-    | TidAssistantDescriptionPlaceholder
-    | TidAssistantDraftFailed
-    | TidAssistantDraftPreview
-    | TidAssistantEstimateFood
-    | TidAssistantEstimateNotes
-    | TidAssistantEstimatePrefix String
-    | TidAssistantGeneratingDraft
-    | TidAssistantHideAdditionalNutrients
-    | TidAssistantLoadingPreview
     | TidAssistantNetworkError
-    | TidAssistantNewSession
-    | TidAssistantNoNutrientsSuggested
-    | TidAssistantNutritionPer100g
-    | TidAssistantPhotoLimit
-    | TidAssistantPhotoTooLarge
-    | TidAssistantPhotoTypes
-    | TidAssistantPhotosMax
-    | TidAssistantPhotosOptional
-    | TidAssistantPhotosTotalTooLarge
     | TidAssistantRateLimitedRetry String
     | TidAssistantRemovePhoto
-    | TidAssistantReplaceFormValues
-    | TidAssistantRetryLastRequest
-    | TidAssistantReviewEstimate
-    | TidAssistantReviewEstimatePrefix String
-    | TidAssistantReviewFoodEstimate
-    | TidAssistantReviewNutritionTotalsNote
-    | TidAssistantRoleAssistant
-    | TidAssistantRoleUser
     | TidAssistantSend
-    | TidAssistantServingConversion String String
-    | TidAssistantSessionExpired
-    | TidAssistantShowAdditionalNutrients
-    | TidAssistantStartNewSession
-    | TidAssistantStartNewSessionBody
-    | TidAssistantStartNewSessionTitle
-    | TidAssistantStatusCheckFailed
-    | TidAssistantTakePhoto
-    | TidAssistantTakePhotoAria
     | TidAssistantTimeout
-    | TidAssistantUnavailable
     | TidCalendarMonthApril
     | TidCalendarMonthAugust
     | TidCalendarMonthDecember
@@ -136,43 +86,75 @@ type TranslationId
     | TidCalendarMonthOctober
     | TidCalendarMonthSeptember
     | TidCalendarMonthYear String String
+    | TidChatAdd
+    | TidChatAllNutrients
+    | TidChatBarcode
+    | TidChatChangedSinceFound String
+    | TidChatCopiedFood
+    | TidChatCopiedIntoLibrary
     | TidChatDone
     | TidChatEditEntry
     | TidChatEditFood
     | TidChatEditHint
+    | TidChatEditedFood
     | TidChatErrorInvalidAmount String
+    | TidChatErrorInvalidBarcode
     | TidChatErrorInvalidFood
+    | TidChatErrorServingName
+    | TidChatErrorTooMuchText
     | TidChatEstimate
+    | TidChatFoodChanged
     | TidChatFoundOnline String
+    | TidChatFromLibrary
+    | TidChatFromPhoto
     | TidChatFromYourMessage
+    | TidChatHideNutrients
     | TidChatIncomplete
     | TidChatIntroBody
     | TidChatIntroTitle
+    | TidChatMacroCarbs
+    | TidChatMacroFat
+    | TidChatMacroProtein
     | TidChatMaybeSaved String
     | TidChatNew
     | TidChatNewConfirmBody
     | TidChatNewConfirmTitle
     | TidChatNewFood
+    | TidChatNoChanges
     | TidChatNotSaved String
     | TidChatOpenPage
+    | TidChatPastEntriesKept
     | TidChatPer100g
+    | TidChatPhoto
+    | TidChatPhotoLimit
+    | TidChatPhotoUnreadable
+    | TidChatPortionUnit
+    | TidChatPreparingPhotos
     | TidChatPromptFirst
     | TidChatPromptNext
+    | TidChatRemoveBarcode
     | TidChatRemoveFromCard
+    | TidChatRemoveServing String
     | TidChatSaveAll
     | TidChatSaveFoodFirst
     | TidChatSaveRest
     | TidChatSaved
     | TidChatSavedCount String String
     | TidChatSavedNote String
+    | TidChatScanBarcode
     | TidChatSearchedWeb String
+    | TidChatServingGrams
+    | TidChatServingName
     | TidChatTotal
+    | TidChatTypeBarcode
     | TidChatUnavailableBody
     | TidChatUnavailableTitle
+    | TidChatUseBarcode
     | TidChatWarningAmbiguousColumn
     | TidChatWarningBasisAssumed
     | TidChatWarningConvertedFromServing
     | TidChatWarningEnergyMismatch
+    | TidChatWarningFoundByBarcode
     | TidChatWarningNameDiffers
     | TidChatWarningSourcesDisagree
     | TidChatWorking
@@ -205,7 +187,6 @@ type TranslationId
     | TidCustomFoodDeleteConfirmTitle
     | TidCustomFoodDeleting
     | TidCustomFoodDuplicateServingUnit String
-    | TidCustomFoodEnterManually
     | TidCustomFoodInvalidDefaultPortion
     | TidCustomFoodInvalidNutrientAmount String
     | TidCustomFoodInvalidServingGrams String
@@ -304,7 +285,6 @@ type TranslationId
     | TidFoodEditorErrorGreaterThanZero String
     | TidFoodEditorErrorInvalidDate
     | TidFoodEditorErrorInvalidDefaultPortion
-    | TidFoodEditorErrorMissingCoreMacros
     | TidFoodEditorErrorNameRequired
     | TidFoodEditorErrorNotConfigured
     | TidFoodEditorErrorNumberGreaterThanZero String
@@ -315,13 +295,11 @@ type TranslationId
     | TidFoodEditorErrorRequiredNumber String
     | TidFoodEditorErrorSelectNutrient
     | TidFoodEditorErrorServingGramsPositive String
-    | TidFoodEditorErrorUnsupportedNutrient String
     | TidFoodEditorErrorZeroOrGreater String
     | TidFoodEditorGrams
     | TidFoodEditorGramsPerUnit
-    | TidFoodEditorLabelEstimatedNutrient
+    | TidFoodEditorKeepsBarcode String
     | TidFoodEditorLabelPortionWeight
-    | TidFoodEditorLabelSuggestedPortionWeight
     | TidFoodEditorLogDetails
     | TidFoodEditorLoggedPortion
     | TidFoodEditorLoggedPortionHint
@@ -557,7 +535,6 @@ type TranslationId
     | TidTitleCreateFood
     | TidTitleCreateMeal
     | TidTitleCreateUser
-    | TidTitleCreateWithAi
     | TidTitleDiary
     | TidTitleDiarySettings
     | TidTitleEditFood
@@ -568,7 +545,6 @@ type TranslationId
     | TidTitleGoals
     | TidTitleLibrary
     | TidTitleLogFood
-    | TidTitleLogWithAi
     | TidTitleLogin
     | TidTitleManualFoodLog
     | TidTitleMeal

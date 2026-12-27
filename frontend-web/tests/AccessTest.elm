@@ -183,14 +183,12 @@ allRoutes =
     , SettingsApiKeys
     , SettingsApiKeyCreate
     , FoodLogEntry "log-1" (Just Fixtures.today) (Just "2026-08")
-    , AdHocLogCreate (Just Fixtures.today) (Just Lunch)
-    , AiLogCreate (Just Fixtures.today) (Just Dinner)
+    , AdHocLogCreate (Just Fixtures.today) (Just Lunch) Nothing
     , AiChat
     , FoodSearch (Just Fixtures.today) (Just Lunch)
     , FoodShow "food-1" (Just Fixtures.today) (Just Lunch) (Just "lookup")
     , CustomFoodList
     , CustomFoodCreate
-    , CustomFoodCreateWithAi
     , CustomFoodEdit "food-1"
     , CustomFoodShow "food-1"
     , MealList
@@ -211,7 +209,7 @@ routeVariants =
     , DiaryCalendar Nothing
     , NutritionDetails Nothing
     , GoalSettings Nothing Nothing
-    , AdHocLogCreate Nothing Nothing
+    , AdHocLogCreate Nothing Nothing Nothing
     , FoodSearch Nothing Nothing
     ]
 

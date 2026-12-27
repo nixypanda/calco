@@ -75,6 +75,25 @@ tests =
                         , diaryAfter = Just { date = "2026-07-20", logCount = 2 }
                         , failure = Nothing
                         }
+        , test "leaving search while scanning gives up the camera" <|
+            \_ ->
+                let
+                    scanning : Journey
+                    scanning =
+                        start
+                            (Page.init
+                                { route = FoodSearch (Just date) Nothing
+                                , today = Just today
+                                , sessionExpired = False
+                                }
+                                |> Fixtures.tupleFirst
+                            )
+                            |> send (Page.GotFoodSearchMsg FoodSearch.BarcodeScanClicked)
+                in
+                ( Page.usesCamera scanning.model
+                , Page.usesCamera (apply Library scanning).model
+                )
+                    |> Expect.equal ( True, False )
         , test "calendar stays main while food and meal detail replace the right pane" <|
             \_ ->
                 let

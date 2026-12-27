@@ -29,7 +29,7 @@ import Browser.Dom
 import Browser.Events
 import Browser.Navigation as Nav
 import Chrome
-import Data.AssistantChat as AssistantChat exposing (RawChatCtx)
+import Data.AssistantChat as AssistantChat exposing (RawChatCtx, ShrunkPhotos)
 import Data.Auth as Auth exposing (Session)
 import Data.BarcodeScan exposing (ScannerEvent)
 import Data.LocalCtx as LocalCtx exposing (LocalCtx, RawLocalCtx)
@@ -202,6 +202,7 @@ type Msg
     | GotPageMsg Page.Msg
     | GotLocalCtx RawLocalCtx
     | GotChatCtx RawChatCtx
+    | GotShrunkPhotos ShrunkPhotos
     | GotBarcodeScannerEvent ScannerEvent
     | GotCopyTextResult CopyTextResult
     | GotSystemTheme Bool
@@ -344,6 +345,9 @@ update msg model =
                     |> Maybe.map (\context -> Page.chatCtxReceived context model.page)
                 )
                 model
+
+        GotShrunkPhotos photos ->
+            stepPageResult (Page.photosShrunk photos model.page) model
 
         GotBarcodeScannerEvent event ->
             stepPageUpdate (Page.barcodeScannerEventReceived (pageCtx model) event model.page) model
@@ -782,8 +786,16 @@ loadPage resetScroll route model =
 
         ( finalModel, pageEffects ) =
             stepPageResult ( page, pageCmd, outMsg ) model
+
+        cameraCmd : Cmd Msg
+        cameraCmd =
+            if Page.usesCamera model.page && not (Page.usesCamera page) then
+                requestBarcodeScanStop ()
+
+            else
+                Cmd.none
     in
-    ( finalModel, Cmd.batch [ pageEffects, scrollCmd ] )
+    ( finalModel, Cmd.batch [ pageEffects, scrollCmd, cameraCmd ] )
 
 
 {-| The scroll decision uses the pane visibility rule the workspace actually
@@ -924,6 +936,9 @@ applyPageOutMsg outMsg model =
 
         Page.RequestBarcodeScanStop ->
             ( nextModel, requestBarcodeScanStop () )
+
+        Page.ShrinkPhotos request ->
+            ( nextModel, shrinkPhotos request )
 
         Page.RevokePhotoPreviewUrls urls ->
             ( nextModel, revokePhotoPreviewUrls urls )
@@ -1194,6 +1209,7 @@ subscriptions model =
         [ localCtxReceived GotLocalCtx
         , chatCtxReceived GotChatCtx
         , barcodeScannerEvent GotBarcodeScannerEvent
+        , photosShrunk GotShrunkPhotos
         , copyTextResult GotCopyTextResult
         , systemThemeChanged GotSystemTheme
         , Browser.Events.onResize WindowResized
@@ -1258,6 +1274,12 @@ port requestBarcodeScanStop : () -> Cmd msg
 
 
 port barcodeScannerEvent : (ScannerEvent -> msg) -> Sub msg
+
+
+port shrinkPhotos : { ticket : Int, files : Decode.Value } -> Cmd msg
+
+
+port photosShrunk : (ShrunkPhotos -> msg) -> Sub msg
 
 
 port revokePhotoPreviewUrls : List String -> Cmd msg

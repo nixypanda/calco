@@ -233,6 +233,8 @@ preciseRequest =
     , nutrients = [ { code = "PROTEIN_G", amountPer100g = 12.345678 } ]
     , servings = [ { unit = "oz", gramsPerUnit = 28.349523 } ]
     , sourceUrl = Nothing
+    , barcode = Nothing
+    , expectedUpdatedAt = Nothing
     }
 
 
@@ -273,6 +275,8 @@ curdRequest =
     , nutrients = []
     , servings = [ { unit = "cup", gramsPerUnit = 240 } ]
     , sourceUrl = Just "https://example.com/curd"
+    , barcode = Nothing
+    , expectedUpdatedAt = Nothing
     }
 
 

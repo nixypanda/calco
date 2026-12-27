@@ -1,6 +1,7 @@
 import "./main.css";
 import { Elm } from "./Main.elm";
 import { createBarcodeScanner } from "./barcodeScanner";
+import { shrinkPhotos } from "./photoShrinker";
 
 // Elm owns the route-change scroll policy: it resets the document when the new
 // route's rendered workspace has exactly one visible pane (including Phone and
@@ -220,6 +221,12 @@ app.ports.reloadPage.subscribe(() => {
 
 app.ports.revokePhotoPreviewUrls.subscribe((urls) => {
     urls.forEach((url) => URL.revokeObjectURL(url));
+});
+
+app.ports.shrinkPhotos.subscribe(async ({ ticket, files }) => {
+    // Copied before the first await, because the picker's list empties itself.
+    const { photos, unreadable } = await shrinkPhotos(Array.from(files));
+    app.ports.photosShrunk.send({ ticket, photos, unreadable });
 });
 
 app.ports.copyText.subscribe(async (request) => {

@@ -2,6 +2,7 @@ module Component.ChatRowEditor exposing
     ( Model
     , Msg(..)
     , NutrientField
+    , OpenMenu
     , OutMsg(..)
     , Problem
     , ServingField
@@ -16,13 +17,22 @@ module Component.ChatRowEditor exposing
 here.
 -}
 
-import Data.AssistantChat as AssistantChat exposing (CardFood, CardItem(..), CardLog)
-import Data.FoodAssistant exposing (FoodDraft)
+import Api.Foods exposing (NutrientItem)
+import Component.ChatAttachments as Attachments
+import Data.AssistantChat as AssistantChat
+    exposing
+        ( CardFood
+        , CardItem(..)
+        , CardLog
+        , DraftServing
+        , FoodDraft
+        )
 import Data.MealSlot as MealSlot exposing (MealSlot)
 import Data.Nutrition exposing (NutrientAmount)
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate
+import Lib.ListExtra as ListExtra
 import Lib.Number as Number
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
@@ -32,6 +42,7 @@ import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Icon as Icon
 import Ui.Input as UiInput
 import Ui.Surface as Surface
 import Ui.Typography as Typography
@@ -48,11 +59,15 @@ type alias Model =
     , brand : String
     , nutrients : List NutrientField
     , servings : List ServingField
+    , categories : String
+    , defaultQuantity : String
+    , defaultUnit : String
+    , barcode : String
     , amount : String
     , scaledAmount : Maybe Float
     , date : String
     , mealSlot : Maybe MealSlot
-    , mealSlotOpen : Bool
+    , openMenu : OpenMenu
     , error : Maybe Problem
     }
 
@@ -70,7 +85,14 @@ type alias NutrientField =
 
 
 type alias ServingField =
-    { unit : String, grams : String }
+    { id : Int, unit : String, grams : String }
+
+
+type OpenMenu
+    = NoMenu
+    | MealMenu
+    | PortionUnitMenu
+    | NutrientMenu
 
 
 type Problem
@@ -79,6 +101,11 @@ type Problem
     | DateInvalid
     | NutrientInvalid String
     | ServingInvalid String
+    | ServingUnitMissing
+    | ServingRepeated String
+    | PortionInvalid
+    | BarcodeInvalid
+    | TooMuchText
 
 
 initFood : CardFood -> Model
@@ -107,13 +134,20 @@ initFood food =
             food.draft.nutrients
             ++ missing
     , servings =
-        List.map (\serving -> { unit = serving.unit, grams = serving.gramsPerUnit })
+        List.indexedMap
+            (\index serving ->
+                { id = index, unit = serving.unit, grams = serving.gramsPerUnit }
+            )
             food.draft.servings
+    , categories = String.join ", " food.draft.categories
+    , defaultQuantity = Maybe.withDefault "" food.draft.defaultQuantity
+    , defaultUnit = Maybe.withDefault gramUnit food.draft.defaultUnit
+    , barcode = Maybe.withDefault "" food.draft.barcode
     , amount = ""
     , scaledAmount = Nothing
     , date = ""
     , mealSlot = Nothing
-    , mealSlotOpen = False
+    , openMenu = NoMenu
     , error = Nothing
     }
 
@@ -132,11 +166,15 @@ initLog log =
             )
             log.nutrients
     , servings = []
+    , categories = ""
+    , defaultQuantity = ""
+    , defaultUnit = gramUnit
+    , barcode = ""
     , amount = log.quantity.amount
     , scaledAmount = positiveAmount log.quantity.amount
     , date = LocalDate.format log.logDate
     , mealSlot = log.mealSlot
-    , mealSlotOpen = False
+    , openMenu = NoMenu
     , error = Nothing
     }
 
@@ -148,6 +186,11 @@ nutrientField code unit value =
     , value = value
     , text = Maybe.map (Number.toFixedTrimmed 2) value |> Maybe.withDefault ""
     }
+
+
+gramUnit : String
+gramUnit =
+    "g"
 
 
 requiredCodes : List String
@@ -190,9 +233,17 @@ type Msg
     | BrandChanged String
     | AmountChanged String
     | NutrientChanged String String
-    | ServingChanged String String
+    | NutrientAdded String
+    | ServingAdded
+    | ServingUnitChanged Int String
+    | ServingGramsChanged Int String
+    | ServingRemoved Int
+    | CategoriesChanged String
+    | DefaultQuantityChanged String
+    | DefaultUnitChanged String
+    | BarcodeChanged String
     | DateChanged String
-    | MealSlotToggled
+    | MenuToggled OpenMenu
     | MealSlotChanged (Maybe MealSlot)
     | DoneClicked
     | CancelClicked
@@ -236,24 +287,106 @@ update msg shown =
             , NoOutMsg
             )
 
-        ServingChanged unit grams ->
+        NutrientAdded code ->
+            ( { model
+                | openMenu = NoMenu
+                , nutrients =
+                    if List.any (\field -> field.code == code) model.nutrients then
+                        model.nutrients
+
+                    else
+                        model.nutrients
+                            ++ [ nutrientField code (AssistantChat.nutrientUnit code) Nothing ]
+              }
+            , NoOutMsg
+            )
+
+        ServingAdded ->
             ( { model
                 | servings =
-                    updateWhen (\field -> field.unit == unit)
+                    model.servings
+                        ++ [ { id =
+                                List.map .id model.servings
+                                    |> List.maximum
+                                    |> Maybe.map ((+) 1)
+                                    |> Maybe.withDefault 0
+                             , unit = ""
+                             , grams = ""
+                             }
+                           ]
+              }
+            , NoOutMsg
+            )
+
+        ServingUnitChanged id unit ->
+            ( { model
+                | servings =
+                    updateWhen (\field -> field.id == id)
+                        (\field -> { field | unit = unit })
+                        model.servings
+                , defaultUnit =
+                    if List.member { id = id, unit = model.defaultUnit } (unitsById model) then
+                        unit
+
+                    else
+                        model.defaultUnit
+              }
+            , NoOutMsg
+            )
+
+        ServingGramsChanged id grams ->
+            ( { model
+                | servings =
+                    updateWhen (\field -> field.id == id)
                         (\field -> { field | grams = grams })
                         model.servings
               }
             , NoOutMsg
             )
 
+        ServingRemoved id ->
+            let
+                kept : Model
+                kept =
+                    { model | servings = List.filter (\field -> field.id /= id) model.servings }
+            in
+            ( if List.member kept.defaultUnit (portionUnits kept) then
+                kept
+
+              else
+                { kept | defaultUnit = gramUnit, defaultQuantity = "" }
+            , NoOutMsg
+            )
+
+        CategoriesChanged text ->
+            ( { model | categories = text }, NoOutMsg )
+
+        DefaultQuantityChanged text ->
+            ( { model | defaultQuantity = text }, NoOutMsg )
+
+        DefaultUnitChanged unit ->
+            ( { model | defaultUnit = unit, openMenu = NoMenu }, NoOutMsg )
+
+        BarcodeChanged text ->
+            ( { model | barcode = text }, NoOutMsg )
+
         DateChanged date ->
             ( { model | date = date }, NoOutMsg )
 
-        MealSlotToggled ->
-            ( { model | mealSlotOpen = not model.mealSlotOpen }, NoOutMsg )
+        MenuToggled menu ->
+            ( { model
+                | openMenu =
+                    if model.openMenu == menu then
+                        NoMenu
+
+                    else
+                        menu
+              }
+            , NoOutMsg
+            )
 
         MealSlotChanged slot ->
-            ( { model | mealSlot = slot, mealSlotOpen = False }, NoOutMsg )
+            ( { model | mealSlot = slot, openMenu = NoMenu }, NoOutMsg )
 
         DoneClicked ->
             case edited model of
@@ -268,6 +401,20 @@ update msg shown =
 
         RemoveClicked ->
             ( model, RemoveRequested )
+
+
+unitsById : Model -> List { id : Int, unit : String }
+unitsById model =
+    List.map (\field -> { id = field.id, unit = field.unit }) model.servings
+
+
+{-| What the default portion can be measured in.
+-}
+portionUnits : Model -> List String
+portionUnits model =
+    (gramUnit :: List.map (.unit >> String.trim) model.servings)
+        |> List.filter (not << String.isEmpty)
+        |> ListExtra.uniqueBy identity
 
 
 updateWhen : (a -> Bool) -> (a -> a) -> List a -> List a
@@ -312,12 +459,38 @@ edited model =
             Err problem
 
         ( Just name, Nothing ) ->
-            case model.subject of
-                FoodSubject food ->
-                    editedFood name food model
+            if isTooLong name model then
+                Err TooMuchText
 
-                LogSubject log ->
-                    editedLog name log model
+            else
+                editedSubject name model
+
+
+editedSubject : String -> Model -> Result Problem OutMsg
+editedSubject name model =
+    case model.subject of
+        FoodSubject food ->
+            editedFood name food model
+
+        LogSubject log ->
+            editedLog name log model
+
+
+{-| The chat API refuses a card over these limits, so one long row would fail every
+later message.
+-}
+isTooLong : String -> Model -> Bool
+isTooLong name model =
+    let
+        categories : List String
+        categories =
+            parsedCategories model.categories
+    in
+    List.any (\text -> String.length text > 500) [ name, model.brand ]
+        || (List.length categories > 50)
+        || List.any (\category -> String.length category > 200) categories
+        || (List.length model.servings > 50)
+        || List.any (\serving -> String.length serving.unit > 100) model.servings
 
 
 firstNutrientProblem : Model -> Maybe Problem
@@ -343,42 +516,131 @@ firstNutrientProblem model =
 
 editedFood : String -> CardFood -> Model -> Result Problem OutMsg
 editedFood name food model =
-    let
-        draft : FoodDraft
-        draft =
-            food.draft
-    in
-    case List.filter (\field -> positiveAmount field.grams == Nothing) model.servings of
-        field :: _ ->
-            Err (ServingInvalid field.unit)
-
-        [] ->
-            Ok
-                (FoodEdited
-                    { food
-                        | draft =
-                            { draft
-                                | name = name
-                                , brand = Text.blankToMaybe model.brand
-                                , nutrients =
-                                    amounts model.nutrients
-                                        |> List.map
-                                            (\nutrient ->
-                                                { code = nutrient.code
-                                                , amountPer100g = nutrient.amount
-                                                }
-                                            )
-                                , servings =
-                                    List.map
-                                        (\field ->
-                                            { unit = field.unit
-                                            , gramsPerUnit = canonicalAmount field.grams
-                                            }
-                                        )
-                                        model.servings
-                            }
+    Result.map3
+        (\servings portion barcode ->
+            let
+                draft : FoodDraft
+                draft =
+                    { name = name
+                    , brand = Text.blankToMaybe model.brand
+                    , categories = parsedCategories model.categories
+                    , defaultQuantity = portion
+                    , defaultUnit = Maybe.map (\_ -> String.trim model.defaultUnit) portion
+                    , barcode = barcode
+                    , nutrients =
+                        amounts model.nutrients
+                            |> List.map
+                                (\nutrient ->
+                                    { code = nutrient.code, amountPer100g = nutrient.amount }
+                                )
+                    , servings = servings
                     }
-                )
+            in
+            FoodEdited
+                { food
+                    | draft = draft
+                    , changedCodes =
+                        food.changedCodes
+                            ++ changedNutrients food.draft model
+                            |> ListExtra.uniqueBy identity
+                }
+        )
+        (editedServings model.servings)
+        (editedPortion model.defaultQuantity)
+        (editedBarcode model.barcode)
+
+
+{-| A value the user typed no longer comes from the food's source.
+-}
+changedNutrients : FoodDraft -> Model -> List String
+changedNutrients before model =
+    let
+        known : String -> Maybe Float
+        known code =
+            before.nutrients
+                |> List.filter (\nutrient -> nutrient.code == code)
+                |> List.head
+                |> Maybe.andThen (.amountPer100g >> AssistantChat.parseAmount)
+    in
+    model.nutrients
+        |> List.filter (\field -> field.value /= known field.code)
+        |> List.map .code
+
+
+parsedCategories : String -> List String
+parsedCategories text =
+    text
+        |> String.split ","
+        |> List.filterMap Text.blankToMaybe
+        |> List.map String.toLower
+        |> ListExtra.uniqueBy identity
+
+
+editedServings : List ServingField -> Result Problem (List DraftServing)
+editedServings fields =
+    let
+        units : List String
+        units =
+            gramUnit :: List.map (.unit >> String.trim) fields
+
+        serving : ServingField -> Result Problem DraftServing
+        serving field =
+            let
+                unit : String
+                unit =
+                    String.trim field.unit
+            in
+            if String.isEmpty unit then
+                Err ServingUnitMissing
+
+            else if List.length (List.filter ((==) unit) units) > 1 then
+                Err (ServingRepeated unit)
+
+            else
+                positiveAmount field.grams
+                    |> Maybe.andThen (atMost 100000)
+                    |> Result.fromMaybe (ServingInvalid unit)
+                    |> Result.map
+                        (\_ -> { unit = unit, gramsPerUnit = canonicalAmount field.grams })
+    in
+    fields |> List.map serving |> ListExtra.combineErrors
+
+
+atMost : Float -> Float -> Maybe Float
+atMost maximum value =
+    if value <= maximum then
+        Just value
+
+    else
+        Nothing
+
+
+editedPortion : String -> Result Problem (Maybe String)
+editedPortion text =
+    if Text.isBlank text then
+        Ok Nothing
+
+    else
+        positiveAmount text
+            |> Result.fromMaybe PortionInvalid
+            |> Result.map (\_ -> Just (canonicalAmount text))
+
+
+editedBarcode : String -> Result Problem (Maybe String)
+editedBarcode text =
+    let
+        code : String
+        code =
+            String.filter (\char -> char /= ' ' && char /= '-') text
+    in
+    if String.isEmpty code then
+        Ok Nothing
+
+    else if Attachments.isBarcode code then
+        Ok (Just code)
+
+    else
+        Err BarcodeInvalid
 
 
 editedLog : String -> CardLog -> Model -> Result Problem OutMsg
@@ -438,16 +700,20 @@ amounts fields =
 -- VIEW
 
 
-view : Env -> Model -> Element Msg
-view env model =
+{-| `catalog` is every nutrient CalCo stores, for adding one the food lacks.
+-}
+view : Env -> List NutrientItem -> Model -> Element Msg
+view env catalog model =
     let
         ( title, body ) =
             case model.subject of
                 FoodSubject _ ->
                     ( TidChatEditFood
                     , identityFields env model
+                        ++ detailFields env model
                         ++ servingFields env model
                         ++ nutrientFields env TidChatPer100g model
+                        ++ addNutrientField env catalog model
                     )
 
                 LogSubject log ->
@@ -460,6 +726,12 @@ view env model =
                       )
                         ++ portionFields env log model
                         ++ nutrientFields env TidChatTotal model
+                        ++ (if canEditValues model then
+                                addNutrientField env catalog model
+
+                            else
+                                []
+                           )
                     )
     in
     Element.el [ Element.width Element.fill, UiCommon.testId "chat-row-editor" ]
@@ -501,6 +773,24 @@ problemMessage language problem =
         ServingInvalid unit ->
             I18n.t language (TidFoodEditorErrorNumberGreaterThanZero unit)
 
+        ServingUnitMissing ->
+            I18n.t language TidChatErrorServingName
+
+        ServingRepeated unit ->
+            I18n.t language (TidCustomFoodDuplicateServingUnit unit)
+
+        PortionInvalid ->
+            I18n.t language
+                (TidFoodEditorErrorNumberGreaterThanZero
+                    (I18n.t language TidFoodEditorDefaultPortion)
+                )
+
+        BarcodeInvalid ->
+            I18n.t language TidChatErrorInvalidBarcode
+
+        TooMuchText ->
+            I18n.t language TidChatErrorTooMuchText
+
 
 identityFields : Env -> Model -> List (Element Msg)
 identityFields env model =
@@ -535,8 +825,8 @@ portionFields env log model =
                     (\slot -> ( Just slot, MealSlot.label env.language slot ))
                     MealSlot.all
         , onChange = MealSlotChanged
-        , isOpen = model.mealSlotOpen
-        , onToggle = MealSlotToggled
+        , isOpen = model.openMenu == MealMenu
+        , onToggle = MenuToggled MealMenu
         }
     , UiInput.input env.theme
         { label = I18n.t env.language TidFoodEditorDateLabel
@@ -546,24 +836,115 @@ portionFields env log model =
     ]
 
 
+detailFields : Env -> Model -> List (Element Msg)
+detailFields env model =
+    [ UiInput.input env.theme
+        { label = I18n.t env.language TidFoodEditorCategories
+        , value = model.categories
+        , onChange = CategoriesChanged
+        }
+    , UiInput.numericInput env.theme
+        { label = I18n.t env.language TidChatBarcode
+        , value = model.barcode
+        , onChange = BarcodeChanged
+        }
+    ]
+
+
 servingFields : Env -> Model -> List (Element Msg)
 servingFields env model =
-    if List.isEmpty model.servings then
+    Typography.subsectionTitle env.theme (I18n.t env.language TidFoodEditorServings)
+        :: List.map (servingField env) model.servings
+        ++ [ button env Button.Ghost TidFoodEditorAddServing ServingAdded
+           , fieldGrid
+                [ UiInput.numericInput env.theme
+                    { label = I18n.t env.language TidFoodEditorDefaultPortion
+                    , value = model.defaultQuantity
+                    , onChange = DefaultQuantityChanged
+                    }
+                , UiInput.selectDropdown env.device
+                    env.theme
+                    env.language
+                    { label = I18n.t env.language TidChatPortionUnit
+                    , selected = model.defaultUnit
+                    , options = List.map (\unit -> ( unit, unit )) (portionUnits model)
+                    , onChange = DefaultUnitChanged
+                    , isOpen = model.openMenu == PortionUnitMenu
+                    , onToggle = MenuToggled PortionUnitMenu
+                    }
+                ]
+           ]
+
+
+servingField : Env -> ServingField -> Element Msg
+servingField env field =
+    Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+        [ Element.el [ Element.width Element.fill ]
+            (UiInput.input env.theme
+                { label = I18n.t env.language TidChatServingName
+                , value = field.unit
+                , onChange = ServingUnitChanged field.id
+                }
+            )
+        , Element.el [ Element.width Element.fill ]
+            (UiInput.numericInput env.theme
+                { label = I18n.t env.language TidChatServingGrams
+                , value = field.grams
+                , onChange = ServingGramsChanged field.id
+                }
+            )
+        , Element.el [ Element.alignBottom ]
+            (Button.iconButton env.device
+                env.theme
+                { icon = Icon.Close
+                , title = I18n.t env.language (TidChatRemoveServing field.unit)
+                , onPress = Just (ServingRemoved field.id)
+                , tone = Button.Ghost
+                }
+            )
+        ]
+
+
+addNutrientField : Env -> List NutrientItem -> Model -> List (Element Msg)
+addNutrientField env catalog model =
+    let
+        shown : List String
+        shown =
+            List.map .code model.nutrients
+
+        missing : List ( String, String )
+        missing =
+            catalog
+                |> List.filter (\item -> not (List.member item.code shown))
+                |> List.map
+                    (\item ->
+                        ( item.code, View.Nutrients.nutrientLabel env.language item.code )
+                    )
+
+        label : String
+        label =
+            I18n.t env.language TidFoodEditorAddNutrient
+    in
+    if List.isEmpty missing then
         []
 
     else
-        [ Typography.subsectionTitle env.theme (I18n.t env.language TidFoodEditorServings)
-        , fieldGrid
-            (List.map
-                (\field ->
-                    UiInput.numericInput env.theme
-                        { label = labelWithUnit ("1 " ++ field.unit) "g"
-                        , value = field.grams
-                        , onChange = ServingChanged field.unit
-                        }
-                )
-                model.servings
-            )
+        [ UiInput.selectDropdown env.device
+            env.theme
+            env.language
+            { label = label
+            , selected = ""
+            , options = ( "", "—" ) :: missing
+            , onChange =
+                \code ->
+                    if String.isEmpty code then
+                        MenuToggled NutrientMenu
+
+                    else
+                        NutrientAdded code
+            , isOpen = model.openMenu == NutrientMenu
+            , onToggle = MenuToggled NutrientMenu
+            }
         ]
 
 

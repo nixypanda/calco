@@ -92,15 +92,13 @@ destinationGroups =
         , FoodLogEntry "log-1" (Just date) Nothing
         , FoodSearch (Just date) (Just MealSlot.Lunch)
         , FoodShow "food-1" (Just date) (Just MealSlot.Lunch) Nothing
-        , AdHocLogCreate (Just date) (Just MealSlot.Lunch)
-        , AiLogCreate (Just date) (Just MealSlot.Lunch)
+        , AdHocLogCreate (Just date) (Just MealSlot.Lunch) (Just "3017620422003")
         ]
       )
     , ( AiChat, [] )
     , ( Library
       , [ CustomFoodList
         , CustomFoodCreate
-        , CustomFoodCreateWithAi
         , CustomFoodEdit "food-1"
         , CustomFoodShow "food-1"
         , MealList

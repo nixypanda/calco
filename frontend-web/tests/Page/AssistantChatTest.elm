@@ -1,6 +1,7 @@
 module Page.AssistantChatTest exposing (tests)
 
 import Api.Client as Client
+import Component.ChatAttachments as Attachments
 import Component.ChatRowEditor as Editor
 import Data.AssistantChat exposing (Card, CardItem(..), CardLog, ChatCtx, ChatReply, FoodOrigin(..))
 import Data.FoodLog as FoodLog exposing (FoodLog)
@@ -51,6 +52,42 @@ tests =
                         |> step Chat.SaveAllClicked
                         |> Story.finish
                             (\( _, outMsg ) -> outMsg |> isOneOff |> Expect.equal True)
+            , test "a reply that repeats the card doesn't make it send that log either" <|
+                \_ ->
+                    proposed
+                        |> step Chat.SaveAllClicked
+                        |> thenSave (Ok ())
+                        |> thenSave (Err Client.Timeout)
+                        |> thenSave (Ok ())
+                        |> say "Add tea"
+                        |> Story.bind updateChat
+                            (\outMsg ->
+                                replyTo
+                                    { lateReply
+                                        | card = sentRequest outMsg |> Maybe.andThen .card
+                                    }
+                                    outMsg
+                                    |> Ok
+                            )
+                        |> step Chat.SaveAllClicked
+                        |> Story.finish (\( _, outMsg ) -> outMsg |> Expect.equal Chat.NoOp)
+            , test "a retry after saving still ends with the failed message" <|
+                \_ ->
+                    proposed
+                        |> say "Now add tea"
+                        |> Story.bind updateChat (failWith Client.Timeout)
+                        |> step Chat.SaveAllClicked
+                        |> thenSave (Ok ())
+                        |> thenSave (Ok ())
+                        |> thenSave (Ok ())
+                        |> step Chat.RetryClicked
+                        |> step (Chat.CtxReceived ctx)
+                        |> Story.finish
+                            (\( _, outMsg ) ->
+                                sentRequest outMsg
+                                    |> Maybe.map (.turns >> List.map .text >> List.drop 2)
+                                    |> Expect.equal (Just [ "Saved: Dal, Samosa", "Now add tea" ])
+                            )
             , test "only the row's own retry sends an uncertain log again" <|
                 \_ ->
                     proposed
@@ -58,7 +95,7 @@ tests =
                         |> thenSave (Ok ())
                         |> thenSave (Err Client.Timeout)
                         |> thenSave (Ok ())
-                        |> step (Chat.RowRetryClicked (Chat.LogRow 0))
+                        |> step (Chat.RowRetryClicked (Chat.LogRow "Dal"))
                         |> Story.finish
                             (\( _, outMsg ) ->
                                 savedItem outMsg |> Expect.equal (Just "saved-food")
@@ -76,7 +113,7 @@ tests =
                         |> step Chat.SaveAllClicked
                         |> thenSave (Err (Client.BadStatus 422 "invalid" "No"))
                         |> thenSave (Ok ())
-                        |> step (Chat.RowRetryClicked (Chat.LogRow 0))
+                        |> step (Chat.RowRetryClicked (Chat.LogRow "Dal"))
                         |> Story.finish (\( _, outMsg ) -> isFood outMsg |> Expect.equal True)
             , test "the food keeps the page its values came from" <|
                 \_ ->
@@ -93,6 +130,21 @@ tests =
                                 )
                                     |> Expect.equal (Just "https://example.com/dal")
                             )
+            , test "an edit is saved over the version the chat read, then logged" <|
+                \_ ->
+                    editing
+                        |> step Chat.SaveAllClicked
+                        |> Story.finish
+                            (\( _, outMsg ) ->
+                                (case outMsg of
+                                    Chat.RequestUpdateFood _ foodId request ->
+                                        Just ( foodId, request.expectedUpdatedAt )
+
+                                    _ ->
+                                        Nothing
+                                )
+                                    |> Expect.equal (Just ( "dal-1", Just readAt ))
+                            )
             , test "the card can't be saved while a reply is on its way" <|
                 \_ ->
                     proposed
@@ -108,6 +160,111 @@ tests =
                         |> step (Chat.EditorMsg Editor.RemoveClicked)
                         |> step Chat.SaveAllClicked
                         |> Story.finish (\( _, outMsg ) -> isOneOff outMsg |> Expect.equal True)
+            ]
+        , describe "attachments"
+            [ test "a refused message goes back in front of what was typed since" <|
+                \_ ->
+                    ready
+                        |> say "Long careful message"
+                        |> Story.finish
+                            (\( model, outMsg ) ->
+                                Story.start ( model, outMsg )
+                                    |> step (Chat.ComposerChanged "and")
+                                    |> Story.bind updateChat
+                                        (\_ ->
+                                            failWith (Client.BadStatus 400 "photo_invalid" "No")
+                                                outMsg
+                                        )
+                                    |> Story.finish
+                                        (\( refused, _ ) ->
+                                            refused.composer
+                                                |> Expect.equal "Long careful message\nand"
+                                        )
+                            )
+            , test "a barcode can be sent without words" <|
+                \_ ->
+                    ready
+                        |> typeBarcode "89010 12345 678"
+                        |> step Chat.SendClicked
+                        |> step (Chat.CtxReceived ctx)
+                        |> Story.finish
+                            (\( _, outMsg ) ->
+                                sentRequest outMsg
+                                    |> Maybe.map
+                                        (.turns >> List.map (\turn -> ( turn.text, turn.barcode )))
+                                    |> Expect.equal (Just [ ( "", Just "8901012345678" ) ])
+                            )
+            , test "photos go with every later message until a new chat" <|
+                \_ ->
+                    ready
+                        |> choosePhotos 2
+                        |> say "This one"
+                        |> Story.bind updateChat (Ok << replyTo lateReply)
+                        |> say "Less salt"
+                        |> Story.finish
+                            (\( model, outMsg ) ->
+                                ( sentRequest outMsg
+                                    |> Maybe.map
+                                        (\request ->
+                                            ( List.length request.photos
+                                            , List.map .photoCount request.turns
+                                            )
+                                        )
+                                , Chat.photoPreviewUrls (Chat.reset model)
+                                )
+                                    |> Expect.equal ( Just ( 2, [ 2, 0, 0 ] ), [] )
+                            )
+            , test "a refused message comes back whole, and nothing of it stays in the chat" <|
+                \_ ->
+                    ready
+                        |> choosePhotos 1
+                        |> typeBarcode "8901012345678"
+                        |> say "This one"
+                        |> Story.bind updateChat
+                            (\outMsg ->
+                                case outMsg of
+                                    Chat.RequestReply ticket _ ->
+                                        Client.BadStatus 413 "payload_too_large" "Too large"
+                                            |> Err
+                                            |> Chat.ReplyReceived ticket
+                                            |> Ok
+
+                                    _ ->
+                                        Err "No request was sent"
+                            )
+                        |> Story.finish
+                            (\( model, _ ) ->
+                                { messages = List.length model.messages
+                                , text = model.composer
+                                , photos = List.length model.attachments.photos
+                                , barcode = Maybe.map .code model.attachments.barcode
+                                }
+                                    |> Expect.equal
+                                        { messages = 0
+                                        , text = "This one"
+                                        , photos = 1
+                                        , barcode = Just "8901012345678"
+                                        }
+                            )
+            , test "more photos than a message holds are refused" <|
+                \_ ->
+                    ready
+                        |> choosePhotos 5
+                        |> Story.finish
+                            (\( model, _ ) ->
+                                List.length model.attachments.photos |> Expect.equal 0
+                            )
+            , test "leaving the page closes the camera" <|
+                \_ ->
+                    ready
+                        |> step (Chat.AttachmentsMsg Attachments.ScanClicked)
+                        |> Story.finish
+                            (\( model, _ ) ->
+                                ( Chat.isReadingBarcode model
+                                , Chat.isReadingBarcode (Chat.leave model)
+                                )
+                                    |> Expect.equal ( True, False )
+                            )
             ]
         , describe "sending"
             [ test "a cancelled message returns to the composer and ignores its late reply" <|
@@ -212,6 +369,53 @@ say text journey =
         |> step (Chat.CtxReceived ctx)
 
 
+typeBarcode : String -> Journey -> Journey
+typeBarcode code journey =
+    journey
+        |> step (Chat.AttachmentsMsg Attachments.TypeClicked)
+        |> step (Chat.AttachmentsMsg (Attachments.EntryChanged code))
+        |> step (Chat.AttachmentsMsg Attachments.EntrySubmitted)
+        |> step
+            (Chat.AttachmentsMsg
+                (Attachments.ProductFound (String.filter Char.isDigit code)
+                    (Err Client.NetworkError)
+                )
+            )
+
+
+{-| Chooses photos, and answers as the browser does once they are small enough.
+-}
+choosePhotos : Int -> Journey -> Journey
+choosePhotos count journey =
+    journey
+        |> step
+            (Chat.AttachmentsMsg
+                (Attachments.PhotosChosen { count = count, files = Encode.null })
+            )
+        |> Story.bind updateChat
+            (\outMsg ->
+                case outMsg of
+                    Chat.AttachmentsRequest (Attachments.ShrinkPhotos { ticket }) ->
+                        { ticket = ticket
+                        , photos =
+                            List.range 1 count
+                                |> List.map
+                                    (\index ->
+                                        { file = Encode.null
+                                        , url = "blob:" ++ String.fromInt index
+                                        }
+                                    )
+                        , unreadable = 0
+                        }
+                            |> Attachments.PhotosShrunk
+                            |> Chat.AttachmentsMsg
+                            |> Ok
+
+                    _ ->
+                        Ok Chat.ScrollCompleted
+            )
+
+
 {-| Answers the save the page has just asked for.
 -}
 thenSave : Result Client.ApiError () -> Journey -> Journey
@@ -221,6 +425,9 @@ thenSave result =
             case outMsg of
                 Chat.RequestCreateFood ticket _ ->
                     Ok (Chat.FoodSaved ticket (Result.map (\_ -> { id = "saved-food" }) result))
+
+                Chat.RequestUpdateFood ticket _ _ ->
+                    Ok (Chat.FoodSaved ticket (Result.map (\_ -> { id = "dal-1" }) result))
 
                 Chat.RequestProductLog ticket _ ->
                     Ok (Chat.LogSaved ticket (Result.map (\_ -> savedLog) result))
@@ -243,6 +450,16 @@ replyTo reply outMsg =
             Chat.ScrollCompleted
 
 
+failWith : Client.ApiError -> Chat.OutMsg -> Result String Chat.Msg
+failWith error outMsg =
+    case outMsg of
+        Chat.RequestReply ticket _ ->
+            Ok (Chat.ReplyReceived ticket (Err error))
+
+        _ ->
+            Err "The page asked for no reply"
+
+
 ready : Journey
 ready =
     Story.start ( Chat.init, Chat.NoOp ) |> step (Chat.StatusLoaded status)
@@ -253,6 +470,32 @@ proposed =
     ready
         |> say "Dal and a samosa for lunch"
         |> Story.bind updateChat (Ok << replyTo { lateReply | card = Just card })
+
+
+{-| The card's food changes a saved one.
+-}
+editing : Journey
+editing =
+    let
+        edited : Data.AssistantChat.CardFood -> Data.AssistantChat.CardFood
+        edited food =
+            { food
+                | edits =
+                    Just { foodId = "dal-1", updatedAt = readAt, before = food.draft }
+            }
+    in
+    ready
+        |> say "Dal has 90 kcal"
+        |> Story.bind updateChat
+            (replyTo
+                { lateReply | card = Just { card | foods = List.map edited card.foods } }
+                >> Ok
+            )
+
+
+readAt : String
+readAt =
+    "2026-08-18T10:00:00.123456Z"
 
 
 
@@ -303,9 +546,9 @@ sentRequest outMsg =
 -- FIXTURES
 
 
-status : Result Client.ApiError { enabled : Bool, supportsImages : Bool, supportsChat : Bool }
+status : Result Client.ApiError { enabled : Bool, supportsImages : Bool }
 status =
-    Ok { enabled = True, supportsImages = False, supportsChat = True }
+    Ok { enabled = True, supportsImages = True }
 
 
 ctx : ChatCtx
@@ -333,6 +576,7 @@ card =
                 , categories = []
                 , defaultQuantity = Nothing
                 , defaultUnit = Nothing
+                , barcode = Nothing
                 , nutrients = [ { code = "ENERGY_KCAL", amountPer100g = "90" } ]
                 , servings = [ { unit = "bowl", gramsPerUnit = "200" } ]
                 }
@@ -342,6 +586,9 @@ card =
                 , sourceUrl = Just "https://example.com/dal"
                 , warnings = []
                 }
+          , changedCodes = []
+          , assumptions = []
+          , edits = Nothing
           }
         ]
     , logs = [ cardLog "Dal" (NewFoodItem "f1") "bowl", cardLog "Samosa" OneOffItem "piece" ]
@@ -350,13 +597,15 @@ card =
 
 cardLog : String -> CardItem -> String -> CardLog
 cardLog name item unit =
-    { logDate = Fixtures.today
+    { id = name
+    , logDate = Fixtures.today
     , mealSlot = Just Lunch
     , item = item
     , name = name
     , brand = Nothing
     , quantity = { amount = "1", unit = unit }
     , nutrients = [ { code = "ENERGY_KCAL", amount = "180", unit = "kcal" } ]
+    , assumptions = []
     }
 
 

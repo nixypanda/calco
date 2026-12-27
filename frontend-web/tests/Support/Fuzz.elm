@@ -293,14 +293,12 @@ route =
         , Fuzz.constant SettingsApiKeys
         , Fuzz.constant SettingsApiKeyCreate
         , Fuzz.map3 FoodLogEntry segment maybeLocalDate maybePeriod
-        , Fuzz.map2 AdHocLogCreate maybeLocalDate maybeMealSlot
-        , Fuzz.map2 AiLogCreate maybeLocalDate maybeMealSlot
+        , Fuzz.map3 AdHocLogCreate maybeLocalDate maybeMealSlot maybeSegment
         , Fuzz.constant AiChat
         , Fuzz.map2 FoodSearch maybeLocalDate maybeMealSlot
         , Fuzz.map4 FoodShow segment maybeLocalDate maybeMealSlot maybeSegment
         , Fuzz.constant CustomFoodList
         , Fuzz.constant CustomFoodCreate
-        , Fuzz.constant CustomFoodCreateWithAi
         , Fuzz.map CustomFoodEdit segment
         , Fuzz.map CustomFoodShow segment
         , Fuzz.constant MealList
