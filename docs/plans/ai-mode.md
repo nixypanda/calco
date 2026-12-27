@@ -29,7 +29,8 @@
 9. [x] Tests for hostile pages, wrong-column labels, limits and ownership, using fake providers. Update the API, architecture and deployment docs.
 
 ## Designs, then the owner's decision
-10. [ ] Local HTML mockups for iOS and web: (a) a distinct AI tab, with Search moved to a Diary action button; (b) the AI tab with the Search tab kept; (c) an AI button on the Diary. Each shows chat, the change card, a partly failed save, and dark mode.
+10. [x] Local HTML mockups for iOS and web: (a) a distinct AI tab, with Search moved to a Diary action button; (b) the AI tab with the Search tab kept; (c) an AI button on the Diary. Each shows chat, the change card, a partly failed save, and dark mode.
+    In `co-design/reference/mocks/calco-ai.html`.
 11. [ ] **Stop here until the owner picks one.**
 
 ## Apps, after the pick
