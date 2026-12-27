@@ -57,8 +57,9 @@ The four roles are shared. In CalCo:
 
 ## Navigation and editing
 
-- The tabs are Diary, Library and Settings, with AI set apart in the tab bar's
-  search slot and drawn as Ringo. Food search has no tab: a round
+- The tabs are Diary, Library and Settings, with AI set apart as its own round
+  button beside the bar and drawn as Ringo. That takes the `.prominent` tab role
+  on iOS 27 and the `.search` role on iOS 26. Food search has no tab: a round
   magnifying-glass button floats over the Diary and opens the same page as Add
   food, for the day on screen and with no meal chosen.
 - Food details, Nutrition Details and API keys are drill-downs, not tabs.
