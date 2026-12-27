@@ -254,6 +254,7 @@ type Msg
     | DetailsClicked
     | MacroModeToggled
     | AddFoodClicked MealSlot
+    | SearchClicked
     | LogClicked String
     | MealsClicked
     | MealSlotsClicked
@@ -454,6 +455,9 @@ update msg model =
             , Cmd.none
             , Navigate (FoodSearch (Just model.currentDate) (Just slot))
             )
+
+        SearchClicked ->
+            ( model, Cmd.none, Navigate (FoodSearch (Just model.currentDate) Nothing) )
 
         LogClicked id ->
             ( model
@@ -781,6 +785,24 @@ toggleMacroMode mode =
 
 contentView : Env -> Model -> Element Msg
 contentView env model =
+    Element.column
+        [ Element.width Element.fill
+        , Element.height Element.fill
+        , Element.spacing DesignTokens.space16
+        ]
+        [ dayView env model
+        , Button.floatingButton env.device
+            env.theme
+            { icon = Icon.Search
+            , title = I18n.t env.language TidNavSearchFoods
+            , onPress = SearchClicked
+            , testId = "diary-search"
+            }
+        ]
+
+
+dayView : Env -> Model -> Element Msg
+dayView env model =
     let
         logs : List FoodLog
         logs =

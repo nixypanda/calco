@@ -115,4 +115,5 @@ food =
     , nutrients = []
     , servings = []
     , allowedUnits = []
+    , sourceUrl = Nothing
     }

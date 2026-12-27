@@ -408,6 +408,126 @@ enUsTranslations tid =
         TidCalendarMonthYear hole0 hole1 ->
             hole0 ++ " " ++ hole1
 
+        TidChatDone ->
+            "Done"
+
+        TidChatEditEntry ->
+            "Edit entry"
+
+        TidChatEditFood ->
+            "Edit food"
+
+        TidChatEditHint ->
+            "Tap a row to edit it"
+
+        TidChatErrorInvalidAmount hole0 ->
+            "Enter a valid amount for " ++ hole0 ++ "."
+
+        TidChatErrorInvalidFood ->
+            "Some of its numbers are not valid. Edit the food first."
+
+        TidChatEstimate ->
+            "Estimate"
+
+        TidChatFoundOnline hole0 ->
+            "Found online · " ++ hole0
+
+        TidChatFromYourMessage ->
+            "From your message"
+
+        TidChatIncomplete ->
+            "That was too much to do in one message. Ask for less at a time."
+
+        TidChatIntroBody ->
+            "For example: two rotis and dal for lunch. You check everything on a card before it is saved. Foods you don't have yet may be looked up on the web."
+
+        TidChatIntroTitle ->
+            "What did you eat?"
+
+        TidChatMaybeSaved hole0 ->
+            hole0 ++ " It may have been saved. Check before you retry."
+
+        TidChatNew ->
+            "New chat"
+
+        TidChatNewConfirmBody ->
+            "The card has changes you haven't saved. They will be discarded."
+
+        TidChatNewConfirmTitle ->
+            "Start a new chat?"
+
+        TidChatNewFood ->
+            "New food"
+
+        TidChatNotSaved hole0 ->
+            "Not saved. " ++ hole0
+
+        TidChatOpenPage ->
+            "Open the page"
+
+        TidChatPer100g ->
+            "per 100 g"
+
+        TidChatPromptFirst ->
+            "Describe a food or meal"
+
+        TidChatPromptNext ->
+            "Add or change something"
+
+        TidChatRemoveFromCard ->
+            "Remove from card"
+
+        TidChatSaveAll ->
+            "Save all"
+
+        TidChatSaveFoodFirst ->
+            "Save the new food first."
+
+        TidChatSaveRest ->
+            "Save the rest"
+
+        TidChatSaved ->
+            "Saved"
+
+        TidChatSavedCount hole0 hole1 ->
+            hole0 ++ " of " ++ hole1 ++ " saved"
+
+        TidChatSavedNote hole0 ->
+            "Saved: " ++ hole0
+
+        TidChatSearchedWeb hole0 ->
+            "Searched the web for “" ++ hole0 ++ "”"
+
+        TidChatTotal ->
+            "Total"
+
+        TidChatUnavailableBody ->
+            "This server has not turned on AI chat. You can still search and add foods yourself."
+
+        TidChatUnavailableTitle ->
+            "AI is unavailable"
+
+        TidChatWarningAmbiguousColumn ->
+            "The page may mix per 100 g and per serving values."
+
+        TidChatWarningBasisAssumed ->
+            "The page doesn't say what amount its values are for. Per 100 g is assumed."
+
+        TidChatWarningConvertedFromServing ->
+            "Worked out from a serving size."
+
+        TidChatWarningEnergyMismatch ->
+            "The calories don't match the protein, carbs and fat."
+
+        TidChatWarningNameDiffers ->
+            "The page's name differs from yours."
+
+        TidChatWarningSourcesDisagree ->
+            "Other pages give different values."
+
+        TidChatWorking ->
+            "Working on it…"
+
         TidCommonCancel ->
             "Cancel"
 
@@ -1182,6 +1302,9 @@ enUsTranslations tid =
         TidNavAdmin ->
             "Admin"
 
+        TidNavAi ->
+            "AI"
+
         TidNavApiKeys ->
             "API keys"
 
@@ -1529,6 +1652,9 @@ enUsTranslations tid =
 
         TidTitleAdmin ->
             "Admin"
+
+        TidTitleAi ->
+            "AI"
 
         TidTitleApiKeys ->
             "API keys"

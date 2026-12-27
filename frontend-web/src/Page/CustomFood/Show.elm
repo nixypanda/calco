@@ -16,12 +16,14 @@ module Page.CustomFood.Show exposing
 
 import Api.Client as Client
 import Api.Foods as Foods exposing (ProductDetail, UnitItem)
+import Data.Food
 import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
+import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
@@ -372,10 +374,32 @@ loadedView env loaded =
             View.Product.foodNutrientsPer100g food
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ View.Product.foodHeader env food []
-        , View.Nutrients.nutritionCard env nutrients
-        , bottomActionsView env food
-        ]
+        ([ View.Product.foodHeader env food []
+         , View.Nutrients.nutritionCard env nutrients
+         ]
+            ++ sourceView env food
+            ++ [ bottomActionsView env food ]
+        )
+
+
+{-| Tells values copied from a web page from the user's own.
+-}
+sourceView : Env -> ProductDetail -> List (Element Msg)
+sourceView env food =
+    case food.sourceUrl |> Maybe.andThen Data.Food.sourcePage of
+        Just page ->
+            [ Element.el [ Element.width Element.fill, UiCommon.testId "food-source" ]
+                (Surface.card env.theme
+                    [ Typography.mutedParagraph env.theme
+                        (I18n.t env.language (TidChatFoundOnline page.host))
+                    , UiPage.externalLink env.theme
+                        { url = page.url, label = I18n.t env.language TidChatOpenPage }
+                    ]
+                )
+            ]
+
+        Nothing ->
+            []
 
 
 bottomActionsView : Env -> ProductDetail -> Element Msg

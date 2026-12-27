@@ -97,6 +97,7 @@ type alias CreateFoodRequest =
     , defaultUnit : Maybe String
     , nutrients : List CreateFoodNutrientRequest
     , servings : List CreateFoodServingRequest
+    , sourceUrl : Maybe String
     }
 
 
@@ -254,6 +255,7 @@ createFoodRequestEncoder request =
         , ( "default_unit", Json.maybe Encode.string request.defaultUnit )
         , ( "nutrients", Encode.list nutrientRequestEncoder request.nutrients )
         , ( "servings", Encode.list servingRequestEncoder request.servings )
+        , ( "source_url", Json.maybe Encode.string request.sourceUrl )
         ]
 
 
@@ -301,6 +303,7 @@ productDetailDecoder =
         |> Json.andMap (Decode.field "nutrients" (Decode.list nutrientEntryDecoder))
         |> Json.andMap (Decode.field "servings" (Decode.list servingEntryDecoder))
         |> Json.andMap (Decode.field "allowed_units" (Decode.list unitItemDecoder))
+        |> Json.andMap (Decode.field "source_url" (Decode.nullable Decode.string))
 
 
 barcodeLookupResponseDecoder : Decoder BarcodeLookupResponse

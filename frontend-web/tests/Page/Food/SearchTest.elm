@@ -572,6 +572,7 @@ barcodeFood =
     , nutrients = []
     , servings = []
     , allowedUnits = []
+    , sourceUrl = Nothing
     }
 
 

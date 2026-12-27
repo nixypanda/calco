@@ -5,9 +5,11 @@ module Data.Food exposing
     , SearchResult
     , ServingEntry
     , UnitItem
+    , sourcePage
     )
 
 import Data.Nutrition exposing (NutritionSummary)
+import Url
 
 
 type alias ProductDetail =
@@ -25,6 +27,7 @@ type alias ProductDetail =
     , nutrients : List NutrientEntry
     , servings : List ServingEntry
     , allowedUnits : List UnitItem
+    , sourceUrl : Maybe String
     }
 
 
@@ -59,3 +62,27 @@ type alias SearchResult =
     , categories : List String
     , nutritionSummary : ProductNutritionSummary
     }
+
+
+{-| The web page a food's values came from. Only https pages are linked, since
+the address may have come from a search result or another client.
+-}
+sourcePage : String -> Maybe { url : String, host : String }
+sourcePage raw =
+    Url.fromString raw
+        |> Maybe.andThen
+            (\url ->
+                if url.protocol == Url.Https && not (String.isEmpty url.host) then
+                    Just
+                        { url = Url.toString url
+                        , host =
+                            if String.startsWith "www." url.host then
+                                String.dropLeft 4 url.host
+
+                            else
+                                url.host
+                        }
+
+                else
+                    Nothing
+            )

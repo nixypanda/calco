@@ -15,7 +15,6 @@ port module Main exposing
     , expiredNotice
     , logoutStillApplies
     , main
-    , normalizeChromeNavigation
     , reclassifyDevice
     , reclassifyViewport
     , rendersOnePane
@@ -30,6 +29,7 @@ import Browser.Dom
 import Browser.Events
 import Browser.Navigation as Nav
 import Chrome
+import Data.AssistantChat as AssistantChat exposing (RawChatCtx)
 import Data.Auth as Auth exposing (Session)
 import Data.BarcodeScan exposing (ScannerEvent)
 import Data.LocalCtx as LocalCtx exposing (LocalCtx, RawLocalCtx)
@@ -201,6 +201,7 @@ type Msg
     | WindowResized Int Int
     | GotPageMsg Page.Msg
     | GotLocalCtx RawLocalCtx
+    | GotChatCtx RawChatCtx
     | GotBarcodeScannerEvent ScannerEvent
     | GotCopyTextResult CopyTextResult
     | GotSystemTheme Bool
@@ -336,6 +337,13 @@ update msg model =
                                 dated
                     in
                     ( final, Cmd.batch [ dateCmd, contextCmd ] )
+
+        GotChatCtx raw ->
+            stepPageUpdate
+                (AssistantChat.ctxFromRaw raw
+                    |> Maybe.map (\context -> Page.chatCtxReceived context model.page)
+                )
+                model
 
         GotBarcodeScannerEvent event ->
             stepPageUpdate (Page.barcodeScannerEventReceived (pageCtx model) event model.page) model
@@ -530,7 +538,7 @@ applyChromeOutMsg outMsg model =
         Chrome.Navigate route ->
             ( { model | page = Page.dismissTransient model.page }
             , Nav.pushUrl model.key
-                (Data.Route.routeToPath (normalizeChromeNavigation model.route route))
+                (Data.Route.routeToPath route)
             )
 
         Chrome.Logout ->
@@ -590,16 +598,6 @@ setLanguage language model =
     ( { model | viewConfig = { viewConfig | language = language } }
     , persistLanguage (I18n.languageCode language)
     )
-
-
-normalizeChromeNavigation : Route -> Route -> Route
-normalizeChromeNavigation current target =
-    case ( current, target ) of
-        ( DiaryDay (Just date) _, FoodSearch Nothing Nothing ) ->
-            FoodSearch (Just date) Nothing
-
-        _ ->
-            target
 
 
 {-| What the two bootstrap responses decide. Kept separate from `Model` so the
@@ -918,6 +916,9 @@ applyPageOutMsg outMsg model =
         Page.RequestLocalCtx ->
             ( nextModel, requestLocalCtx () )
 
+        Page.RequestChatCtx ->
+            ( nextModel, requestChatCtx () )
+
         Page.RequestBarcodeScanStart ->
             ( nextModel, requestBarcodeScanStart () )
 
@@ -1191,6 +1192,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ localCtxReceived GotLocalCtx
+        , chatCtxReceived GotChatCtx
         , barcodeScannerEvent GotBarcodeScannerEvent
         , copyTextResult GotCopyTextResult
         , systemThemeChanged GotSystemTheme
@@ -1241,6 +1243,12 @@ port requestLocalCtx : () -> Cmd msg
 
 
 port localCtxReceived : (RawLocalCtx -> msg) -> Sub msg
+
+
+port requestChatCtx : () -> Cmd msg
+
+
+port chatCtxReceived : (RawChatCtx -> msg) -> Sub msg
 
 
 port requestBarcodeScanStart : () -> Cmd msg

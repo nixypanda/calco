@@ -1,6 +1,6 @@
 # CalCo AI mode: chat, web food lookup and proposed changes
 
-**Status:** in progress. Tick steps off here as they land.
+**Status:** all steps done. The full native iOS UI suite has not been run on it.
 **Goal:** type "two rotis and dal for lunch, and add my protein bar" in CalCo, check one card, tap Save.
 **Scope:** CalCo only, on `main`. Personal use for now. Backend first, then designs for the owner to choose from, then iOS and web.
 
@@ -35,8 +35,8 @@
 
 ## Apps, after the pick
 12. [x] iOS: chat and change card, reusing parts of `FoodAssistant.swift`. Rows can be edited, removed and retried one by one.
-13. [ ] Web: the same, reusing parts of `FoodAssistant.elm`, with English and Hindi text.
-14. [ ] Both: keep `source_url` when a food is edited, and show a "found online" label.
+13. [x] Web: the same, reusing parts of `FoodAssistant.elm`, with English and Hindi text.
+14. [x] Both: keep `source_url` when a food is edited, and show a "found online" label.
 
 ## Needed from the owner
 - Nothing now. The Tavily key is in place, and trial foods come from published labels. Keep all trials well under 100 search credits; replay saved pages to tune.

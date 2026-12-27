@@ -101,7 +101,9 @@ draftModel date mealSlot =
         [ CreateWithAi.NutrientsLoaded (Ok { items = ReviewStory.catalog })
         , CreateWithAi.UnitsLoaded (Ok { items = unitOptions })
         , CreateWithAi.AssistantMsg
-            (Assistant.StatusLoaded (Ok { enabled = True, supportsImages = True }))
+            (Assistant.StatusLoaded
+                (Ok { enabled = True, supportsImages = True, supportsChat = False })
+            )
         , CreateWithAi.AssistantMsg
             (Assistant.DescriptionChanged "Paneer wrap with paneer and spices")
         , CreateWithAi.AssistantMsg Assistant.SendClicked
