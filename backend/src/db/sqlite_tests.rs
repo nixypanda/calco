@@ -884,6 +884,7 @@ async fn upsert_bind_budget_fits_sqlite_variable_limit() {
             default_unit: Some(UnitCode("g".into())),
             nutrients: Vec::new(),
             servings: Vec::new(),
+            source_url: None,
             created_at: now,
             updated_at: now,
         })

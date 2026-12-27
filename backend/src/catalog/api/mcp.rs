@@ -279,7 +279,8 @@ mod tests {
                 "food_id",
                 "name",
                 "nutrients",
-                "servings"
+                "servings",
+                "source_url"
             ]
         );
         assert_eq!(required, ["food_id", "name", "nutrients", "servings"]);

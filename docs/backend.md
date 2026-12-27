@@ -208,7 +208,7 @@ GET    /nutrients/{code}
 GET    /units
 ```
 
-Food detail includes nutrients and servings. A barcode lookup can save an Open Food Facts product even with a `read` key.
+Food detail includes nutrients and servings. `source_url` is the web page a custom food's numbers came from: optional, `http(s)` only, and cleared when a `PUT` leaves it out. A barcode lookup can save an Open Food Facts product even with a `read` key.
 
 `GET /foods/barcode/{barcode}` trims the path value and uses local-first lookup.
 Locally cached values are returned without an external request. Only an

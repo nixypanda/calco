@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::db::DbTimestamp;
 
 use crate::catalog::domain::nutrient_codes::SUMMARY_NUTRIENT_CODES;
-use crate::catalog::domain::{CatalogSearchScope, Category, Product};
+use crate::catalog::domain::{CatalogSearchScope, Category, Product, SourceUrl};
 
 use super::super::iden::Nutrients;
 
@@ -26,6 +26,7 @@ enum Products {
     Brand,
     DefaultQuantity,
     DefaultUnit,
+    SourceUrl,
     DeletedAt,
     CreatedAt,
     UpdatedAt,
@@ -182,7 +183,7 @@ fn apply_category_filters(statement: &mut SelectStatement, include: &[String], e
     }
 }
 
-fn product_columns() -> [Products; 12] {
+fn product_columns() -> [Products; 13] {
     [
         Products::Id,
         Products::Source,
@@ -194,6 +195,7 @@ fn product_columns() -> [Products; 12] {
         Products::Brand,
         Products::DefaultQuantity,
         Products::DefaultUnit,
+        Products::SourceUrl,
         Products::CreatedAt,
         Products::UpdatedAt,
     ]
@@ -377,7 +379,11 @@ pub(super) fn product_existing_ids_statement(ids: Vec<Uuid>) -> SelectStatement 
 pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
     Query::insert()
         .into_table(Products::Table)
-        .columns(insert_product_columns())
+        .columns(
+            insert_product_columns()
+                .into_iter()
+                .chain([Products::SourceUrl]),
+        )
         .values_panic([
             product.id.0.into(),
             product.origin.source_code().into(),
@@ -399,6 +405,7 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
                 .into(),
             DbTimestamp::from_datetime(product.created_at).into(),
             DbTimestamp::from_datetime(product.updated_at).into(),
+            product.source_url.as_ref().map(SourceUrl::as_str).into(),
         ])
         .to_owned()
 }
@@ -488,6 +495,10 @@ pub(super) fn product_update_statement(product: &Product) -> UpdateStatement {
         .value(
             Products::DefaultUnit,
             product.default_unit.as_ref().map(|unit| unit.0.as_str()),
+        )
+        .value(
+            Products::SourceUrl,
+            product.source_url.as_ref().map(SourceUrl::as_str),
         )
         .value(
             Products::UpdatedAt,

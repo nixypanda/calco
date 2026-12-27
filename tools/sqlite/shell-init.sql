@@ -86,7 +86,8 @@ SELECT
     default_unit,
     CASE WHEN deleted_at IS NULL THEN NULL ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%S', (deleted_at - (((deleted_at % 1000000) + 1000000) % 1000000)) / 1000000, 'unixepoch') || '.' || printf('%06d', ((deleted_at % 1000000) + 1000000) % 1000000) || 'Z', CAST(deleted_at AS TEXT)) END AS deleted_at,
     CASE WHEN created_at IS NULL THEN NULL ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%S', (created_at - (((created_at % 1000000) + 1000000) % 1000000)) / 1000000, 'unixepoch') || '.' || printf('%06d', ((created_at % 1000000) + 1000000) % 1000000) || 'Z', CAST(created_at AS TEXT)) END AS created_at,
-    CASE WHEN updated_at IS NULL THEN NULL ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%S', (updated_at - (((updated_at % 1000000) + 1000000) % 1000000)) / 1000000, 'unixepoch') || '.' || printf('%06d', ((updated_at % 1000000) + 1000000) % 1000000) || 'Z', CAST(updated_at AS TEXT)) END AS updated_at
+    CASE WHEN updated_at IS NULL THEN NULL ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%S', (updated_at - (((updated_at % 1000000) + 1000000) % 1000000)) / 1000000, 'unixepoch') || '.' || printf('%06d', ((updated_at % 1000000) + 1000000) % 1000000) || 'Z', CAST(updated_at AS TEXT)) END AS updated_at,
+    source_url
 FROM main.products;
 
 CREATE TEMP VIEW product_nutrients_v AS
