@@ -140,8 +140,28 @@ impl FoodLogService {
         actor_id: Uuid,
         input: LogAdHocFoodInput,
     ) -> Result<FoodLog, JournalError> {
+        let log = self.preview_ad_hoc_food(actor_id, input).await?;
+        self.food_log_repo.create(&log).await?;
+        Ok(log)
+    }
+
+    /// The log that [`Self::log_item`] would save.
+    pub async fn preview_item(
+        &self,
+        actor_id: Uuid,
+        input: LogFoodInput,
+    ) -> Result<FoodLog, JournalError> {
+        self.build_log(actor_id, input, None).await
+    }
+
+    /// The log that [`Self::log_ad_hoc_food`] would save.
+    pub async fn preview_ad_hoc_food(
+        &self,
+        actor_id: Uuid,
+        input: LogAdHocFoodInput,
+    ) -> Result<FoodLog, JournalError> {
         let nutrient_catalog = self.nutrient_catalog.nutrient_catalog().await?;
-        let log = FoodLogBuilder::new_ad_hoc(
+        Ok(FoodLogBuilder::new_ad_hoc(
             actor_id,
             input.log_date,
             input.name,
@@ -153,9 +173,7 @@ impl FoodLogService {
         .meal_slot(input.meal_slot)
         .device_timezone(input.device_timezone)
         .notes(input.notes)
-        .build();
-        self.food_log_repo.create(&log).await?;
-        Ok(log)
+        .build())
     }
 
     pub async fn log_items(

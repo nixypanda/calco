@@ -89,11 +89,11 @@ pub(crate) trait ChatClient: Send + Sync {
 }
 
 pub(crate) struct OpenAiClient {
-    client: Client,
-    endpoint: Url,
-    model: String,
+    pub(super) client: Client,
+    pub(super) endpoint: Url,
+    pub(super) model: String,
     auth: ProviderAuth,
-    groq_compatibility: bool,
+    pub(super) groq_compatibility: bool,
     response_mode: Mutex<ResponseMode>,
 }
 
@@ -166,6 +166,25 @@ impl OpenAiClient {
         })
     }
 
+    pub(super) fn headers(&self, session_id: uuid::Uuid) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        self.auth.apply(&mut headers);
+        if self.endpoint.host_str() == Some("opencode.ai") {
+            if let Ok(value) = HeaderValue::from_str(&session_id.to_string()) {
+                headers.insert(HeaderName::from_static("x-opencode-session"), value);
+            }
+            headers.insert(
+                reqwest::header::USER_AGENT,
+                HeaderValue::from_static("calco/0.1.0"),
+            );
+        }
+        headers
+    }
+
     async fn complete_in_mode(
         &self,
         request: &ChatRequest,
@@ -183,20 +202,7 @@ impl OpenAiClient {
             serde_json::to_value(&request_body)
         }
         .map_err(|_| CompletionFailure::InvalidResponse)?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            reqwest::header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        self.auth.apply(&mut headers);
-        if self.endpoint.host_str() == Some("opencode.ai") {
-            if let Ok(value) = HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()) {
-                headers.insert(HeaderName::from_static("x-opencode-session"), value);
-            }
-            if let Ok(value) = HeaderValue::from_str("calco/0.1.0") {
-                headers.insert(reqwest::header::USER_AGENT, value);
-            }
-        }
+        let headers = self.headers(uuid::Uuid::new_v4());
         let response = self
             .client
             .post(self.endpoint.clone())
@@ -323,12 +329,14 @@ enum CompletionFailure {
 }
 
 #[derive(Debug)]
-enum BodyReadFailure {
+pub(super) enum BodyReadFailure {
     TooLarge,
     Read,
 }
 
-async fn read_bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, BodyReadFailure> {
+pub(super) async fn read_bounded_body(
+    mut response: reqwest::Response,
+) -> Result<Vec<u8>, BodyReadFailure> {
     if response
         .content_length()
         .is_some_and(|value| value > MAX_PROVIDER_RESPONSE_BYTES as u64)

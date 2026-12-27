@@ -3,6 +3,7 @@ mod api_key_lifecycle;
 mod array_child_tables;
 mod assistant_http;
 mod auth_lifecycle;
+mod chat_http;
 mod cross_entity;
 mod db_seams;
 mod deterministic_ordering;

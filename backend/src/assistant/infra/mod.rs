@@ -1,5 +1,6 @@
 mod admission;
 mod catalog;
+mod diary;
 mod fact_extractor;
 mod food_draft;
 mod images;
@@ -11,6 +12,7 @@ pub(crate) use admission::{
     DEFAULT_MAX_TRACKED_USERS, DEFAULT_RATE_LIMIT_WINDOW, DEFAULT_REQUESTS_PER_WINDOW,
 };
 pub use catalog::CatalogVocabularyAdapter;
+pub use diary::JournalDiaryReader;
 pub(crate) use fact_extractor::LlmFactExtractor;
 pub use food_draft::FoodDraftLlmAdapter;
 pub use images::SafeImageSanitizer;
