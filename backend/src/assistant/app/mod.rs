@@ -1,3 +1,4 @@
+pub mod chat;
 mod food_draft;
 mod food_lookup;
 

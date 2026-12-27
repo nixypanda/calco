@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-struct FakeSearch(Vec<(&'static str, &'static str)>);
+pub(super) struct FakeSearch(pub(super) Vec<(&'static str, &'static str)>);
 
 #[async_trait]
 impl WebSearch for FakeSearch {
@@ -37,7 +37,7 @@ impl WebSearch for FakeSearch {
 
 /// Reports the same facts for every page, as a model obeying a hostile page
 /// would.
-struct FakeExtractor;
+pub(super) struct FakeExtractor;
 
 #[async_trait]
 impl FactExtractor for FakeExtractor {
@@ -71,7 +71,7 @@ impl FactExtractor for FakeExtractor {
     }
 }
 
-struct UnusedDraftModel;
+pub(super) struct UnusedDraftModel;
 
 #[async_trait]
 impl FoodDraftModel for UnusedDraftModel {
@@ -84,7 +84,7 @@ impl FoodDraftModel for UnusedDraftModel {
     }
 }
 
-const LABEL: &str =
+pub(super) const LABEL: &str =
     "Acme Protein Bar, per 100 g\nEnergy 400 kcal\nProtein 30 g\nCarbs 40 g\nFat 13 g";
 
 async fn app_with_pages(

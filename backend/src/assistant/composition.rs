@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::FromRef;
 
 use crate::AppState;
+use crate::assistant::app::chat::ChatService;
 use crate::assistant::app::{
     AssistantError, FoodDraftService, FoodImageSanitizer, FoodLookupService, SearchBudget,
 };
@@ -10,21 +11,23 @@ use crate::assistant::infra::llm::{Auth, ChatError, OpenAiClient, OpenAiConfig};
 use crate::assistant::infra::{
     AdmissionService, CatalogVocabularyAdapter, DEFAULT_MAX_CONCURRENT_REQUESTS,
     DEFAULT_MAX_TRACKED_USERS, DEFAULT_RATE_LIMIT_WINDOW, DEFAULT_REQUESTS_PER_WINDOW,
-    FoodDraftLlmAdapter, LlmFactExtractor, SafeImageSanitizer, TavilySearch,
+    FoodDraftLlmAdapter, JournalDiaryReader, LlmFactExtractor, SafeImageSanitizer, TavilySearch,
 };
-use crate::catalog::module::CatalogModule;
 use crate::config::{AssistantAuth, AssistantConfig};
+use crate::journal::module::JournalModule;
+
 #[derive(Clone)]
 pub struct AssistantComponents {
     food_draft_service: Option<Arc<FoodDraftService>>,
     food_lookup_service: Option<Arc<FoodLookupService>>,
+    chat_service: Option<Arc<ChatService>>,
     pub(crate) request_admission: Arc<AdmissionService>,
 }
 
 impl AssistantComponents {
     pub fn from_config(
         config: &AssistantConfig,
-        catalog: &CatalogModule,
+        journal: &JournalModule,
     ) -> Result<Self, AssistantError> {
         let components = match config {
             AssistantConfig::Disabled => Self::disabled(),
@@ -51,7 +54,9 @@ impl AssistantComponents {
                     .map_err(map_chat_startup_error)?,
                 );
                 let model = Arc::new(FoodDraftLlmAdapter::new(chat.clone()));
-                let vocabulary = Arc::new(CatalogVocabularyAdapter::new(catalog.services.clone()));
+                let vocabulary = Arc::new(CatalogVocabularyAdapter::new(
+                    journal.catalog.services.clone(),
+                ));
                 let images = config
                     .supports_images
                     .then(|| Arc::new(SafeImageSanitizer::new()) as Arc<dyn FoodImageSanitizer>);
@@ -61,18 +66,31 @@ impl AssistantComponents {
                     vocabulary.clone(),
                     images,
                 ))));
-                match &config.search {
+                let lookup = config
+                    .search
+                    .as_ref()
+                    .map(|search| {
+                        Ok(Arc::new(FoodLookupService::new(
+                            Arc::new(
+                                TavilySearch::new(&search.api_key_file)
+                                    .map_err(map_chat_startup_error)?,
+                            ),
+                            Arc::new(LlmFactExtractor::new(chat.clone())),
+                            vocabulary.clone(),
+                            vocabulary.clone(),
+                            SearchBudget::new(search.daily_limit),
+                        )))
+                    })
+                    .transpose()?;
+                let components = components.with_chat(Arc::new(ChatService::new(
+                    chat,
+                    Arc::new(JournalDiaryReader::new(journal)),
+                    vocabulary,
+                    lookup.clone(),
+                )));
+                match lookup {
                     None => components,
-                    Some(search) => components.with_food_lookup(Arc::new(FoodLookupService::new(
-                        Arc::new(
-                            TavilySearch::new(&search.api_key_file)
-                                .map_err(map_chat_startup_error)?,
-                        ),
-                        Arc::new(LlmFactExtractor::new(chat)),
-                        vocabulary.clone(),
-                        vocabulary,
-                        SearchBudget::new(search.daily_limit),
-                    ))),
+                    Some(lookup) => components.with_food_lookup(lookup),
                 }
             }
         };
@@ -89,6 +107,11 @@ impl AssistantComponents {
         self
     }
 
+    pub fn with_chat(mut self, service: Arc<ChatService>) -> Self {
+        self.chat_service = Some(service);
+        self
+    }
+
     pub fn disabled() -> Self {
         Self::new(None)
     }
@@ -97,6 +120,7 @@ impl AssistantComponents {
         Self {
             food_draft_service,
             food_lookup_service: None,
+            chat_service: None,
             request_admission: Arc::new(AdmissionService::new(
                 DEFAULT_REQUESTS_PER_WINDOW,
                 DEFAULT_RATE_LIMIT_WINDOW,
@@ -118,6 +142,10 @@ impl AssistantComponents {
 
     pub(crate) fn food_lookup_service(&self) -> Option<Arc<FoodLookupService>> {
         self.food_lookup_service.clone()
+    }
+
+    pub(crate) fn chat_service(&self) -> Option<Arc<ChatService>> {
+        self.chat_service.clone()
     }
 
     pub(crate) fn food_draft_service(&self) -> Option<Arc<FoodDraftService>> {

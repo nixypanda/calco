@@ -10,11 +10,13 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use super::http::{
-    DraftHttpResult, FoodDraftResponse, admit, assistant_failure, failure, rejected, trace_outcome,
+    DraftHttpResult, FoodDraftDto, admit, assistant_failure, failure, rejected, trace_outcome,
 };
 use crate::assistant::app::{FoodCandidate, LookupError};
 use crate::assistant::composition::AssistantComponents;
-use crate::assistant::domain::food_lookup::{FactBasis, LookupCountry, LookupQuery, LookupWarning};
+use crate::assistant::domain::food_lookup::{
+    FactBasis, LookupCountry, LookupMatch, LookupQuery, LookupWarning,
+};
 use crate::auth::api::http::SessionUser;
 use crate::shared::amount::Amount;
 
@@ -92,7 +94,13 @@ struct FoodLookupResponse {
 
 #[derive(Serialize)]
 pub(super) struct FoodMatchDto {
-    draft: FoodDraftResponse,
+    draft: FoodDraftDto,
+    #[serde(flatten)]
+    web: WebSourceDto,
+}
+
+#[derive(Serialize)]
+pub(super) struct WebSourceDto {
     /// The name printed on the page. Untrusted: show it as plain text.
     matched_name: String,
     basis: &'static str,
@@ -110,9 +118,17 @@ struct EvidenceDto {
 }
 
 impl From<FoodCandidate> for FoodMatchDto {
-    fn from(FoodCandidate { draft, evidence }: FoodCandidate) -> Self {
+    fn from(candidate: FoodCandidate) -> Self {
         Self {
-            draft: draft.into(),
+            draft: candidate.draft.into(),
+            web: candidate.evidence.into(),
+        }
+    }
+}
+
+impl From<LookupMatch> for WebSourceDto {
+    fn from(evidence: LookupMatch) -> Self {
+        Self {
             matched_name: evidence.product_name,
             basis: match evidence.basis {
                 FactBasis::Per100g => "per_100g",
@@ -130,18 +146,12 @@ impl From<FoodCandidate> for FoodMatchDto {
                 })
                 .collect(),
             source_url: evidence.source_url.into(),
-            warnings: evidence.warnings.into_iter().map(warning_code).collect(),
+            warnings: evidence
+                .warnings
+                .into_iter()
+                .map(LookupWarning::as_str)
+                .collect(),
         }
-    }
-}
-
-pub(crate) fn warning_code(warning: LookupWarning) -> &'static str {
-    match warning {
-        LookupWarning::NameDiffers => "name_differs",
-        LookupWarning::AmbiguousColumn => "ambiguous_column",
-        LookupWarning::EnergyMismatch => "energy_mismatch",
-        LookupWarning::ConvertedFromServing => "converted_from_serving",
-        LookupWarning::SourcesDisagree => "sources_disagree",
     }
 }
 

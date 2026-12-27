@@ -386,7 +386,8 @@ POST /ai/custom-food/draft
 
 `GET /ai/food-assistant/status` returns whether drafting is enabled and reports
 `supports_images` from the configured provider capability. `supports_lookup` is
-true when web search is configured too.
+true when web search is configured too, and `supports_chat` when
+`POST /ai/chat` is available.
 
 `POST /ai/custom-food/draft` accepts `multipart/form-data` with exactly one
 non-file `conversation` field and, when `supports_images` is true, up to four
@@ -427,6 +428,35 @@ An empty list means no page had numbers that passed the checks. Lookup saves
 nothing; clients submit a match through `POST /api/foods/custom` with its
 `source_url`. It shares the drafting limits and also returns `429` with
 `lookup_limit_reached` when the instance's daily searches are used up.
+
+`POST /ai/chat` runs one chat turn and saves nothing. The client keeps the
+conversation and sends it each time:
+
+| Field | Meaning |
+| --- | --- |
+| `conversation_id` | random UUID, the same for every turn of a conversation |
+| `turns` | at most 20 `{ role, text }` turns, the last from the user |
+| `today`, `local_time` | the user's date and optional `HH:MM` time |
+| `country` | optional, as for lookup |
+| `card` | the unsaved card on screen with the user's edits, if any |
+
+The response has a `message`, a `card` and `web_searches`, the exact texts sent
+to the search provider. A null `card` leaves the one on screen alone; any other
+value replaces it. A card has up to 5 `foods` and 20 `logs`:
+
+- A food has an `id`, a `draft` in the custom-food draft shape and a `source`
+  whose `kind` is `web`, `user` or `estimate`. A `web` source has the same
+  fields as a lookup match. Send `source` back unchanged.
+- A log has the fields of `POST /api/logs` or `POST /api/logs/ad-hoc`, with
+  nutrient totals for the portion. Its `item.type` is `product`, `meal`,
+  `new_food` or `one_off`.
+
+Each row was checked the way saving it would check it. Clients save foods first,
+with the source's `source_url`, then swap each `new_food` item for the saved
+product. `one_off` rows go to `POST /api/logs/ad-hoc`. A turn is limited to 8
+model steps, 3 web searches and 90 seconds, so clients should wait longer than
+that. It returns `504` with `chat_timed_out` or `502` with `chat_incomplete`
+when it runs out.
 
 ### MCP
 

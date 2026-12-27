@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+use super::chat::chat_handler;
 use super::lookup::food_lookup_handler;
 use crate::AppState;
 use crate::assistant::app::{
@@ -18,12 +19,14 @@ use crate::assistant::app::{
 };
 use crate::assistant::composition::AssistantComponents;
 use crate::assistant::domain::{
-    Conversation, ConversationRole, ConversationTurn, ConversationValidationError, FoodDraft,
-    FoodDraftPurpose, FoodDraftTurn, SuggestedLog,
+    Conversation, ConversationRole, ConversationTurn, ConversationValidationError, DraftNutrient,
+    DraftServing, DraftValidationError, FoodDraft, FoodDraftBuilder, FoodDraftPurpose,
+    FoodDraftTurn, SuggestedLog,
 };
 use crate::assistant::infra::AdmissionRejection;
 use crate::auth::api::http::SessionUser;
 
+const MAX_CHAT_REQUEST_BYTES: usize = 512 * 1024;
 const MAX_LOOKUP_REQUEST_BYTES: usize = 4 * 1024;
 const MAX_REQUEST_BYTES: usize = 41 * 1024 * 1024;
 const MAX_CONVERSATION_FIELD_BYTES: usize = 92 * 1024;
@@ -37,6 +40,10 @@ pub fn assistant_routes(state: AppState) -> Router {
             "/ai/food-lookup",
             post(food_lookup_handler).layer(DefaultBodyLimit::max(MAX_LOOKUP_REQUEST_BYTES)),
         )
+        .route(
+            "/ai/chat",
+            post(chat_handler).layer(DefaultBodyLimit::max(MAX_CHAT_REQUEST_BYTES)),
+        )
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(state)
 }
@@ -46,6 +53,7 @@ struct AssistantStatusResponse {
     enabled: bool,
     supports_images: bool,
     supports_lookup: bool,
+    supports_chat: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,7 +74,7 @@ enum FoodDraftPurposeRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ConversationTurnRequest {
+pub(super) struct ConversationTurnRequest {
     role: ConversationRoleRequest,
     text: String,
 }
@@ -82,7 +90,7 @@ enum ConversationRoleRequest {
 struct AssistantDraftResponse {
     assistant_message: String,
     status: DraftStatusResponse,
-    draft: Option<FoodDraftResponse>,
+    draft: Option<FoodDraftDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggested_log: Option<SuggestedLogResponse>,
     warnings: Vec<String>,
@@ -105,30 +113,56 @@ impl From<SuggestedLog> for SuggestedLogResponse {
     }
 }
 
-#[derive(Serialize)]
-pub(super) struct FoodDraftResponse {
+#[derive(Deserialize, Serialize)]
+pub(super) struct FoodDraftDto {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
     default_quantity: Option<Amount>,
     default_unit: Option<String>,
-    nutrients: Vec<DraftNutrientResponse>,
-    servings: Vec<DraftServingResponse>,
+    nutrients: Vec<DraftNutrientDto>,
+    servings: Vec<DraftServingDto>,
 }
 
-#[derive(Serialize)]
-struct DraftNutrientResponse {
+#[derive(Deserialize, Serialize)]
+struct DraftNutrientDto {
     code: String,
     amount_per_100g: Amount,
 }
 
-#[derive(Serialize)]
-struct DraftServingResponse {
+#[derive(Deserialize, Serialize)]
+struct DraftServingDto {
     unit: String,
     grams_per_unit: Amount,
 }
 
-impl From<FoodDraft> for FoodDraftResponse {
+impl TryFrom<FoodDraftDto> for FoodDraft {
+    type Error = DraftValidationError;
+
+    fn try_from(draft: FoodDraftDto) -> Result<Self, Self::Error> {
+        FoodDraftBuilder::new(draft.name)
+            .optional_brand(draft.brand)
+            .categories(draft.categories)
+            .optional_default_quantity(draft.default_quantity, draft.default_unit)
+            .nutrients(
+                draft
+                    .nutrients
+                    .into_iter()
+                    .map(|value| DraftNutrient::new(value.code, value.amount_per_100g))
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+            .servings(
+                draft
+                    .servings
+                    .into_iter()
+                    .map(|value| DraftServing::new(value.unit, value.grams_per_unit))
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+            .build()
+    }
+}
+
+impl From<FoodDraft> for FoodDraftDto {
     fn from(draft: FoodDraft) -> Self {
         Self {
             name: draft.name().to_owned(),
@@ -139,7 +173,7 @@ impl From<FoodDraft> for FoodDraftResponse {
             nutrients: draft
                 .nutrients()
                 .iter()
-                .map(|nutrient| DraftNutrientResponse {
+                .map(|nutrient| DraftNutrientDto {
                     code: nutrient.code().to_owned(),
                     amount_per_100g: nutrient.amount_per_100g(),
                 })
@@ -147,7 +181,7 @@ impl From<FoodDraft> for FoodDraftResponse {
             servings: draft
                 .servings()
                 .iter()
-                .map(|serving| DraftServingResponse {
+                .map(|serving| DraftServingDto {
                     unit: serving.unit().to_owned(),
                     grams_per_unit: serving.grams_per_unit(),
                 })
@@ -182,6 +216,7 @@ async fn status_handler(
         enabled: components.is_enabled(),
         supports_images: components.supports_images(),
         supports_lookup: components.food_lookup_service().is_some(),
+        supports_chat: components.chat_service().is_some(),
     })
 }
 
@@ -429,8 +464,21 @@ async fn parse_multipart(
             "conversation JSON did not match the request schema",
         )
     })?;
-    let turns = wire
-        .turns
+    let conversation = conversation_turns(wire.turns).map_err(conversation_failure)?;
+    Ok(FoodDraftRequest {
+        purpose: match wire.purpose {
+            FoodDraftPurposeRequest::CustomFood => FoodDraftPurpose::CustomFood,
+            FoodDraftPurposeRequest::AdHocLog => FoodDraftPurpose::AdHocLog,
+        },
+        conversation,
+        photos,
+    })
+}
+
+pub(super) fn conversation_turns(
+    turns: Vec<ConversationTurnRequest>,
+) -> Result<Conversation, ConversationValidationError> {
+    let turns = turns
         .into_iter()
         .map(|turn| {
             let role = match turn.role {
@@ -439,16 +487,8 @@ async fn parse_multipart(
             };
             ConversationTurn::new(role, turn.text)
         })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(conversation_failure)?;
-    Ok(FoodDraftRequest {
-        purpose: match wire.purpose {
-            FoodDraftPurposeRequest::CustomFood => FoodDraftPurpose::CustomFood,
-            FoodDraftPurposeRequest::AdHocLog => FoodDraftPurpose::AdHocLog,
-        },
-        conversation: Conversation::new(turns).map_err(conversation_failure)?,
-        photos,
-    })
+        .collect::<Result<Vec<_>, _>>()?;
+    Conversation::new(turns)
 }
 
 async fn read_conversation(mut field: Field<'_>) -> Result<Vec<u8>, DraftHttpResult> {

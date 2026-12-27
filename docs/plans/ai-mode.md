@@ -24,9 +24,9 @@
 4. [x] Migration: optional `source_url` on foods, carried through the food API and MCP.
 5. [x] `POST /ai/food-lookup` with name, brand and country: Tavily adapter, extractor, checks, up to 3 matches.
 6. [ ] Private trial script, outside the repo: about 50 known foods. Stop and talk if under 60% are usable, or over 5% are more than 20% wrong with no warning.
-7. [ ] Tool calling in the model client: malformed arguments, parallel calls, cut-off replies, reasoning passed back, limited retries.
-8. [ ] `POST /ai/chat`: tools `search_foods`, `get_food`, `list_logs`, `list_recent_items`, `find_food_online`, and `propose_changes`, which ends the turn with one list. A log row can refer to a new food in that list.
-9. [ ] Tests for hostile pages, wrong-column labels, limits and ownership, using fake providers. Update the API, architecture and deployment docs.
+7. [x] Tool calling in the model client: malformed arguments, parallel calls, cut-off replies, reasoning passed back, limited retries.
+8. [x] `POST /ai/chat`: tools `search_foods`, `get_food`, `list_logs`, `list_recent_items`, `find_food_online`, and `propose_changes`, which ends the turn with one list. A log row can refer to a new food in that list.
+9. [x] Tests for hostile pages, wrong-column labels, limits and ownership, using fake providers. Update the API, architecture and deployment docs.
 
 ## Designs, then the owner's decision
 10. [ ] Local HTML mockups for iOS and web: (a) a distinct AI tab, with Search moved to a Diary action button; (b) the AI tab with the Search tab kept; (c) an AI button on the Diary. Each shows chat, the change card, a partly failed save, and dark mode.

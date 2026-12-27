@@ -155,6 +155,18 @@ pub enum LookupWarning {
     SourcesDisagree,
 }
 
+impl LookupWarning {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NameDiffers => "name_differs",
+            Self::AmbiguousColumn => "ambiguous_column",
+            Self::EnergyMismatch => "energy_mismatch",
+            Self::ConvertedFromServing => "converted_from_serving",
+            Self::SourcesDisagree => "sources_disagree",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LookupRejection {
     #[error("the product name is not on the page")]
