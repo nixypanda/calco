@@ -37,20 +37,12 @@ pub(crate) struct OpenAiConfig {
 pub(crate) enum ChatRole {
     System,
     User,
-    Assistant,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ChatMessage {
     pub role: ChatRole,
     pub content: String,
-    pub images: Vec<ChatImage>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChatImage {
-    pub mime_type: &'static str,
-    pub bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,8 +55,6 @@ pub(crate) struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub response_format: ResponseFormat,
     pub max_output_tokens: u32,
-    /// Asks for no hidden reasoning, for work that is copying, not thinking.
-    pub skip_reasoning: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,8 +185,9 @@ impl OpenAiClient {
     ) -> Result<ChatResponse, CompletionFailure> {
         let mut request_body =
             RequestBody::from_request(&self.model, request, mode, !self.groq_compatibility)?;
-        // Other providers refuse the field for models that don't reason.
-        if request.skip_reasoning && self.endpoint.host_str() == Some(OPENCODE_HOST) {
+        // Reading a page is copying, not thinking. Other providers refuse the
+        // field for models that don't reason.
+        if self.endpoint.host_str() == Some(OPENCODE_HOST) {
             request_body.reasoning_effort = Some("none");
         }
         let body = if self.groq_compatibility {
@@ -410,26 +401,14 @@ struct RequestBody {
 #[derive(Serialize)]
 struct RequestMessage {
     role: &'static str,
-    content: RequestContent,
+    content: String,
 }
 
-#[derive(Serialize)]
-#[serde(untagged)]
-enum RequestContent {
-    Text(String),
-    Parts(Vec<RequestContentPart>),
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum RequestContentPart {
-    Text { text: String },
-    ImageUrl { image_url: ImageUrl },
-}
-
-#[derive(Serialize)]
-struct ImageUrl {
-    url: String,
+pub(super) fn image_data_url(mime_type: &str, bytes: &[u8]) -> String {
+    format!(
+        "data:{mime_type};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 impl RequestBody {
@@ -440,48 +419,26 @@ impl RequestBody {
         include_generic_token_limit: bool,
     ) -> Result<Self, CompletionFailure> {
         let ResponseFormat::JsonSchema { name, schema } = &request.response_format;
-        let mut messages =
-            request
-                .messages
-                .iter()
-                .map(|message| RequestMessage {
-                    role: match message.role {
-                        ChatRole::System => "system",
-                        ChatRole::User => "user",
-                        ChatRole::Assistant => "assistant",
-                    },
-                    content: if message.images.is_empty() {
-                        RequestContent::Text(message.content.clone())
-                    } else {
-                        let mut parts = vec![RequestContentPart::Text {
-                            text: message.content.clone(),
-                        }];
-                        parts.extend(message.images.iter().map(|image| {
-                            RequestContentPart::ImageUrl {
-                                image_url: ImageUrl {
-                                    url: format!(
-                                        "data:{};base64,{}",
-                                        image.mime_type,
-                                        base64::engine::general_purpose::STANDARD
-                                            .encode(&image.bytes)
-                                    ),
-                                },
-                            }
-                        }));
-                        RequestContent::Parts(parts)
-                    },
-                })
-                .collect::<Vec<_>>();
+        let mut messages = request
+            .messages
+            .iter()
+            .map(|message| RequestMessage {
+                role: match message.role {
+                    ChatRole::System => "system",
+                    ChatRole::User => "user",
+                },
+                content: message.content.clone(),
+            })
+            .collect::<Vec<_>>();
         if mode != ResponseMode::JsonSchema {
             let system = messages
                 .iter_mut()
                 .find(|message| message.role == "system")
                 .ok_or(CompletionFailure::InvalidResponse)?;
-            let RequestContent::Text(content) = &mut system.content else {
-                return Err(CompletionFailure::InvalidResponse);
-            };
-            *content =
-                format!("{content}\n{JSON_ONLY_INSTRUCTION}\nRequired JSON Schema:\n{schema}");
+            system.content = format!(
+                "{}\n{JSON_ONLY_INSTRUCTION}\nRequired JSON Schema:\n{schema}",
+                system.content
+            );
         }
         let response_format = match mode {
             ResponseMode::JsonSchema => Some(json!({
@@ -627,12 +584,10 @@ mod tests {
                 ChatMessage {
                     role: ChatRole::System,
                     content: "PRIVATE PROMPT".into(),
-                    images: vec![],
                 },
                 ChatMessage {
                     role: ChatRole::User,
                     content: "dal".into(),
-                    images: vec![],
                 },
             ],
             response_format: ResponseFormat::JsonSchema {
@@ -640,7 +595,6 @@ mod tests {
                 schema: json!({"type": "object"}),
             },
             max_output_tokens: 16_384,
-            skip_reasoning: false,
         }
     }
 
@@ -1084,28 +1038,6 @@ mod tests {
             let bytes = serde_json::to_vec(&response).unwrap();
             prop_assert!(parse_response(&bytes).is_err());
         }
-    }
-
-    #[test]
-    fn image_messages_use_openai_data_url_parts() {
-        let mut request = request();
-        request.messages[1].images.push(ChatImage {
-            mime_type: "image/jpeg",
-            bytes: vec![1, 2, 3],
-        });
-
-        let body =
-            RequestBody::from_request("test", &request, ResponseMode::JsonSchema, true).unwrap();
-        let body = serde_json::to_value(body).unwrap();
-
-        assert_eq!(body["messages"][1]["content"][0]["type"], "text");
-        assert_eq!(body["messages"][1]["content"][0]["text"], "dal");
-        assert_eq!(body["messages"][1]["content"][1]["type"], "image_url");
-        assert_eq!(
-            body["messages"][1]["content"][1]["image_url"]["url"],
-            "data:image/jpeg;base64,AQID"
-        );
-        assert!(body["messages"][0]["content"].is_string());
     }
 
     #[test]

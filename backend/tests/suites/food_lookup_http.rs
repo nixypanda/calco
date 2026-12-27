@@ -3,15 +3,15 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::http::{Method, StatusCode};
 use calco_backend::assistant::app::{
-    AssistantError, Extraction, FactExtractor, FoodDraftAcceptancePort, FoodDraftModel,
-    FoodDraftModelRequest, FoodDraftResult, FoodDraftService, FoodLookupService, FoodVocabulary,
-    FoodVocabularyPort, LookupError, SearchBudget, SupportedNutrient, WebSearch,
+    AssistantError, Extraction, FactExtractor, FoodLookupService, LookupError, SearchBudget,
+    SupportedNutrient, WebSearch,
 };
 use calco_backend::assistant::composition::AssistantComponents;
 use calco_backend::assistant::domain::food_lookup::{
-    ExtractedFacts, ExtractedNutrient, FactBasis, LookupQuery, WebPage,
+    ExtractedFacts, ExtractedNutrient, FactBasis, LookupQuery, LookupWarning, WebPage,
 };
 use calco_backend::assistant::infra::CatalogVocabularyAdapter;
+use calco_backend::catalog::domain::Barcode;
 use calco_backend::db::DbPool;
 use calco_backend::{build_app_state, build_router_from_state};
 use serde_json::{Value, json};
@@ -54,6 +54,7 @@ impl FactExtractor for FakeExtractor {
             quote: quote.into(),
         };
         Ok(Extraction {
+            product_name: "Acme Protein Bar".into(),
             facts: Some(ExtractedFacts {
                 product_name: "Acme Protein Bar".into(),
                 basis: FactBasis::Per100g,
@@ -71,19 +72,6 @@ impl FactExtractor for FakeExtractor {
     }
 }
 
-pub(super) struct UnusedDraftModel;
-
-#[async_trait]
-impl FoodDraftModel for UnusedDraftModel {
-    async fn generate(
-        &self,
-        _request: &FoodDraftModelRequest,
-        _vocabulary: &FoodVocabulary,
-    ) -> Result<FoodDraftResult, AssistantError> {
-        Err(AssistantError::Internal)
-    }
-}
-
 pub(super) const LABEL: &str =
     "Acme Protein Bar, per 100 g\nEnergy 400 kcal\nProtein 30 g\nCarbs 40 g\nFat 13 g";
 
@@ -96,20 +84,12 @@ async fn app_with_pages(
     let vocabulary = Arc::new(CatalogVocabularyAdapter::new(
         state.journal.catalog.services.clone(),
     ));
-    let vocabulary_port: Arc<dyn FoodVocabularyPort> = vocabulary.clone();
-    let acceptance: Arc<dyn FoodDraftAcceptancePort> = vocabulary;
     state.assistant =
-        AssistantComponents::from_food_draft_service(Arc::new(FoodDraftService::new(
-            Arc::new(UnusedDraftModel),
-            vocabulary_port.clone(),
-            acceptance.clone(),
-            None,
-        )))
-        .with_food_lookup(Arc::new(FoodLookupService::new(
+        AssistantComponents::disabled().with_food_lookup(Arc::new(FoodLookupService::new(
             Arc::new(FakeSearch(pages)),
             Arc::new(FakeExtractor),
-            vocabulary_port,
-            acceptance,
+            vocabulary.clone(),
+            vocabulary,
             SearchBudget::new(daily_limit),
         )));
     build_router_from_state(state)
@@ -129,7 +109,7 @@ async fn a_match_can_be_saved_and_pages_without_the_facts_are_dropped(pool: DbPo
     .await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
-    let status: Value = get_json(&router, "/api/ai/food-assistant/status", &user).await;
+    let status: Value = get_json(&router, "/api/ai/status", &user).await;
     assert_eq!(status["supports_lookup"], true);
     let found: Value = post_json(
         &router,
@@ -192,4 +172,45 @@ async fn lookup_needs_a_session_a_valid_name_and_remaining_searches(pool: DbPool
         parse_json::<Value>(&bytes)["error"]["code"],
         "lookup_limit_reached"
     );
+}
+
+#[sqlx::test]
+async fn a_barcode_search_ignores_pages_that_do_not_print_the_code(pool: DbPool) {
+    let state = build_app_state(pool, test_config()).await.unwrap();
+    let catalog = Arc::new(CatalogVocabularyAdapter::new(
+        state.journal.catalog.services.clone(),
+    ));
+    let with_code = "Acme Protein Bar 0 36000-29145 2, per 100 g\nEnergy 400 kcal\nProtein 30 g\nCarbs 40 g\nFat 13 g";
+    let service = |text| {
+        FoodLookupService::new(
+            Arc::new(FakeSearch(vec![("https://shop.example/bar", text)])),
+            Arc::new(FakeExtractor),
+            catalog.clone(),
+            catalog.clone(),
+            SearchBudget::new(10),
+        )
+    };
+    let barcode = Barcode::new("0036000291452").unwrap();
+
+    let mut searched = Vec::new();
+    let found = service(with_code)
+        .lookup_barcode(&barcode, None, &mut searched)
+        .await
+        .unwrap();
+    assert_eq!(searched, ["0036000291452 barcode nutrition facts"]);
+    let candidate = &found.candidates[0];
+    assert_eq!(candidate.draft.name(), "Acme Protein Bar");
+    assert_eq!(candidate.draft.barcode(), Some("0036000291452"));
+    assert!(
+        candidate
+            .evidence
+            .warnings
+            .contains(&LookupWarning::FoundByBarcode)
+    );
+
+    let missed = service(LABEL)
+        .lookup_barcode(&barcode, None, &mut searched)
+        .await
+        .unwrap();
+    assert!(missed.candidates.is_empty());
 }

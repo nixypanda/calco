@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use url::Url;
 
+use crate::catalog::domain::Barcode;
 use crate::catalog::domain::nutrient_codes::{CARBS_G, ENERGY_KCAL, FAT_G, PROTEIN_G};
 use crate::shared::amount::Amount;
 
@@ -62,6 +63,7 @@ pub struct LookupQuery {
     name: String,
     brand: Option<String>,
     country: Option<LookupCountry>,
+    barcode: Option<String>,
 }
 
 impl LookupQuery {
@@ -80,7 +82,22 @@ impl LookupQuery {
             name,
             brand,
             country,
+            barcode: None,
         })
+    }
+
+    /// Looks for whatever product carries this barcode. Its name is unknown.
+    pub fn for_barcode(barcode: &Barcode, country: Option<LookupCountry>) -> Self {
+        Self {
+            name: String::new(),
+            brand: None,
+            country,
+            barcode: Some(barcode.0.clone()),
+        }
+    }
+
+    pub fn barcode(&self) -> Option<&str> {
+        self.barcode.as_deref()
     }
 
     pub fn name(&self) -> &str {
@@ -96,6 +113,9 @@ impl LookupQuery {
     }
 
     pub fn search_text(&self) -> String {
+        if let Some(barcode) = &self.barcode {
+            return format!("{barcode} barcode nutrition facts");
+        }
         let brand = self
             .brand
             .as_deref()
@@ -114,6 +134,46 @@ pub struct WebPage {
     pub url: Url,
     pub title: String,
     pub text: String,
+}
+
+impl WebPage {
+    /// Whether the page prints this barcode, however it is spaced or padded.
+    pub fn shows_barcode(&self, barcode: &str) -> bool {
+        let codes = Barcode::equivalent_codes(barcode);
+        [self.title.as_str(), self.url.as_str(), self.text.as_str()]
+            .iter()
+            .any(|text| {
+                let mut digits = String::new();
+                let mut last = ' ';
+                let mut chars = text.chars().peekable();
+                while let Some(char) = chars.next() {
+                    let joins = matches!(char, ' ' | '-')
+                        && last.is_ascii_digit()
+                        && chars.peek().is_some_and(char::is_ascii_digit);
+                    if !joins {
+                        digits.push(if char.is_ascii_digit() { char } else { ' ' });
+                    }
+                    last = char;
+                }
+                digits
+                    .split(' ')
+                    .chain(text.split(|char: char| !char.is_ascii_digit()))
+                    .any(|run| codes.iter().any(|code| code == run))
+            })
+    }
+
+    /// The name a page gives its product, if the page really prints it.
+    pub fn printed_name(&self, name: &str) -> Option<String> {
+        let name = single_line(name);
+        let name_words = words(&name);
+        let printed = !name_words.is_empty()
+            && name.chars().count() <= MAX_LOOKUP_TEXT_CHARS
+            && name_words.is_subset(&words(&normalize(&format!(
+                "{}\n{}",
+                self.title, self.text
+            ))));
+        printed.then_some(name)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +221,8 @@ pub enum LookupWarning {
     /// The page never says what its amounts are per.
     BasisAssumed,
     SourcesDisagree,
+    /// The product's name came from a web page, not from the user.
+    FoundByBarcode,
 }
 
 impl LookupWarning {
@@ -172,6 +234,7 @@ impl LookupWarning {
             Self::ConvertedFromServing => "converted_from_serving",
             Self::BasisAssumed => "basis_assumed",
             Self::SourcesDisagree => "sources_disagree",
+            Self::FoundByBarcode => "found_by_barcode",
         }
     }
 }
@@ -286,7 +349,7 @@ pub fn verify_facts(
     if !basis_stated {
         warn(LookupWarning::BasisAssumed);
     }
-    if !names_overlap(query.name(), &facts.product_name) {
+    if query.barcode().is_none() && !names_overlap(query.name(), &facts.product_name) {
         warn(LookupWarning::NameDiffers);
     }
 

@@ -673,8 +673,8 @@ async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: Db
             &json!({ "source": "usda" }),
         ),
         bearer_empty_request(Method::GET, &format!("/api/imports/{unknown_id}"), &token),
-        bearer_empty_request(Method::GET, "/api/ai/food-assistant/status", &token),
-        bearer_empty_request(Method::POST, "/api/ai/custom-food/draft", &token),
+        bearer_empty_request(Method::GET, "/api/ai/status", &token),
+        bearer_empty_request(Method::POST, "/api/ai/chat", &token),
     ] {
         assert_bearer_error(&router, request, "unauthorized").await;
     }

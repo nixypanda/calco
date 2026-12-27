@@ -351,6 +351,7 @@ pub(super) fn sample_product() -> Product {
         id: ProductId(Uuid::nil()),
         origin: ProductOrigin::Custom {
             user_id: Uuid::nil(),
+            barcode: None,
         },
         visibility: ProductVisibility::Global,
         name: ProductName::new("Test Food").unwrap(),

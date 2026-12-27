@@ -58,6 +58,7 @@ pub fn error_response(code: &str, message: String) -> (StatusCode, Json<ErrorRes
             "missing_components" => StatusCode::NOT_FOUND,
             "forbidden" => StatusCode::FORBIDDEN,
             "validation" => StatusCode::BAD_REQUEST,
+            "conflict" => StatusCode::CONFLICT,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         },
         Json(ErrorResponse {
@@ -78,6 +79,7 @@ impl IntoResponse for CatalogError {
     fn into_response(self) -> Response {
         match self {
             CatalogError::NotFound(msg) => error_response("not_found", msg).into_response(),
+            CatalogError::Conflict(msg) => error_response("conflict", msg).into_response(),
             CatalogError::Forbidden(msg) => error_response("forbidden", msg).into_response(),
             CatalogError::Validation(msg) => error_response("validation", msg).into_response(),
             CatalogError::ExternalUnavailable => (

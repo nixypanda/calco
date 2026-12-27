@@ -12,8 +12,8 @@ use crate::catalog::api::dto::{
     products_to_search_response,
 };
 use crate::catalog::api::http::{
-    CreateCustomFoodRequest, CustomFoodListResponse, custom_food_request_to_input,
-    custom_foods_to_list_response,
+    CreateCustomFoodRequest, CustomFoodListResponse, UpdateCustomFoodRequest,
+    custom_food_request_to_input, custom_foods_to_list_response,
 };
 use crate::catalog::domain::{Product, ProductId, ProductSearchScope, ProductSearchSpec};
 use crate::catalog::module::CatalogModule;
@@ -65,7 +65,7 @@ pub struct UpdateCustomFoodParams {
     pub food_id: Uuid,
     /// Replacement food fields, identical to `create_custom_food`.
     #[serde(flatten)]
-    pub food: CreateCustomFoodRequest,
+    pub food: UpdateCustomFoodRequest,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -196,7 +196,7 @@ impl McpServer {
         let user = write_user(&context)?;
         let catalog = CatalogModule::from_ref(&self.state);
         let input =
-            custom_food_request_to_input(params.food).map_err(catalog_error_to_tool_error)?;
+            custom_food_request_to_input(params.food.food).map_err(catalog_error_to_tool_error)?;
         // Loaded before the write so a lookup failure cannot follow a commit.
         let all_units = catalog
             .services
@@ -205,7 +205,12 @@ impl McpServer {
             .map_err(catalog_error_to_tool_error)?;
         let product = catalog
             .services
-            .update_custom_food(user.profile_id, ProductId(params.food_id), input)
+            .update_custom_food(
+                user.profile_id,
+                ProductId(params.food_id),
+                input,
+                params.food.expected_updated_at,
+            )
             .await
             .map_err(catalog_error_to_tool_error)?;
         let allowed_units = catalog.services.filter_allowed_units(&product, &all_units);
@@ -272,10 +277,12 @@ mod tests {
         assert_eq!(
             properties,
             [
+                "barcode",
                 "brand",
                 "categories",
                 "default_quantity",
                 "default_unit",
+                "expected_updated_at",
                 "food_id",
                 "name",
                 "nutrients",

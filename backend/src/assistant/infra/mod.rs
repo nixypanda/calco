@@ -2,7 +2,6 @@ mod admission;
 mod catalog;
 mod diary;
 mod fact_extractor;
-mod food_draft;
 mod images;
 pub(super) mod llm;
 mod tavily;
@@ -14,6 +13,5 @@ pub(crate) use admission::{
 pub use catalog::CatalogVocabularyAdapter;
 pub use diary::JournalDiaryReader;
 pub(crate) use fact_extractor::LlmFactExtractor;
-pub use food_draft::FoodDraftLlmAdapter;
 pub use images::SafeImageSanitizer;
 pub(crate) use tavily::TavilySearch;

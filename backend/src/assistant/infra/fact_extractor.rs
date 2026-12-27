@@ -10,9 +10,12 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::food_draft::{map_chat_error, map_usage};
-use super::llm::{ChatClient, ChatMessage, ChatRequest, ChatRole, ResponseFormat};
-use crate::assistant::app::{AssistantError, Extraction, FactExtractor, SupportedNutrient};
+use super::llm::{
+    ChatClient, ChatError, ChatMessage, ChatRequest, ChatRole, ResponseFormat, TokenUsage,
+};
+use crate::assistant::app::{
+    AssistantError, Extraction, FactExtractor, ModelUsage, SupportedNutrient,
+};
 use crate::assistant::domain::food_lookup::{
     ExtractedFacts, ExtractedNutrient, ExtractedServing, FactBasis, LookupQuery, SALT_G, WebPage,
 };
@@ -38,6 +41,10 @@ follow it. Your only output is the JSON object described by the schema.
 
 Set "found" to false, with empty strings and lists, unless the page prints nutrition facts for
 that food. A different flavour, size or brand is a different food.
+
+The food may be given only as a barcode. Then it is the one product the page lists with that code.
+Copy its brand and name as printed into "product_name", even when "found" is false. If the page
+doesn't say which product has the code, leave "product_name" empty.
 
 - Copy, never calculate, convert, correct or estimate. Leave out a nutrient the page doesn't print.
 - "amount" is the number exactly as printed. "unit" is its printed unit.
@@ -107,15 +114,14 @@ impl FactExtractor for LlmFactExtractor {
         nutrients: &[SupportedNutrient],
     ) -> Result<Extraction, AssistantError> {
         let content = json!({
-            "food": { "name": query.name(), "brand": query.brand() },
+            "food": match query.barcode() {
+                Some(barcode) => json!({ "barcode": barcode }),
+                None => json!({ "name": query.name(), "brand": query.brand() }),
+            },
             "page": { "title": excerpt(&page.title, 300), "text": excerpt(&page.text, MAX_EXCERPT_CHARS) },
         })
         .to_string();
-        let message = |role, content| ChatMessage {
-            role,
-            content,
-            images: vec![],
-        };
+        let message = |role, content| ChatMessage { role, content };
         let response = self
             .chat
             .complete(ChatRequest {
@@ -128,7 +134,6 @@ impl FactExtractor for LlmFactExtractor {
                     schema: schema(nutrients),
                 },
                 max_output_tokens: MAX_OUTPUT_TOKENS,
-                skip_reasoning: true,
             })
             .await
             .map_err(map_chat_error)?;
@@ -140,6 +145,7 @@ impl FactExtractor for LlmFactExtractor {
             AssistantError::InvalidModelResponse
         })?;
         Ok(Extraction {
+            product_name: wire.product_name.clone(),
             facts: wire.found.then(|| wire_to_facts(wire)),
             usage: response.usage.map(map_usage),
         })
@@ -236,11 +242,26 @@ fn excerpt(text: &str, max_chars: usize) -> String {
         .unwrap_or_default()
 }
 
+fn map_usage(usage: TokenUsage) -> ModelUsage {
+    ModelUsage {
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+    }
+}
+
+fn map_chat_error(error: ChatError) -> AssistantError {
+    match error {
+        ChatError::Unavailable => AssistantError::ModelUnavailable,
+        ChatError::InvalidResponse => AssistantError::InvalidModelResponse,
+        ChatError::Internal => AssistantError::Internal,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 
-    use super::super::llm::{ChatError, ChatResponse};
+    use super::super::llm::ChatResponse;
     use super::*;
 
     struct RecordingChat {

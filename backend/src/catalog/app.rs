@@ -4,6 +4,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -229,7 +230,7 @@ impl CatalogService {
             }));
         }
 
-        validate_external_barcode(barcode)?;
+        Barcode::new(barcode)?;
         tracing::info!(
             barcode,
             "barcode not found locally; querying Open Food Facts"
@@ -312,12 +313,20 @@ impl CatalogService {
         actor_id: Uuid,
         id: ProductId,
         input: CustomProductBuilder,
+        expected_updated_at: Option<DateTime<Utc>>,
     ) -> Result<Product, CatalogError> {
         let existing = self.get_product(actor_id, id).await?;
         self.policy.authorize_mutation(actor_id, &existing)?;
+        if expected_updated_at.is_some_and(|expected| expected != existing.updated_at) {
+            return Err(CatalogError::Conflict(
+                "this food has changed since it was read".into(),
+            ));
+        }
         let nutrient_catalog = self.load_nutrient_catalog().await?;
         let updated = existing.update_custom(input, &nutrient_catalog)?;
-        self.product_repo.update(&updated).await?;
+        self.product_repo
+            .update(&updated, expected_updated_at.map(|_| &existing))
+            .await?;
         Ok(updated)
     }
 
@@ -412,15 +421,6 @@ impl NutrientCatalogReadPort for CatalogService {
     async fn nutrient_catalog(&self) -> Result<NutrientCatalog, CatalogError> {
         self.load_nutrient_catalog().await
     }
-}
-
-fn validate_external_barcode(barcode: &str) -> Result<(), CatalogError> {
-    if !(4..=24).contains(&barcode.len()) || !barcode.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(CatalogError::Validation(
-            "barcode must contain 4 to 24 digits".into(),
-        ));
-    }
-    Ok(())
 }
 
 #[async_trait]
@@ -600,7 +600,11 @@ mod tests {
             })
         }
 
-        async fn update(&self, _product: &Product) -> Result<(), CatalogError> {
+        async fn update(
+            &self,
+            _product: &Product,
+            _replacing: Option<&Product>,
+        ) -> Result<(), CatalogError> {
             Ok(())
         }
 

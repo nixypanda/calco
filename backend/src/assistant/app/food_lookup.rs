@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,9 +10,11 @@ use super::{
     SupportedNutrient,
 };
 use crate::assistant::domain::food_lookup::{
-    ExtractedFacts, LookupMatch, LookupQuery, WebPage, compare_sources, verify_facts,
+    ExtractedFacts, LookupCountry, LookupMatch, LookupQuery, LookupWarning, WebPage,
+    compare_sources, verify_facts,
 };
 use crate::assistant::domain::{DraftNutrient, DraftServing, FoodDraft, FoodDraftBuilder};
+use crate::catalog::domain::Barcode;
 use crate::shared::amount::Amount;
 
 const MAX_PAGES: usize = 6;
@@ -40,6 +41,8 @@ pub trait WebSearch: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extraction {
+    /// What the page calls its product, even when it prints no usable facts.
+    pub product_name: String,
     pub facts: Option<ExtractedFacts>,
     pub usage: Option<ModelUsage>,
 }
@@ -58,7 +61,8 @@ pub trait FactExtractor: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoodCandidate {
-    /// Named after what the user asked for, never after the page.
+    /// Named after what the user asked for. Only a barcode search, which has no
+    /// name to start from, uses the page's.
     pub draft: FoodDraft,
     pub evidence: LookupMatch,
 }
@@ -128,17 +132,66 @@ impl FoodLookupService {
     pub async fn lookup(&self, query: &LookupQuery) -> Result<FoodLookupResult, LookupError> {
         let vocabulary = self.vocabulary.supported_vocabulary().await?;
         self.budget.take(Utc::now().date_naive())?;
-        let pages: Vec<WebPage> = self
-            .search
-            .search(query)
-            .await?
-            .into_iter()
-            .take(MAX_PAGES)
-            .collect();
-        let page_count = pages.len();
+        let pages = self.search.search(query).await?;
+        let read = self.read_pages(query, pages, &vocabulary).await?;
+        Ok(read.result)
+    }
 
+    /// Finds a product by its barcode alone. Pages that don't print the code are
+    /// ignored. If those that do have no usable label, the product name one of
+    /// them prints is looked up like any other. `searched` receives each text
+    /// sent to the search provider, even when this fails.
+    pub async fn lookup_barcode(
+        &self,
+        barcode: &Barcode,
+        country: Option<LookupCountry>,
+        searched: &mut Vec<String>,
+    ) -> Result<FoodLookupResult, LookupError> {
+        let query = LookupQuery::for_barcode(barcode, country);
+        let vocabulary = self.vocabulary.supported_vocabulary().await?;
+        self.budget.take(Utc::now().date_naive())?;
+        searched.push(query.search_text());
+        let mut pages = self.search.search(&query).await?;
+        pages.retain(|page| page.shows_barcode(&barcode.0));
+        let read = self.read_pages(&query, pages, &vocabulary).await?;
+        let mut result = read.result;
+
+        if result.candidates.is_empty()
+            && let Some(name) = read.product_name
+            && let Ok(query) = LookupQuery::new(&name, None, country)
+        {
+            self.budget.take(Utc::now().date_naive())?;
+            searched.push(query.search_text());
+            let pages = self.search.search(&query).await?;
+            let named = self.read_pages(&query, pages, &vocabulary).await?.result;
+            result = FoodLookupResult {
+                candidates: named.candidates,
+                usage: result.usage.plus(Some(named.usage)),
+            };
+        }
+        for candidate in &mut result.candidates {
+            candidate
+                .evidence
+                .warnings
+                .push(LookupWarning::FoundByBarcode);
+            candidate.draft = candidate
+                .draft
+                .to_builder()
+                .barcode(Some(barcode.0.clone()))
+                .build()
+                .map_err(|_| AssistantError::Internal)?;
+        }
+        Ok(result)
+    }
+
+    async fn read_pages(
+        &self,
+        query: &LookupQuery,
+        pages: Vec<WebPage>,
+        vocabulary: &FoodVocabulary,
+    ) -> Result<PagesRead, LookupError> {
         let mut reads = JoinSet::new();
-        for (index, page) in pages.into_iter().enumerate() {
+        for (index, page) in pages.into_iter().take(MAX_PAGES).enumerate() {
             let extractor = self.extractor.clone();
             let query = query.clone();
             let nutrients = vocabulary.nutrients.clone();
@@ -154,14 +207,16 @@ impl FoodLookupService {
         }
         let mut reads = reads.join_all().await;
         reads.sort_by_key(|(index, _, _)| *index);
+        let page_count = reads.len();
 
-        let units = nutrient_units(&vocabulary);
+        let units = vocabulary.nutrient_units();
         let mut usage = ModelUsage {
             input_tokens: None,
             output_tokens: None,
         };
         let mut failures = Vec::new();
         let mut matches = Vec::new();
+        let mut product_name = None;
         for (_, page, read) in reads {
             let extraction = match read {
                 Ok(extraction) => extraction,
@@ -171,6 +226,9 @@ impl FoodLookupService {
                 }
             };
             usage = usage.plus(extraction.usage);
+            if product_name.is_none() {
+                product_name = page.printed_name(&extraction.product_name);
+            }
             let Some(facts) = extraction.facts else {
                 continue;
             };
@@ -187,7 +245,7 @@ impl FoodLookupService {
         matches.truncate(MAX_MATCHES);
         let mut candidates = Vec::with_capacity(matches.len());
         for evidence in matches {
-            let Ok(draft) = match_to_draft(query, &evidence, &vocabulary) else {
+            let Ok(draft) = match_to_draft(query, &evidence, vocabulary) else {
                 continue;
             };
             match self.acceptance.validate_draft(&draft).await {
@@ -196,16 +254,16 @@ impl FoodLookupService {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(FoodLookupResult { candidates, usage })
+        Ok(PagesRead {
+            result: FoodLookupResult { candidates, usage },
+            product_name,
+        })
     }
 }
 
-fn nutrient_units(vocabulary: &FoodVocabulary) -> HashMap<String, String> {
-    vocabulary
-        .nutrients
-        .iter()
-        .map(|nutrient| (nutrient.code.clone(), nutrient.unit.clone()))
-        .collect()
+struct PagesRead {
+    result: FoodLookupResult,
+    product_name: Option<String>,
 }
 
 fn match_to_draft(
@@ -218,7 +276,12 @@ fn match_to_draft(
         .iter()
         .map(|value| DraftNutrient::new(value.code.clone(), value.amount_per_100g))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut draft = FoodDraftBuilder::new(query.name())
+    let name = if query.barcode().is_some() {
+        found.product_name.as_str()
+    } else {
+        query.name()
+    };
+    let mut draft = FoodDraftBuilder::new(name)
         .optional_brand(query.brand().map(str::to_owned))
         .nutrients(nutrients);
     let has_serving_unit = vocabulary

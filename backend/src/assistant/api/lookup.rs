@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use super::http::{
-    DraftHttpResult, FoodDraftDto, admit, assistant_failure, failure, rejected, trace_outcome,
+    AssistantHttpResult, FoodDraftDto, admit, assistant_failure, failure, rejected, trace_outcome,
 };
 use crate::assistant::app::{FoodCandidate, LookupError};
 use crate::assistant::composition::AssistantComponents;
@@ -171,7 +171,7 @@ async fn lookup(
     components: AssistantComponents,
     user_id: uuid::Uuid,
     request: Result<Json<FoodLookupRequest>, JsonRejection>,
-) -> DraftHttpResult {
+) -> AssistantHttpResult {
     let Some(service) = components.food_lookup_service() else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -200,7 +200,7 @@ async fn lookup(
         );
     };
     match service.lookup(&query).await {
-        Ok(result) => DraftHttpResult {
+        Ok(result) => AssistantHttpResult {
             response: Json(FoodLookupResponse {
                 search_text: query.search_text(),
                 matches: result.candidates.into_iter().map(Into::into).collect(),

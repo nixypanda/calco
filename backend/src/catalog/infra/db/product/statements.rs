@@ -9,7 +9,9 @@ use uuid::Uuid;
 use crate::db::DbTimestamp;
 
 use crate::catalog::domain::nutrient_codes::SUMMARY_NUTRIENT_CODES;
-use crate::catalog::domain::{CatalogSearchScope, Category, Product, SourceUrl};
+use crate::catalog::domain::{
+    Barcode, CatalogSearchScope, Category, Product, ProductOrigin, SourceUrl,
+};
 
 use super::super::iden::Nutrients;
 
@@ -27,6 +29,7 @@ enum Products {
     DefaultQuantity,
     DefaultUnit,
     SourceUrl,
+    CustomBarcode,
     DeletedAt,
     CreatedAt,
     UpdatedAt,
@@ -183,7 +186,7 @@ fn apply_category_filters(statement: &mut SelectStatement, include: &[String], e
     }
 }
 
-fn product_columns() -> [Products; 13] {
+fn product_columns() -> [Products; 14] {
     [
         Products::Id,
         Products::Source,
@@ -196,6 +199,7 @@ fn product_columns() -> [Products; 13] {
         Products::DefaultQuantity,
         Products::DefaultUnit,
         Products::SourceUrl,
+        Products::CustomBarcode,
         Products::CreatedAt,
         Products::UpdatedAt,
     ]
@@ -338,12 +342,28 @@ pub(super) fn product_find_search_summaries_by_product_ids_statement(
         .to_owned()
 }
 
-pub(super) fn product_find_by_barcode_statement(barcode: &str) -> SelectStatement {
+pub(super) fn product_find_by_barcode_statement(
+    barcode: &str,
+    user_id: Option<Uuid>,
+) -> SelectStatement {
+    let codes = Barcode::equivalent_codes(barcode);
+    let matches = match user_id {
+        Some(user_id) => Expr::col(Products::Barcode)
+            .is_in(codes.clone())
+            .or(Expr::col(Products::CustomBarcode)
+                .is_in(codes)
+                .and(Expr::col(Products::UserId).eq(user_id))),
+        None => Expr::col(Products::Barcode).is_in(codes),
+    };
     Query::select()
         .columns(product_columns())
         .from(Products::Table)
-        .and_where(Expr::col(Products::Barcode).eq(barcode))
+        .and_where(matches)
         .and_where(Expr::col(Products::DeletedAt).is_null())
+        .order_by_expr(Expr::col(Products::UserId).is_not_null(), Order::Desc)
+        .order_by(Products::UpdatedAt, Order::Desc)
+        .order_by(Products::Id, Order::Asc)
+        .limit(1)
         .to_owned()
 }
 
@@ -382,7 +402,7 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
         .columns(
             insert_product_columns()
                 .into_iter()
-                .chain([Products::SourceUrl]),
+                .chain([Products::SourceUrl, Products::CustomBarcode]),
         )
         .values_panic([
             product.id.0.into(),
@@ -390,11 +410,7 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
             product.origin.source_id().into(),
             product.origin.owner_id().into(),
             product.visibility.as_str().into(),
-            product
-                .origin
-                .barcode()
-                .map(|barcode| barcode.0.as_str())
-                .into(),
+            external_barcode(product).into(),
             product.name.as_str().into(),
             product.brand.as_ref().map(|brand| brand.0.as_str()).into(),
             product.default_quantity.into(),
@@ -406,6 +422,7 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
             DbTimestamp::from_datetime(product.created_at).into(),
             DbTimestamp::from_datetime(product.updated_at).into(),
             product.source_url.as_ref().map(SourceUrl::as_str).into(),
+            custom_barcode(product).into(),
         ])
         .to_owned()
 }
@@ -423,11 +440,7 @@ pub(crate) fn product_insert_external_statement(chunk: &[&Product]) -> InsertSta
             product.origin.source_id().unwrap_or_default().into(),
             product.origin.owner_id().into(),
             product.visibility.as_str().into(),
-            product
-                .origin
-                .barcode()
-                .map(|barcode| barcode.0.as_str())
-                .into(),
+            external_barcode(product).into(),
             product.name.as_str().into(),
             product.brand.as_ref().map(|brand| brand.0.as_str()).into(),
             product.default_quantity.into(),
@@ -483,8 +496,26 @@ pub(crate) fn product_resolve_external_ids_statement(chunk: &[&Product]) -> Sele
         .to_owned()
 }
 
-pub(super) fn product_update_statement(product: &Product) -> UpdateStatement {
-    Query::update()
+fn external_barcode(product: &Product) -> Option<&str> {
+    match &product.origin {
+        ProductOrigin::External { barcode, .. } => barcode.as_ref().map(|value| value.0.as_str()),
+        ProductOrigin::Custom { .. } => None,
+    }
+}
+
+fn custom_barcode(product: &Product) -> Option<&str> {
+    match &product.origin {
+        ProductOrigin::Custom { barcode, .. } => barcode.as_ref().map(|value| value.0.as_str()),
+        ProductOrigin::External { .. } => None,
+    }
+}
+
+pub(super) fn product_update_statement(
+    product: &Product,
+    replacing: Option<&Product>,
+) -> UpdateStatement {
+    let mut statement = Query::update();
+    statement
         .table(Products::Table)
         .value(Products::Name, product.name.as_str())
         .value(
@@ -500,12 +531,20 @@ pub(super) fn product_update_statement(product: &Product) -> UpdateStatement {
             Products::SourceUrl,
             product.source_url.as_ref().map(SourceUrl::as_str),
         )
+        .value(Products::CustomBarcode, custom_barcode(product))
         .value(
             Products::UpdatedAt,
             DbTimestamp::from_datetime(product.updated_at),
         )
-        .and_where(Expr::col(Products::Id).eq(product.id.0))
-        .to_owned()
+        .and_where(Expr::col(Products::Id).eq(product.id.0));
+    if let Some(replaced) = replacing {
+        statement
+            .and_where(
+                Expr::col(Products::UpdatedAt).eq(DbTimestamp::from_datetime(replaced.updated_at)),
+            )
+            .and_where(Expr::col(Products::DeletedAt).is_null());
+    }
+    statement
 }
 
 pub(super) fn product_nutrient_delete_by_product_id_statement(product_id: Uuid) -> DeleteStatement {

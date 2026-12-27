@@ -4,21 +4,18 @@ use axum::extract::FromRef;
 
 use crate::AppState;
 use crate::assistant::app::chat::ChatService;
-use crate::assistant::app::{
-    AssistantError, FoodDraftService, FoodImageSanitizer, FoodLookupService, SearchBudget,
-};
+use crate::assistant::app::{AssistantError, FoodImageSanitizer, FoodLookupService, SearchBudget};
 use crate::assistant::infra::llm::{Auth, ChatError, OpenAiClient, OpenAiConfig};
 use crate::assistant::infra::{
     AdmissionService, CatalogVocabularyAdapter, DEFAULT_MAX_CONCURRENT_REQUESTS,
     DEFAULT_MAX_TRACKED_USERS, DEFAULT_RATE_LIMIT_WINDOW, DEFAULT_REQUESTS_PER_WINDOW,
-    FoodDraftLlmAdapter, JournalDiaryReader, LlmFactExtractor, SafeImageSanitizer, TavilySearch,
+    JournalDiaryReader, LlmFactExtractor, SafeImageSanitizer, TavilySearch,
 };
 use crate::config::{AssistantAuth, AssistantConfig};
 use crate::journal::module::JournalModule;
 
 #[derive(Clone)]
 pub struct AssistantComponents {
-    food_draft_service: Option<Arc<FoodDraftService>>,
     food_lookup_service: Option<Arc<FoodLookupService>>,
     chat_service: Option<Arc<ChatService>>,
     pub(crate) request_admission: Arc<AdmissionService>,
@@ -53,19 +50,12 @@ impl AssistantComponents {
                     })
                     .map_err(map_chat_startup_error)?,
                 );
-                let model = Arc::new(FoodDraftLlmAdapter::new(chat.clone()));
                 let vocabulary = Arc::new(CatalogVocabularyAdapter::new(
                     journal.catalog.services.clone(),
                 ));
                 let images = config
                     .supports_images
                     .then(|| Arc::new(SafeImageSanitizer::new()) as Arc<dyn FoodImageSanitizer>);
-                let components = Self::new(Some(Arc::new(FoodDraftService::new(
-                    model,
-                    vocabulary.clone(),
-                    vocabulary.clone(),
-                    images,
-                ))));
                 let lookup = config
                     .search
                     .as_ref()
@@ -82,11 +72,13 @@ impl AssistantComponents {
                         )))
                     })
                     .transpose()?;
-                let components = components.with_chat(Arc::new(ChatService::new(
+                let components = Self::disabled().with_chat(Arc::new(ChatService::new(
                     chat,
                     Arc::new(JournalDiaryReader::new(journal)),
+                    vocabulary.clone(),
                     vocabulary,
                     lookup.clone(),
+                    images,
                 )));
                 match lookup {
                     None => components,
@@ -95,11 +87,6 @@ impl AssistantComponents {
             }
         };
         Ok(components)
-    }
-
-    /// Dependency-injection seam for tests and alternate text-draft providers.
-    pub fn from_food_draft_service(food_draft_service: Arc<FoodDraftService>) -> Self {
-        Self::new(Some(food_draft_service))
     }
 
     pub fn with_food_lookup(mut self, service: Arc<FoodLookupService>) -> Self {
@@ -113,12 +100,7 @@ impl AssistantComponents {
     }
 
     pub fn disabled() -> Self {
-        Self::new(None)
-    }
-
-    fn new(food_draft_service: Option<Arc<FoodDraftService>>) -> Self {
         Self {
-            food_draft_service,
             food_lookup_service: None,
             chat_service: None,
             request_admission: Arc::new(AdmissionService::new(
@@ -131,13 +113,13 @@ impl AssistantComponents {
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.food_draft_service.is_some()
+        self.chat_service.is_some()
     }
 
     pub fn supports_images(&self) -> bool {
-        self.food_draft_service
+        self.chat_service
             .as_ref()
-            .is_some_and(|service| service.image_limits().is_some())
+            .is_some_and(|service| service.images().is_some())
     }
 
     pub(crate) fn food_lookup_service(&self) -> Option<Arc<FoodLookupService>> {
@@ -146,10 +128,6 @@ impl AssistantComponents {
 
     pub(crate) fn chat_service(&self) -> Option<Arc<ChatService>> {
         self.chat_service.clone()
-    }
-
-    pub(crate) fn food_draft_service(&self) -> Option<Arc<FoodDraftService>> {
-        self.food_draft_service.clone()
     }
 }
 

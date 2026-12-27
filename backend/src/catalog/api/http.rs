@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Json},
     routing::{get, post, put},
 };
+use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -94,6 +95,17 @@ pub struct CreateCustomFoodRequest {
     pub servings: Vec<CreateProductServingDto>,
     /// Optional web page the numbers were copied from.
     pub source_url: Option<String>,
+    /// Optional product barcode, 4 to 24 digits. Scanning it opens this food for its owner.
+    pub barcode: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateCustomFoodRequest {
+    #[serde(flatten)]
+    pub food: CreateCustomFoodRequest,
+    /// The food's `updated_at` when it was read. If it has changed since, nothing is
+    /// saved and the call fails with a conflict. Leave out to always overwrite.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -277,15 +289,15 @@ async fn update_custom_food_handler(
     auth: WriteUser,
     State(state): State<CatalogModule>,
     Path(id): Path<Uuid>,
-    Json(req): Json<CreateCustomFoodRequest>,
+    Json(req): Json<UpdateCustomFoodRequest>,
 ) -> impl IntoResponse {
-    let input = match custom_food_request_to_input(req) {
+    let input = match custom_food_request_to_input(req.food) {
         Ok(input) => input,
         Err(error) => return error.into_response(),
     };
     let updated = match state
         .services
-        .update_custom_food(auth.0.id, ProductId(id), input)
+        .update_custom_food(auth.0.id, ProductId(id), input, req.expected_updated_at)
         .await
     {
         Ok(p) => p,
@@ -363,7 +375,8 @@ pub(crate) fn custom_food_request_to_input(
         .optional_default_portion(req.default_quantity, req.default_unit)?
         .nutrients(product_nutrient_dtos_to_inputs(req.nutrients))
         .servings(product_serving_dtos_to_inputs(req.servings))
-        .source_url(req.source_url))
+        .source_url(req.source_url)
+        .barcode(req.barcode))
 }
 
 fn product_nutrient_dtos_to_inputs(

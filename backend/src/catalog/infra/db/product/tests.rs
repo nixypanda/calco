@@ -14,7 +14,10 @@ fn timestamp(day: u32, hour: u32) -> DateTime<Utc> {
 }
 
 fn custom_origin(user_id: Uuid) -> ProductOrigin {
-    ProductOrigin::Custom { user_id }
+    ProductOrigin::Custom {
+        user_id,
+        barcode: None,
+    }
 }
 
 fn serving(unit: &str, grams_per_unit: i64) -> ProductServing {
@@ -1232,7 +1235,7 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
     updated.name = ProductName::new("Sentinel update product v2").unwrap();
     updated.updated_at = second_updated_at;
     updated.categories = vec![Category("updated-cat".into()), Category("alpha-cat".into())];
-    repository.update(&updated).await.unwrap();
+    repository.update(&updated, None).await.unwrap();
 
     let found = repository
         .find_by_id(product.id)

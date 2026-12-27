@@ -8,7 +8,7 @@ pub use nutrient_order::{NUTRIENT_DISPLAY_ORDER, compare_nutrient_codes, nutrien
 
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use url::Url;
@@ -271,6 +271,36 @@ pub struct UnitCode(pub String);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Barcode(pub String);
 
+impl Barcode {
+    pub fn new(value: &str) -> Result<Self, CatalogError> {
+        let value = value.trim();
+        if !(4..=24).contains(&value.len()) || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(CatalogError::Validation(
+                "barcode must contain 4 to 24 digits".into(),
+            ));
+        }
+        Ok(Self(value.to_owned()))
+    }
+
+    /// Every way the same product code may be written. Scanners disagree on
+    /// leading zeros: a 12-digit UPC-A is also a 13-digit EAN and a 14-digit GTIN.
+    pub fn equivalent_codes(value: &str) -> Vec<String> {
+        let value = value.trim();
+        let mut codes = vec![value.to_owned()];
+        if (12..=14).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit()) {
+            let digits = value.trim_start_matches('0');
+            codes.extend(
+                [12, 13, 14]
+                    .into_iter()
+                    .filter(|width| digits.len() <= *width)
+                    .map(|width| format!("{digits:0>width$}"))
+                    .filter(|code| code != value),
+            );
+        }
+        codes
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExternalProductId(String);
 
@@ -294,6 +324,7 @@ impl ExternalProductId {
 pub enum ProductOrigin {
     Custom {
         user_id: Uuid,
+        barcode: Option<Barcode>,
     },
     External {
         source: ExternalSource,
@@ -319,15 +350,14 @@ impl ProductOrigin {
 
     pub fn owner_id(&self) -> Option<Uuid> {
         match self {
-            Self::Custom { user_id } => Some(*user_id),
+            Self::Custom { user_id, .. } => Some(*user_id),
             Self::External { .. } => None,
         }
     }
 
     pub fn barcode(&self) -> Option<&Barcode> {
         match self {
-            Self::Custom { .. } => None,
-            Self::External { barcode, .. } => barcode.as_ref(),
+            Self::Custom { barcode, .. } | Self::External { barcode, .. } => barcode.as_ref(),
         }
     }
 
@@ -510,6 +540,7 @@ pub struct CustomProductBuilder {
     nutrients: Vec<ProductNutrientInput>,
     servings: Vec<ProductServingInput>,
     source_url: Option<String>,
+    barcode: Option<String>,
 }
 
 impl CustomProductBuilder {
@@ -522,6 +553,7 @@ impl CustomProductBuilder {
             nutrients: Vec::new(),
             servings: Vec::new(),
             source_url: None,
+            barcode: None,
         }
     }
 
@@ -569,6 +601,11 @@ impl CustomProductBuilder {
 
     pub fn source_url(mut self, source_url: Option<String>) -> Self {
         self.source_url = source_url;
+        self
+    }
+
+    pub fn barcode(mut self, barcode: Option<String>) -> Self {
+        self.barcode = barcode;
         self
     }
 }
@@ -648,6 +685,7 @@ impl ExternalProductBuilder {
 }
 
 struct ValidatedCustomFood {
+    barcode: Option<Barcode>,
     source_url: Option<SourceUrl>,
     name: ProductName,
     brand: Option<Brand>,
@@ -655,6 +693,12 @@ struct ValidatedCustomFood {
     default_quantity: Option<DefaultQuantity>,
     nutrients: Vec<ProductNutrient>,
     servings: Vec<ProductServing>,
+}
+
+/// The database keeps microseconds. Without this, `updated_at` from a write's own
+/// response would not match the stored one, and the next edit would conflict.
+fn stored_now() -> DateTime<Utc> {
+    Utc::now().trunc_subsecs(6)
 }
 
 impl Product {
@@ -667,7 +711,7 @@ impl Product {
         let servings = build_product_servings(input.servings)?;
         let (default_quantity, default_unit) = default_portion_parts(input.default_portion);
         let default_quantity = DefaultQuantity::new(default_quantity, default_unit, &servings)?;
-        let now = Utc::now();
+        let now = stored_now();
 
         Ok(Self {
             id: ProductId::new(),
@@ -708,7 +752,10 @@ impl Product {
         let now = Utc::now();
         Ok(Self {
             id: ProductId::new(),
-            origin: ProductOrigin::Custom { user_id },
+            origin: ProductOrigin::Custom {
+                user_id,
+                barcode: validated.barcode,
+            },
             visibility: ProductVisibility::Global,
             name: validated.name,
             brand: validated.brand,
@@ -728,14 +775,18 @@ impl Product {
         input: CustomProductBuilder,
         nutrient_catalog: &NutrientCatalog,
     ) -> Result<Self, CatalogError> {
-        if !matches!(self.origin, ProductOrigin::Custom { .. }) {
+        let ProductOrigin::Custom { user_id, .. } = self.origin else {
             return Err(CatalogError::Validation(
                 "external products cannot be updated as custom foods".into(),
             ));
-        }
+        };
         let validated = validate_custom_food(input, nutrient_catalog)?;
 
         Ok(Self {
+            origin: ProductOrigin::Custom {
+                user_id,
+                barcode: validated.barcode,
+            },
             name: validated.name,
             brand: validated.brand,
             categories: validated.categories,
@@ -746,7 +797,7 @@ impl Product {
             source_url: validated.source_url,
             // The repository persists this value, so the returned aggregate must
             // not keep the pre-update timestamp from `self`.
-            updated_at: Utc::now(),
+            updated_at: stored_now(),
             ..self.clone()
         })
     }
@@ -760,7 +811,7 @@ impl Product {
     }
 
     pub fn is_owned_by(&self, user_id: Uuid) -> bool {
-        matches!(self.origin, ProductOrigin::Custom { user_id: owner_id } if owner_id == user_id)
+        matches!(self.origin, ProductOrigin::Custom { user_id: owner_id, .. } if owner_id == user_id)
     }
 
     pub fn quantity_to_grams(
@@ -828,7 +879,13 @@ fn validate_custom_food(
         .filter(|value| !value.trim().is_empty())
         .map(|value| SourceUrl::new(&value))
         .transpose()?;
+    let barcode = input
+        .barcode
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| Barcode::new(&value))
+        .transpose()?;
     Ok(ValidatedCustomFood {
+        barcode,
         source_url,
         name,
         brand: input.brand.map(Brand),
@@ -1079,6 +1136,8 @@ pub trait ProductRepo: Send + Sync {
     async fn find_search_summaries(&self, ids: &[ProductId]) -> Result<Vec<Product>, CatalogError>;
     async fn find_by_id(&self, id: ProductId) -> Result<Option<Product>, CatalogError>;
     async fn existing_ids(&self, ids: &[ProductId]) -> Result<HashSet<ProductId>, CatalogError>;
+    /// The user's own food first, then the shared catalog. Another user's custom
+    /// food never matches. Codes that differ only in GTIN padding are the same.
     async fn find_by_barcode(
         &self,
         barcode: &str,
@@ -1097,7 +1156,13 @@ pub trait ProductRepo: Send + Sync {
         &self,
         batch: &ExternalProductBatch,
     ) -> Result<ProductUpsertResult, CatalogError>;
-    async fn update(&self, product: &Product) -> Result<(), CatalogError>;
+    /// With `replacing`, fails with `Conflict` and writes nothing if the stored
+    /// product is no longer that version.
+    async fn update(
+        &self,
+        product: &Product,
+        replacing: Option<&Product>,
+    ) -> Result<(), CatalogError>;
     async fn delete(&self, id: ProductId) -> Result<(), CatalogError>;
 }
 
@@ -1118,7 +1183,7 @@ impl CatalogPolicy {
             ProductOrigin::External { .. } => Err(CatalogError::Forbidden(
                 "system catalog products are read-only".into(),
             )),
-            ProductOrigin::Custom { user_id } if user_id != actor_id => Err(
+            ProductOrigin::Custom { user_id, .. } if user_id != actor_id => Err(
                 CatalogError::Forbidden("only the creator may modify this custom food".into()),
             ),
             ProductOrigin::Custom { .. } => Ok(()),
@@ -1970,7 +2035,10 @@ mod tests {
             let uc = UnitConverter::from_entries([("g".to_string(), Amount::from(mass_factor))]);
             let product = Product {
                 id: ProductId(Uuid::new_v4()),
-                origin: ProductOrigin::Custom { user_id: Uuid::nil() },
+                origin: ProductOrigin::Custom {
+                    user_id: Uuid::nil(),
+                    barcode: None,
+                },
                 visibility: ProductVisibility::Global,
                 name: ProductName::new("Food").unwrap(),
                 brand: None,

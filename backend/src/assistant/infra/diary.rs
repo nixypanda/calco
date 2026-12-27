@@ -7,13 +7,14 @@ use chrono::{Days, NaiveDate};
 use uuid::Uuid;
 
 use crate::assistant::app::chat::{
-    DiaryEntry, DiaryError, DiaryReader, FoodDetails, FoundItem, PortionLine, PortionNutrient,
-    PortionPreview,
+    DiaryEntry, DiaryError, DiaryReader, FoundItem, PortionLine, PortionNutrient, PortionPreview,
+    SavedFood,
 };
+use crate::assistant::domain::{DraftNutrient, DraftServing, FoodDraftBuilder};
 use crate::catalog::app::CatalogService;
 use crate::catalog::domain::calculation::Quantity;
 use crate::catalog::domain::nutrient_codes::{ENERGY_KCAL, SUMMARY_NUTRIENT_CODES};
-use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
+use crate::catalog::domain::{Barcode, NutrientCode, Product, ProductId, ProductOrigin, UnitCode};
 use crate::catalog::error::CatalogError;
 use crate::journal::error::JournalError;
 use crate::journal::food_log::app::{
@@ -95,7 +96,7 @@ impl DiaryReader for JournalDiaryReader {
             .collect())
     }
 
-    async fn food(&self, user_id: Uuid, food_id: Uuid) -> Result<FoodDetails, DiaryError> {
+    async fn food(&self, user_id: Uuid, food_id: Uuid) -> Result<SavedFood, DiaryError> {
         let product = self
             .catalog
             .get_product(user_id, ProductId(food_id))
@@ -106,29 +107,33 @@ impl DiaryReader for JournalDiaryReader {
             .allowed_units(&product)
             .await
             .map_err(catalog_error)?;
-        Ok(FoodDetails {
-            id: product.id.0,
-            name: product.name.as_str().to_owned(),
-            brand: product.brand.map(|brand| brand.0),
-            per_100g: product
-                .nutrients
-                .into_iter()
-                .filter(|value| is_summary(&value.nutrient_code))
-                .map(|value| PortionLine {
-                    amount: value.amount_per_100g.value(),
-                    code: value.nutrient_code.0,
-                })
-                .collect(),
-            allowed_units: allowed_units.into_iter().map(|unit| unit.0.0).collect(),
-            grams_per_serving_unit: product
-                .servings
-                .into_iter()
-                .map(|serving| PortionLine {
-                    code: serving.unit.0,
-                    amount: serving.grams_per_unit,
-                })
-                .collect(),
+        saved_food(
+            user_id,
+            product,
+            allowed_units.into_iter().map(|unit| unit.0.0).collect(),
+        )
+        .ok_or_else(|| {
+            DiaryError::Rejected(
+                "this food is too long to read here; tell the user to edit it in Library".into(),
+            )
         })
+    }
+
+    async fn food_by_barcode(
+        &self,
+        user_id: Uuid,
+        barcode: &Barcode,
+    ) -> Result<Option<SavedFood>, DiaryError> {
+        let found = match self.catalog.find_by_barcode(user_id, &barcode.0).await {
+            Ok(Some(found)) => found.product,
+            // An outage there shouldn't stop the web search that comes next.
+            Ok(None)
+            | Err(CatalogError::ExternalUnavailable | CatalogError::ExternalInvalidResponse) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(catalog_error(error)),
+        };
+        self.food(user_id, found.id.0).await.map(Some)
     }
 
     async fn logs(&self, user_id: Uuid, date: NaiveDate) -> Result<Vec<DiaryEntry>, DiaryError> {
@@ -245,6 +250,59 @@ fn is_summary(code: &NutrientCode) -> bool {
     SUMMARY_NUTRIENT_CODES.contains(&code.0.as_str())
 }
 
+fn saved_food(user_id: Uuid, product: Product, allowed_units: Vec<String>) -> Option<SavedFood> {
+    let (yours, barcode) = match product.origin {
+        ProductOrigin::Custom {
+            user_id: owner,
+            barcode,
+        } => (owner == user_id, barcode),
+        ProductOrigin::External { barcode, .. } => (false, barcode),
+    };
+    let nutrients = product
+        .nutrients
+        .into_iter()
+        .map(|value| DraftNutrient::new(value.nutrient_code.0, value.amount_per_100g.value()))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let servings = product
+        .servings
+        .into_iter()
+        .map(|serving| DraftServing::new(serving.unit.0, serving.grams_per_unit))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let has_default = product
+        .default_unit
+        .as_ref()
+        .is_some_and(|unit| unit.0 == "g" || servings.iter().any(|value| value.unit() == unit.0));
+    let default_portion = product
+        .default_quantity
+        .zip(product.default_unit)
+        .filter(|_| has_default);
+    let (quantity, unit) = default_portion.unzip();
+    let draft = FoodDraftBuilder::new(product.name.as_str())
+        .optional_brand(
+            product
+                .brand
+                .map(|brand| brand.0)
+                .filter(|brand| !brand.trim().is_empty()),
+        )
+        .barcode(barcode.map(|code| code.0))
+        .categories(product.categories.into_iter().map(|category| category.0))
+        .optional_default_quantity(quantity, unit.map(|unit| unit.0))
+        .nutrients(nutrients)
+        .servings(servings)
+        .build()
+        .ok()?;
+    Some(SavedFood {
+        id: product.id.0,
+        draft,
+        source_url: product.source_url.map(|url| url.as_str().to_owned()),
+        allowed_units,
+        yours,
+        updated_at: product.updated_at,
+    })
+}
+
 fn item_fields(item: &FoodLogItemSnapshot) -> (&'static str, Option<Uuid>, String, Option<String>) {
     match item {
         FoodLogItemSnapshot::Product { id, name, brand } => {
@@ -277,7 +335,7 @@ fn diary_entry(
         unit: unit.0.clone(),
         nutrition: nutrients
             .iter()
-            .filter(|value| is_summary(&value.nutrient_code))
+            .filter(|value| kind == "one_off" || is_summary(&value.nutrient_code))
             .map(|value| PortionLine {
                 code: value.nutrient_code.0.clone(),
                 amount: value.amount.round_dp(1),
@@ -294,7 +352,6 @@ fn portion(log: FoodLog) -> PortionPreview {
         nutrients: log
             .nutrient_snapshots()
             .iter()
-            .filter(|value| is_summary(&value.nutrient_code))
             .map(|value| PortionNutrient {
                 code: value.nutrient_code.0.clone(),
                 amount: value.amount.round_dp(3),

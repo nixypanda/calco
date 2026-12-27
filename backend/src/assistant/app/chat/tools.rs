@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
+use std::time::Duration;
 
 use chrono::NaiveDate;
 use schemars::JsonSchema;
@@ -11,32 +12,36 @@ use uuid::Uuid;
 
 use super::{
     ChatReply, ChatRequest, DiaryError, DiaryReader, FoodSource, PendingCard, PortionNutrient,
-    PortionPreview, Proposal, ProposedFood, ProposedItem, ProposedLog, ToolSpec,
+    PortionPreview, Proposal, ProposedFood, ProposedItem, ProposedLog, SavedFood, SavedFoodEdit,
+    ToolSpec,
 };
 use crate::assistant::app::{
-    AssistantError, FoodCandidate, FoodDraftAcceptancePort, FoodLookupService, LookupError,
-    ModelUsage,
+    AssistantError, FoodCandidate, FoodDraftAcceptancePort, FoodLookupService, FoodVocabulary,
+    LookupError, ModelUsage,
 };
 use crate::assistant::domain::food_lookup::LookupQuery;
 use crate::assistant::domain::{
-    DraftNutrient, DraftServing, DraftValidationError, FoodDraft, FoodDraftBuilder,
+    DraftNutrient, DraftServing, FoodDraft, FoodDraftBuilder, MAX_DRAFT_NAME_CHARS,
+    maximum_nutrient,
 };
 use crate::catalog::domain::calculation::Quantity;
-use crate::catalog::domain::nutrient_codes::{
-    CARBS_G, ENERGY_KCAL, FAT_G, FIBER_G, PROTEIN_G, SUMMARY_NUTRIENT_CODES,
-};
-use crate::catalog::domain::{ProductId, UnitCode};
+use crate::catalog::domain::nutrient_order::compare_nutrient_codes;
+use crate::catalog::domain::{Barcode, ProductId, UnitCode};
 use crate::journal::food_log::domain::{FoodLogItemRef, MealSlot};
 use crate::journal::meal::domain::MealId;
 use crate::shared::amount::Amount;
 
-pub const MAX_CARD_FOODS: usize = 5;
+pub const MAX_CARD_FOODS: usize = 10;
 pub const MAX_CARD_LOGS: usize = 20;
+pub const MAX_ASSUMPTIONS: usize = 6;
+pub const MAX_ASSUMPTION_CHARS: usize = 300;
 const MAX_WEB_SEARCHES: usize = 3;
+const BARCODE_SEARCH_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_QUERY_CHARS: usize = 100;
 const MAX_MESSAGE_CHARS: usize = 1_000;
 const MAX_DAYS_FROM_TODAY: i64 = 366;
-const SERVING_UNIT: &str = "serving";
+
+type Nutrients = BTreeMap<String, Amount>;
 
 // Unknown fields are refused so a misplaced row comes back as an error instead
 // of silently missing from the card.
@@ -51,6 +56,13 @@ struct SearchFoodsArgs {
 #[serde(deny_unknown_fields)]
 struct GetFoodArgs {
     food_id: Uuid,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FindByBarcodeArgs {
+    /// Digits only.
+    barcode: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -101,26 +113,65 @@ impl From<MealSlotArg> for MealSlot {
 struct ProposeChangesArgs {
     /// Short message shown above the card.
     message: String,
-    /// Foods to add to the catalog, or an empty list.
-    new_foods: Vec<NewFoodArg>,
-    /// Every diary row to add, or an empty list. A new food is only logged if it has a row here.
+    /// Foods to add, edit or change on the card. [] if none.
+    foods: Vec<FoodArg>,
+    /// Diary entries to add or change on the card. Everything they ate that isn't on the card yet
+    /// needs an entry here, including one-offs and new foods. [] if none.
     logs: Vec<LogArg>,
+    /// IDs of card rows to take off, such as "log_2". [] if none.
+    remove: Vec<String>,
 }
 
-/// Give either `use_id`, or `name`, `per_100g` and `numbers_from`.
+/// To change a food on the card, give its `id` and only the fields that change. To add one, give a
+/// new `id` and at most one of `web_id`, `edit_food_id` and `copy_food_id` as the starting point,
+/// plus the fields that differ from it. With no starting point, give `name`, `per_100g` and
+/// `numbers_from`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct NewFoodArg {
-    /// An ID you choose, such as "bar". Logs use it as `new_food_id`.
+struct FoodArg {
+    /// ID of a food on the card, or a new one you choose, such as "bar". Logs refer to it.
     id: String,
-    /// ID of a web match or of a food on the pending card. Its name and numbers are used as they are.
-    use_id: Option<String>,
+    /// Add a web match, such as "web_1". Its numbers are filled in for you.
+    web_id: Option<String>,
+    /// Edit this saved food. Only for foods marked `yours`.
+    edit_food_id: Option<Uuid>,
+    /// Add the user's own copy of a saved food that isn't theirs.
+    copy_food_id: Option<Uuid>,
     name: Option<String>,
+    /// An empty string removes it.
     brand: Option<String>,
-    per_100g: Option<NutritionArg>,
-    /// Grams in one serving, if known.
-    serving_grams: Option<Amount>,
+    /// Digits only. An empty string removes it.
+    barcode: Option<String>,
+    /// Replaces the whole list. Short lowercase words, such as "snack".
+    categories: Option<Vec<String>>,
+    /// Amounts per 100 g by nutrient code. Nutrients you leave out stay as they are.
+    #[serde(default)]
+    per_100g: Nutrients,
+    /// Nutrient codes to take off the food.
+    #[serde(default)]
+    remove_nutrients: Vec<String>,
+    /// Replaces the whole list.
+    servings: Option<Vec<ServingArg>>,
+    /// Amount filled in when the food is logged. The unit is "g" or one of its servings.
+    default_portion: Option<PortionArg>,
     numbers_from: Option<NumbersFromArg>,
+    /// Anything you assumed, read with doubt or converted, one short sentence each.
+    assumptions: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ServingArg {
+    unit: String,
+    /// Grams in one of this unit.
+    grams: Amount,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PortionArg {
+    quantity: Amount,
+    unit: String,
 }
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
@@ -128,39 +179,51 @@ struct NewFoodArg {
 enum NumbersFromArg {
     /// The user stated them.
     User,
+    /// You read them from a label in a photo.
+    Photo,
     /// You estimated any of them.
     Estimate,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct NutritionArg {
-    kcal: Amount,
-    protein_g: Amount,
-    carbs_g: Amount,
-    fat_g: Amount,
-    fiber_g: Option<Amount>,
+impl From<NumbersFromArg> for FoodSource {
+    fn from(value: NumbersFromArg) -> Self {
+        match value {
+            NumbersFromArg::User => Self::User,
+            NumbersFromArg::Photo => Self::Photo,
+            NumbersFromArg::Estimate => Self::Estimate,
+        }
+    }
 }
 
-/// Give exactly one of `food_id`, `meal_id`, `new_food_id` and `one_off`.
+/// To change an entry on the card, give its `id` and only the fields that change. To add one, leave
+/// `id` out and give `quantity`, `unit`, `meal_slot` and exactly one of `food_id`, `meal_id`,
+/// `card_food` and `one_off`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LogArg {
+    /// ID of an entry on the card, such as "log_1".
+    id: Option<String>,
     /// Existing food.
     food_id: Option<Uuid>,
     /// Existing saved meal.
     meal_id: Option<Uuid>,
-    /// `id` of an entry in `new_foods`.
-    new_food_id: Option<String>,
-    /// Estimated food that isn't added to the catalog.
+    /// `id` of a food in `foods` or on the card.
+    card_food: Option<String>,
+    /// Food that isn't added to the catalog.
     one_off: Option<OneOffArg>,
-    quantity: Amount,
-    /// "g", or a unit the food allows. A new food allows "g", and "serving" if it has serving grams.
-    unit: String,
+    /// One-off only: totals for the whole quantity by nutrient code, not per 100 g. When changing an
+    /// entry, nutrients you leave out stay as they are, scaled to a new quantity.
+    #[serde(default)]
+    total: Nutrients,
+    quantity: Option<Amount>,
+    /// "g", or a unit the food allows. A one-off can use any unit, such as "bowl".
+    unit: Option<String>,
     /// The meal they named, or the likeliest one for the time of day.
-    meal_slot: MealSlotArg,
+    meal_slot: Option<MealSlotArg>,
     /// Defaults to today.
     log_date: Option<NaiveDate>,
+    /// Anything you assumed about the food or portion, one short sentence each.
+    assumptions: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -168,8 +231,6 @@ struct LogArg {
 struct OneOffArg {
     name: String,
     brand: Option<String>,
-    /// Totals for the whole quantity, not per 100 g.
-    total: NutritionArg,
 }
 
 pub(super) fn tool_specs(has_lookup: bool) -> Vec<ToolSpec> {
@@ -180,7 +241,11 @@ pub(super) fn tool_specs(has_lookup: bool) -> Vec<ToolSpec> {
         ),
         spec::<GetFoodArgs>(
             "get_food",
-            "Read a food's nutrition per 100 g, allowed units and serving weights.",
+            "Read everything about a food: all nutrients per 100 g, categories, servings, default portion, barcode and whether it is the user's own.",
+        ),
+        spec::<FindByBarcodeArgs>(
+            "find_by_barcode",
+            "Find the product with this barcode in CalCo, then Open Food Facts, then on the web.",
         ),
         spec::<ListLogsArgs>("list_logs", "List what the user logged on one date."),
         spec::<ListRecentItemsArgs>(
@@ -196,7 +261,7 @@ pub(super) fn tool_specs(has_lookup: bool) -> Vec<ToolSpec> {
     }
     specs.push(spec::<ProposeChangesArgs>(
         "propose_changes",
-        "Show the user a card of changes to review and save. Ends your turn.",
+        "Put changes on the user's card to review and save. Card rows you don't mention stay as they are. Ends your turn.",
     ));
     specs
 }
@@ -228,6 +293,16 @@ fn refuse<T>(reason: impl Into<String>) -> ToolResult<T> {
     Err(Ok(reason.into()))
 }
 
+trait InRow<T> {
+    fn in_row(self, row: impl FnOnce() -> String) -> ToolResult<T>;
+}
+
+impl<T> InRow<T> for ToolResult<T> {
+    fn in_row(self, row: impl FnOnce() -> String) -> ToolResult<T> {
+        self.map_err(|error| error.map(|reason| format!("{}: {reason}", row())))
+    }
+}
+
 impl From<DiaryError> for Result<String, AssistantError> {
     fn from(error: DiaryError) -> Self {
         match error {
@@ -242,6 +317,9 @@ pub(super) struct TurnTools<'a> {
     diary: &'a dyn DiaryReader,
     acceptance: &'a dyn FoodDraftAcceptancePort,
     lookup: Option<&'a FoodLookupService>,
+    nutrient_units: HashMap<String, String>,
+    serving_units: HashSet<String>,
+    required_nutrients: Vec<String>,
     web_matches: Vec<FoodCandidate>,
     web_searches: Vec<String>,
     lookup_usage: ModelUsage,
@@ -253,12 +331,20 @@ impl<'a> TurnTools<'a> {
         diary: &'a dyn DiaryReader,
         acceptance: &'a dyn FoodDraftAcceptancePort,
         lookup: Option<&'a FoodLookupService>,
+        vocabulary: &FoodVocabulary,
     ) -> Self {
         Self {
             request,
             diary,
             acceptance,
             lookup,
+            nutrient_units: vocabulary.nutrient_units(),
+            serving_units: vocabulary
+                .serving_units
+                .iter()
+                .map(|unit| unit.code.clone())
+                .collect(),
+            required_nutrients: vocabulary.required_nutrient_codes.clone(),
             web_matches: Vec::new(),
             web_searches: Vec::new(),
             lookup_usage: ModelUsage {
@@ -314,8 +400,9 @@ impl<'a> TurnTools<'a> {
             }
             "get_food" => {
                 let args: GetFoodArgs = parse(arguments)?;
-                json!(self.diary.food(user_id, args.food_id).await?)
+                saved_food_for_model(&self.diary.food(user_id, args.food_id).await?)
             }
+            "find_by_barcode" => self.find_by_barcode(parse(arguments)?).await?,
             "list_logs" => {
                 let args: ListLogsArgs = parse(arguments)?;
                 json!(self.diary.logs(user_id, args.date).await?)
@@ -338,6 +425,54 @@ impl<'a> TurnTools<'a> {
             _ => return refuse("unknown tool"),
         };
         Ok(ToolOutcome::Data(data))
+    }
+
+    async fn find_by_barcode(&mut self, args: FindByBarcodeArgs) -> ToolResult<Value> {
+        let barcode = Barcode::new(&args.barcode).map_err(|error| Ok(error.to_string()))?;
+        if let Some(food) = self
+            .diary
+            .food_by_barcode(self.request.user_id, &barcode)
+            .await?
+        {
+            return Ok(json!({ "found_in": "calco", "food": saved_food_for_model(&food) }));
+        }
+        let not_found = json!({
+            "found_in": null,
+            "next": "Ask for a photo of the nutrition label. Put this barcode on the food you add from it.",
+        });
+        let Some(lookup) = self.lookup else {
+            return Ok(not_found);
+        };
+        // A barcode can take two searches: one for the code, one for the name.
+        if self.web_searches.len() + 2 > MAX_WEB_SEARCHES {
+            return refuse("no web searches left for this message; ask for a photo of the label");
+        }
+        let searching =
+            lookup.lookup_barcode(&barcode, self.request.country, &mut self.web_searches);
+        let result = match tokio::time::timeout(BARCODE_SEARCH_TIMEOUT, searching).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(LookupError::Assistant(AssistantError::Internal))) => {
+                return Err(Err(AssistantError::Internal));
+            }
+            Ok(Err(_)) | Err(_) => return Ok(not_found),
+        };
+        self.lookup_usage = self.lookup_usage.plus(Some(result.usage));
+        if result.candidates.is_empty() {
+            return Ok(not_found);
+        }
+        // The page's product name is shown here because a barcode gives no other
+        // way to know what was found. It is short, checked and marked as a claim.
+        let matches: Vec<Value> = result
+            .candidates
+            .into_iter()
+            .map(|candidate| {
+                let name = candidate.draft.name().to_owned();
+                let mut value = self.add_web_match(candidate);
+                value["name_claimed_by_page"] = json!(name);
+                value
+            })
+            .collect();
+        Ok(json!({ "found_in": "web", "matches": matches }))
     }
 
     async fn find_food_online(&mut self, args: FindFoodOnlineArgs) -> ToolResult<Value> {
@@ -367,192 +502,651 @@ impl<'a> TurnTools<'a> {
         let matches: Vec<Value> = result
             .candidates
             .into_iter()
-            .map(|candidate| {
-                self.web_matches.push(candidate);
-                let candidate = &self.web_matches[self.web_matches.len() - 1];
-                json!({
-                    "id": format!("web_{}", self.web_matches.len()),
-                    "per_100g": macros(&candidate.draft),
-                    "serving_grams": candidate.evidence.serving_grams,
-                    "warnings": candidate
-                        .evidence
-                        .warnings
-                        .iter()
-                        .map(|warning| warning.as_str())
-                        .collect::<Vec<_>>(),
-                })
-            })
+            .map(|candidate| self.add_web_match(candidate))
             .collect();
         Ok(json!({ "matches": matches }))
+    }
+
+    fn add_web_match(&mut self, candidate: FoodCandidate) -> Value {
+        let value = json!({
+            "id": format!("web_{}", self.web_matches.len() + 1),
+            "per_100g": per_100g(&candidate.draft),
+            "serving_grams": candidate.evidence.serving_grams,
+            "warnings": candidate
+                .evidence
+                .warnings
+                .iter()
+                .map(|warning| warning.as_str())
+                .collect::<Vec<_>>(),
+        });
+        self.web_matches.push(candidate);
+        value
     }
 
     async fn propose(&self, args: ProposeChangesArgs) -> ToolResult<Proposal> {
         if args.message.trim().is_empty() {
             return refuse("message must not be empty");
         }
-        if args.new_foods.is_empty() && args.logs.is_empty() {
-            return refuse("propose at least one change, or reply with text instead");
-        }
-        if args.new_foods.len() > MAX_CARD_FOODS || args.logs.len() > MAX_CARD_LOGS {
-            return refuse(format!(
-                "at most {MAX_CARD_FOODS} new foods and {MAX_CARD_LOGS} logs fit on a card"
-            ));
-        }
-
-        let mut foods = Vec::with_capacity(args.new_foods.len());
-        let mut food_indexes = HashMap::new();
-        for (index, food) in args.new_foods.into_iter().enumerate() {
-            let alias = food.id.trim().to_owned();
-            if alias.is_empty() || food_indexes.insert(alias, index).is_some() {
-                return refuse("each new food needs its own id");
-            }
-            let (draft, source) = self
-                .new_food(food)
-                .await
-                .map_err(|error| error.map(|reason| format!("new_foods[{index}]: {reason}")))?;
-            foods.push(ProposedFood {
-                id: format!("food_{}", index + 1),
-                draft,
-                source,
-            });
-        }
-
-        let mut logs = Vec::with_capacity(args.logs.len());
-        for (index, log) in args.logs.into_iter().enumerate() {
-            logs.push(
-                self.log(log, &foods, &food_indexes)
-                    .await
-                    .map_err(|error| error.map(|reason| format!("logs[{index}]: {reason}")))?,
+        if args.foods.is_empty() && args.logs.is_empty() && args.remove.is_empty() {
+            return refuse(
+                "foods, logs and remove are all empty, so nothing would change; put at least one change in them, such as a new entry in logs, or reply with text instead",
             );
+        }
+        let mut card = self.request.card.clone().unwrap_or_default();
+        for id in &args.remove {
+            let before = card.foods.len() + card.logs.len();
+            card.foods.retain(|food| food.id != *id);
+            card.logs.retain(|log| log.id != *id);
+            if card.foods.len() + card.logs.len() == before {
+                return refuse(format!("remove: {id} is not on the card"));
+            }
+        }
+
+        // Foods added below get IDs that can equal one the model picked for another.
+        let on_card: HashSet<String> = card.foods.iter().map(|food| food.id.clone()).collect();
+        let mut aliases = HashMap::new();
+        let mut changed_foods = HashSet::new();
+        for (index, food) in args.foods.into_iter().enumerate() {
+            let alias = food.id.trim().to_owned();
+            if alias.is_empty() || aliases.contains_key(&alias) {
+                return refuse(format!("foods[{index}]: each food needs its own id"));
+            }
+            let id = self
+                .change_food(&mut card.foods, on_card.get(&alias), food)
+                .await
+                .in_row(|| format!("foods[{index}]"))?;
+            changed_foods.insert(id.clone());
+            aliases.insert(alias, id);
+        }
+
+        let mut settled = HashSet::new();
+        for (index, log) in args.logs.into_iter().enumerate() {
+            let id = self
+                .change_log(&mut card, &aliases, log)
+                .await
+                .in_row(|| format!("logs[{index}]"))?;
+            settled.insert(id);
+        }
+        self.follow_foods(&mut card, &changed_foods, &settled)?;
+
+        if card.foods.len() > MAX_CARD_FOODS || card.logs.len() > MAX_CARD_LOGS {
+            return refuse(format!(
+                "at most {MAX_CARD_FOODS} foods and {MAX_CARD_LOGS} logs fit on a card"
+            ));
         }
         Ok(Proposal {
             message: args.message,
-            card: PendingCard { foods, logs },
+            card,
         })
     }
 
-    async fn new_food(&self, food: NewFoodArg) -> ToolResult<(FoodDraft, FoodSource)> {
-        if let Some(id) = food.use_id.as_deref() {
-            return self.known_food(id);
+    /// Saving an edit fails once the food has changed elsewhere, so each turn moves
+    /// the card's edits onto the food as it is now. `None` when nothing moved.
+    pub(super) async fn refreshed_card(&self) -> Result<Option<PendingCard>, AssistantError> {
+        let Some(mut card) = self.request.card.clone() else {
+            return Ok(None);
+        };
+        let mut refreshed = HashSet::new();
+        for food in &mut card.foods {
+            let Some(edit) = &mut food.edits else {
+                continue;
+            };
+            // A deleted food stays on the card, and saving it says what is wrong.
+            let Ok(saved) = self.diary.food(self.request.user_id, edit.food_id).await else {
+                continue;
+            };
+            if saved.updated_at == edit.updated_at {
+                continue;
+            }
+            food.draft = food.draft.rebased(&edit.before, &saved.draft);
+            food.source = FoodSource::Saved {
+                source_url: saved.source_url,
+            };
+            edit.updated_at = saved.updated_at;
+            edit.before = saved.draft;
+            refreshed.insert(food.id.clone());
         }
-        let (Some(name), Some(nutrition), Some(numbers_from)) =
-            (food.name, food.per_100g, food.numbers_from)
-        else {
-            return refuse("give use_id, or name, per_100g and numbers_from");
-        };
-        let draft = build_draft(name, food.brand, nutrition, food.serving_grams)
-            .map_err(|_| Ok("the name or a number is out of range".to_owned()))?;
-        self.accept(&draft).await?;
-        let source = match numbers_from {
-            NumbersFromArg::User => FoodSource::User,
-            NumbersFromArg::Estimate => FoodSource::Estimate,
-        };
-        Ok((draft, source))
+        if refreshed.is_empty() {
+            return Ok(None);
+        }
+        for log in &mut card.logs {
+            // An entry whose serving is gone keeps its old numbers until it is changed.
+            if let Err(Err(error)) = self.follow_food(&card.foods, log, &refreshed) {
+                return Err(error);
+            }
+        }
+        Ok(Some(card))
     }
 
-    fn known_food(&self, id: &str) -> ToolResult<(FoodDraft, FoodSource)> {
-        let web_match = id
-            .strip_prefix("web_")
-            .and_then(|number| usize::from_str(number).ok())
-            .and_then(|number| self.web_matches.get(number.checked_sub(1)?));
-        if let Some(found) = web_match {
-            return Ok((
+    /// Entries the model didn't mention still have to match a food it changed.
+    fn follow_foods(
+        &self,
+        card: &mut PendingCard,
+        changed_foods: &HashSet<String>,
+        settled: &HashSet<String>,
+    ) -> ToolResult<()> {
+        for log in &mut card.logs {
+            if !settled.contains(&log.id) {
+                self.follow_food(&card.foods, log, changed_foods)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn follow_food(
+        &self,
+        foods: &[ProposedFood],
+        log: &mut ProposedLog,
+        changed_foods: &HashSet<String>,
+    ) -> ToolResult<()> {
+        if let ProposedItem::Existing(FoodLogItemRef::Product(id)) = &log.item
+            && let Some(food) = edited_food(foods, *id)
+        {
+            log.item = ProposedItem::NewFood(food.id.clone());
+        }
+        let ProposedItem::NewFood(food_id) = &log.item else {
+            return Ok(());
+        };
+        let Some(food) = foods.iter().find(|food| food.id == *food_id) else {
+            return refuse(format!(
+                "{} logs {food_id}, which you removed; remove it too or change its food",
+                log.id
+            ));
+        };
+        if changed_foods.contains(food_id) {
+            let preview = self
+                .card_food_portion(&food.draft, log.quantity, &log.unit)
+                .in_row(|| log.id.clone())?;
+            log.name = preview.name;
+            log.brand = preview.brand;
+            log.nutrients = preview.nutrients;
+        }
+        Ok(())
+    }
+
+    /// Adds or changes one food and returns its ID on the card.
+    async fn change_food(
+        &self,
+        foods: &mut Vec<ProposedFood>,
+        card_id: Option<&String>,
+        change: FoodArg,
+    ) -> ToolResult<String> {
+        let starts = [
+            change.web_id.is_some(),
+            change.edit_food_id.is_some(),
+            change.copy_food_id.is_some(),
+        ];
+        if starts.into_iter().filter(|given| *given).count() > 1 {
+            return refuse("give at most one of web_id, edit_food_id and copy_food_id");
+        }
+        let named = card_id.and_then(|id| foods.iter().position(|food| food.id == *id));
+        if let (Some(position), Some(id)) = (named, change.edit_food_id)
+            && !foods[position]
+                .edits
+                .as_ref()
+                .is_some_and(|edit| edit.food_id == id)
+        {
+            return refuse("that id is another food on the card; choose a new one");
+        }
+        let position = named.or_else(|| {
+            let id = change.edit_food_id?;
+            foods
+                .iter()
+                .position(|food| food.edits.as_ref().is_some_and(|edit| edit.food_id == id))
+        });
+        if position.is_some() && (change.web_id.is_some() || change.copy_food_id.is_some()) {
+            return refuse("that id is already on the card; choose a new one");
+        }
+
+        let mut food = match position {
+            Some(position) => foods[position].clone(),
+            None => ProposedFood {
+                id: next_id("food", foods.iter().map(|food| food.id.as_str())),
+                ..self.starting_food(&change).await?
+            },
+        };
+        self.apply_food_change(&mut food, change)?;
+        if food
+            .edits
+            .as_ref()
+            .is_some_and(|edit| edit.before == food.draft)
+        {
+            return refuse("this changes nothing about the saved food");
+        }
+        match self.acceptance.validate_draft(&food.draft).await {
+            Ok(()) => {}
+            Err(AssistantError::InvalidModelResponse) => {
+                return refuse("CalCo would not accept this food");
+            }
+            Err(error) => return Err(Err(error)),
+        }
+        let id = food.id.clone();
+        match position {
+            Some(position) => foods[position] = food,
+            None => foods.push(food),
+        }
+        Ok(id)
+    }
+
+    async fn starting_food(&self, change: &FoodArg) -> ToolResult<ProposedFood> {
+        let food = |draft, source, edits| ProposedFood {
+            id: String::new(),
+            draft,
+            source,
+            changed_codes: Vec::new(),
+            assumptions: Vec::new(),
+            edits,
+        };
+        if let Some(id) = &change.web_id {
+            let found = id
+                .strip_prefix("web_")
+                .and_then(|number| usize::from_str(number).ok())
+                .and_then(|number| self.web_matches.get(number.checked_sub(1)?));
+            let Some(found) = found else {
+                return refuse("web_id is not a web match from this message");
+            };
+            return Ok(food(
                 found.draft.clone(),
                 FoodSource::Web(Box::new(found.evidence.clone())),
+                None,
             ));
         }
-        self.request
-            .card
-            .iter()
-            .flat_map(|card| &card.foods)
-            .find(|food| food.id == id)
-            .map(|food| (food.draft.clone(), food.source.clone()))
-            .ok_or_else(|| Ok("use_id is not a web match or a food on the card".to_owned()))
+        if let Some(id) = change.edit_food_id {
+            let saved = self.diary.food(self.request.user_id, id).await?;
+            if !saved.yours {
+                return refuse(
+                    "this food isn't the user's, so it can't be edited; use copy_food_id and tell them it becomes their own copy",
+                );
+            }
+            return Ok(food(
+                saved.draft.clone(),
+                FoodSource::Saved {
+                    source_url: saved.source_url,
+                },
+                Some(SavedFoodEdit {
+                    food_id: saved.id,
+                    updated_at: saved.updated_at,
+                    before: saved.draft,
+                }),
+            ));
+        }
+        if let Some(id) = change.copy_food_id {
+            let saved = self.diary.food(self.request.user_id, id).await?;
+            return Ok(food(
+                saved.draft,
+                FoodSource::Copy {
+                    source_url: saved.source_url,
+                },
+                None,
+            ));
+        }
+
+        let (Some(name), Some(numbers_from)) = (&change.name, change.numbers_from) else {
+            return refuse("a new food needs name, per_100g and numbers_from");
+        };
+        self.require_nutrients(&change.per_100g)?;
+        let draft = FoodDraftBuilder::new(name.as_str())
+            .build()
+            .map_err(|_| Ok("name is empty or too long".to_owned()))?;
+        Ok(food(draft, numbers_from.into(), None))
     }
 
-    async fn accept(&self, draft: &FoodDraft) -> ToolResult<()> {
-        match self.acceptance.validate_draft(draft).await {
-            Ok(()) => Ok(()),
-            Err(AssistantError::InvalidModelResponse) => {
-                refuse("CalCo would not accept this food's numbers")
-            }
-            Err(error) => Err(Err(error)),
+    fn require_nutrients(&self, amounts: &Nutrients) -> ToolResult<()> {
+        let missing: Vec<&str> = self
+            .required_nutrients
+            .iter()
+            .filter(|code| !amounts.contains_key(*code))
+            .map(String::as_str)
+            .collect();
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            refuse(format!("missing {}", missing.join(", ")))
         }
     }
 
-    async fn log(
+    fn nutrient_unit(&self, code: &str) -> ToolResult<&str> {
+        match self.nutrient_units.get(code) {
+            Some(unit) => Ok(unit),
+            None => refuse(format!("{code} is not a nutrient code")),
+        }
+    }
+
+    fn apply_food_change(&self, food: &mut ProposedFood, change: FoodArg) -> ToolResult<()> {
+        let draft = &food.draft;
+        let mut nutrients: Vec<(String, Amount)> = draft
+            .nutrients()
+            .iter()
+            .map(|value| (value.code().to_owned(), value.amount_per_100g()))
+            .collect();
+        let mut changed = Vec::new();
+        for code in &change.remove_nutrients {
+            self.nutrient_unit(code)?;
+            if let Some(index) = nutrients.iter().position(|(existing, _)| existing == code) {
+                nutrients.remove(index);
+                changed.push(code.clone());
+            }
+        }
+        for (code, amount) in &change.per_100g {
+            let unit = self.nutrient_unit(code)?;
+            if *amount < Amount::ZERO || *amount > maximum_nutrient(unit) {
+                return refuse(format!("{code} can't be {amount} {unit} per 100 g"));
+            }
+            match nutrients.iter_mut().find(|(existing, _)| existing == code) {
+                Some((_, existing)) if *existing == *amount => continue,
+                Some((_, existing)) => *existing = *amount,
+                None => nutrients.push((code.clone(), *amount)),
+            }
+            changed.push(code.clone());
+        }
+        nutrients.sort_by(|(left, _), (right, _)| compare_nutrient_codes(left, right));
+
+        let text = |value: String| Some(value).filter(|value| !value.trim().is_empty());
+        let mut builder = draft.to_builder().nutrients(
+            nutrients
+                .into_iter()
+                .map(|(code, amount)| DraftNutrient::new(code, amount))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| Ok("a nutrient is out of range".to_owned()))?,
+        );
+        if let Some(name) = change.name {
+            builder = builder.name(name);
+        }
+        if let Some(brand) = change.brand {
+            builder = builder.optional_brand(text(brand));
+        }
+        if let Some(barcode) = change.barcode {
+            if let Some(barcode) = text(barcode.clone()) {
+                Barcode::new(&barcode).map_err(|error| Ok(error.to_string()))?;
+            }
+            builder = builder.barcode(text(barcode));
+        }
+        if let Some(categories) = change.categories {
+            builder = builder.categories(categories);
+        }
+        let default_unit = change
+            .default_portion
+            .as_ref()
+            .map(|portion| portion.unit.as_str())
+            .or(draft.default_unit());
+        if let Some(servings) = change.servings {
+            for serving in &servings {
+                let kept = draft
+                    .servings()
+                    .iter()
+                    .any(|value| value.unit() == serving.unit);
+                if !kept && !self.serving_units.contains(&serving.unit) {
+                    return refuse(format!("{} is not a serving unit", serving.unit));
+                }
+            }
+            let default_survives = default_unit.is_none_or(|unit| {
+                unit == "g" || servings.iter().any(|serving| serving.unit == unit)
+            });
+            if !default_survives && change.default_portion.is_none() {
+                builder = builder.optional_default_quantity(None, None);
+            }
+            builder = builder.servings(
+                servings
+                    .into_iter()
+                    .map(|serving| DraftServing::new(serving.unit, serving.grams))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| Ok("a serving is out of range".to_owned()))?,
+            );
+        }
+        if let Some(portion) = change.default_portion {
+            builder = builder.default_quantity(portion.quantity, portion.unit);
+        }
+        food.draft = builder.build().map_err(|_| {
+            Ok(
+                "a field is out of range, or default_portion uses a unit that isn't a serving"
+                    .into(),
+            )
+        })?;
+
+        let replaces_label = self.require_nutrients(&change.per_100g).is_ok();
+        match change.numbers_from {
+            Some(from) if food.edits.is_none() && replaces_label => {
+                food.source = from.into();
+                food.changed_codes.clear();
+            }
+            _ => {
+                changed.retain(|code| !food.changed_codes.contains(code));
+                food.changed_codes.append(&mut changed);
+            }
+        }
+        if let Some(assumptions) = change.assumptions {
+            food.assumptions = checked_assumptions(assumptions)?;
+        }
+        Ok(())
+    }
+
+    /// Adds or changes one entry and returns its ID on the card.
+    async fn change_log(
         &self,
-        log: LogArg,
-        foods: &[ProposedFood],
-        food_indexes: &HashMap<String, usize>,
-    ) -> ToolResult<ProposedLog> {
-        let log_date = log.log_date.unwrap_or(self.request.today);
+        card: &mut PendingCard,
+        aliases: &HashMap<String, String>,
+        change: LogArg,
+    ) -> ToolResult<String> {
+        let position = match &change.id {
+            None => None,
+            Some(id) => match card.logs.iter().position(|log| log.id == *id) {
+                Some(position) => Some(position),
+                None => {
+                    return refuse(format!("{id} is not on the card; leave id out to add"));
+                }
+            },
+        };
+        let base = position.map(|position| card.logs[position].clone());
+
+        let log_date = change
+            .log_date
+            .or(base.as_ref().map(|log| log.log_date))
+            .unwrap_or(self.request.today);
         if (log_date - self.request.today).num_days().abs() > MAX_DAYS_FROM_TODAY {
             return refuse("log_date must be within a year of today");
         }
-        let unit = log.unit.trim().to_owned();
-        let quantity = Quantity::new(log.quantity, UnitCode(unit.clone()))
-            .map_err(|error| Ok(error.to_string()))?;
-        let user_id = self.request.user_id;
+        let (Some(amount), Some(unit)) = (
+            change.quantity.or(base.as_ref().map(|log| log.quantity)),
+            change.unit.or(base.as_ref().map(|log| log.unit.clone())),
+        ) else {
+            return refuse("give quantity and unit");
+        };
+        let unit = unit.trim().to_owned();
+        let quantity =
+            Quantity::new(amount, UnitCode(unit.clone())).map_err(|error| Ok(error.to_string()))?;
+        let meal_slot = match change.meal_slot {
+            Some(slot) => Some(slot.into()),
+            None => match &base {
+                Some(log) => log.meal_slot,
+                None => return refuse("give meal_slot"),
+            },
+        };
 
-        let (item, preview) = match (log.food_id, log.meal_id, log.new_food_id, log.one_off) {
+        let item = match (
+            change.food_id,
+            change.meal_id,
+            change.card_food,
+            &change.one_off,
+        ) {
             (Some(id), None, None, None) => {
-                let item = FoodLogItemRef::Product(ProductId(id));
-                let preview = self
-                    .diary
-                    .preview(user_id, log_date, item.clone(), quantity)
-                    .await?;
-                (ProposedItem::Existing(item), preview)
+                ProposedItem::Existing(FoodLogItemRef::Product(ProductId(id)))
             }
             (None, Some(id), None, None) => {
-                let item = FoodLogItemRef::Meal(MealId(id));
-                let preview = self
-                    .diary
-                    .preview(user_id, log_date, item.clone(), quantity)
-                    .await?;
-                (ProposedItem::Existing(item), preview)
+                ProposedItem::Existing(FoodLogItemRef::Meal(MealId(id)))
             }
-            (None, None, Some(alias), None) => {
-                let Some(food) = food_indexes
-                    .get(alias.trim())
-                    .and_then(|index| foods.get(*index))
-                else {
-                    return refuse("new_food_id does not match an id in new_foods");
-                };
-                let preview = new_food_portion(&food.draft, log.quantity, &unit)?;
-                (ProposedItem::NewFood(food.id.clone()), preview)
+            (None, None, Some(name), None) => {
+                let id = aliases.get(name.trim()).cloned().unwrap_or(name);
+                if !card.foods.iter().any(|food| food.id == id) {
+                    return refuse("card_food does not match a food in foods or on the card");
+                }
+                ProposedItem::NewFood(id)
             }
-            (None, None, None, Some(one_off)) => {
-                let portion = PortionPreview {
-                    name: one_off.name,
-                    brand: one_off.brand,
-                    nutrients: one_off
-                        .total
-                        .by_code()
-                        .map(|(code, amount)| PortionNutrient {
-                            code: code.to_owned(),
-                            amount,
-                            unit: macro_unit(code).to_owned(),
-                        })
-                        .collect(),
-                };
-                let preview = self
-                    .diary
-                    .preview_one_off(user_id, log_date, portion, quantity)
-                    .await?;
-                (ProposedItem::OneOff, preview)
-            }
-            _ => return refuse("give exactly one of food_id, meal_id, new_food_id and one_off"),
+            (None, None, None, Some(_)) => ProposedItem::OneOff,
+            (None, None, None, None) if base.is_some() => base
+                .as_ref()
+                .map_or(ProposedItem::OneOff, |log| log.item.clone()),
+            _ => return refuse("give exactly one of food_id, meal_id, card_food and one_off"),
         };
-        Ok(ProposedLog {
+        // Logging a food that the card edits means logging the edited food.
+        let item = match item {
+            ProposedItem::Existing(FoodLogItemRef::Product(id)) => {
+                match edited_food(&card.foods, id) {
+                    Some(food) => ProposedItem::NewFood(food.id.clone()),
+                    None => ProposedItem::Existing(FoodLogItemRef::Product(id)),
+                }
+            }
+            item => item,
+        };
+        if item != ProposedItem::OneOff && !change.total.is_empty() {
+            return refuse("total is only for one-off foods; change the food instead");
+        }
+
+        let user_id = self.request.user_id;
+        let preview = match &item {
+            ProposedItem::Existing(item) => {
+                self.diary
+                    .preview(user_id, log_date, item.clone(), quantity)
+                    .await?
+            }
+            ProposedItem::NewFood(id) => {
+                let Some(food) = card.foods.iter().find(|food| food.id == *id) else {
+                    return refuse("the food this logs was removed");
+                };
+                self.card_food_portion(&food.draft, amount, &unit)?
+            }
+            ProposedItem::OneOff => {
+                let base = base.as_ref().filter(|log| log.item == ProposedItem::OneOff);
+                let wanted =
+                    self.one_off_portion(base, change.one_off, change.total, amount, &unit)?;
+                self.diary
+                    .preview_one_off(user_id, log_date, wanted, quantity)
+                    .await?
+            }
+        };
+
+        if [Some(&preview.name), preview.brand.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|text| text.chars().count() > MAX_DRAFT_NAME_CHARS)
+        {
+            return refuse("the name or brand is too long for the card");
+        }
+        let id = match &base {
+            Some(log) => log.id.clone(),
+            None => next_id("log", card.logs.iter().map(|log| log.id.as_str())),
+        };
+        let log = ProposedLog {
+            id: id.clone(),
             log_date,
-            meal_slot: Some(log.meal_slot.into()),
+            meal_slot,
             item,
             name: preview.name,
             brand: preview.brand,
-            quantity: log.quantity,
+            quantity: amount,
             unit,
             nutrients: preview.nutrients,
+            assumptions: match change.assumptions {
+                Some(assumptions) => checked_assumptions(assumptions)?,
+                None => base.map(|log| log.assumptions).unwrap_or_default(),
+            },
+        };
+        match position {
+            Some(position) => card.logs[position] = log,
+            None => card.logs.push(log),
+        }
+        Ok(id)
+    }
+
+    fn one_off_portion(
+        &self,
+        base: Option<&ProposedLog>,
+        named: Option<OneOffArg>,
+        total: Nutrients,
+        quantity: Amount,
+        unit: &str,
+    ) -> ToolResult<PortionPreview> {
+        let mut nutrients = Vec::new();
+        match base {
+            None => self.require_nutrients(&total)?,
+            Some(log) if log.unit == unit => {
+                let factor = quantity.as_f64() / log.quantity.as_f64();
+                for value in &log.nutrients {
+                    let amount = if log.quantity == quantity {
+                        value.amount
+                    } else {
+                        Amount::new(value.amount.as_f64() * factor)
+                            .map_err(|_| Ok("quantity is out of range".to_owned()))?
+                            .round_dp(3)
+                    };
+                    nutrients.push(PortionNutrient {
+                        amount,
+                        ..value.clone()
+                    });
+                }
+            }
+            Some(log) => {
+                let missing: Vec<&str> = log
+                    .nutrients
+                    .iter()
+                    .map(|value| value.code.as_str())
+                    .filter(|code| !total.contains_key(*code))
+                    .collect();
+                if !missing.is_empty() {
+                    return refuse(format!(
+                        "a new unit needs new totals; missing {}",
+                        missing.join(", ")
+                    ));
+                }
+            }
+        }
+        for (code, amount) in total {
+            let unit = self.nutrient_unit(&code)?.to_owned();
+            if amount < Amount::ZERO {
+                return refuse(format!("{code} can't be negative"));
+            }
+            nutrients.retain(|value| value.code != code);
+            nutrients.push(PortionNutrient { code, amount, unit });
+        }
+        nutrients.sort_by(|left, right| compare_nutrient_codes(&left.code, &right.code));
+        let (name, brand) = match (named, base) {
+            (Some(named), _) => (
+                named.name,
+                named.brand.filter(|brand| !brand.trim().is_empty()),
+            ),
+            (None, Some(log)) => (log.name.clone(), log.brand.clone()),
+            (None, None) => return refuse("give one_off"),
+        };
+        Ok(PortionPreview {
+            name,
+            brand,
+            nutrients,
+        })
+    }
+
+    fn card_food_portion(
+        &self,
+        draft: &FoodDraft,
+        quantity: Amount,
+        unit: &str,
+    ) -> ToolResult<PortionPreview> {
+        let Some(grams) = draft.grams(quantity, unit) else {
+            return refuse("this food can only be logged by weight or in its serving units");
+        };
+        Ok(PortionPreview {
+            name: draft.name().to_owned(),
+            brand: draft.brand().map(str::to_owned),
+            nutrients: draft
+                .nutrients()
+                .iter()
+                .map(|value| {
+                    Ok(PortionNutrient {
+                        code: value.code().to_owned(),
+                        amount: (value.amount_per_100g() * grams / Amount::from_i64(100))
+                            .round_dp(3),
+                        unit: self.nutrient_unit(value.code())?.to_owned(),
+                    })
+                })
+                .collect::<ToolResult<Vec<_>>>()?,
         })
     }
 }
@@ -561,102 +1155,96 @@ fn parse<T: DeserializeOwned>(arguments: Value) -> ToolResult<T> {
     serde_json::from_value(arguments).map_err(|error| Ok(format!("invalid arguments: {error}")))
 }
 
-impl NutritionArg {
-    fn by_code(&self) -> impl Iterator<Item = (&'static str, Amount)> + use<> {
-        [
-            (ENERGY_KCAL, Some(self.kcal)),
-            (PROTEIN_G, Some(self.protein_g)),
-            (CARBS_G, Some(self.carbs_g)),
-            (FAT_G, Some(self.fat_g)),
-            (FIBER_G, self.fiber_g),
-        ]
+fn next_id<'a>(kind: &str, taken: impl Iterator<Item = &'a str>) -> String {
+    let highest = taken
+        .filter_map(|id| {
+            id.strip_prefix(kind)?
+                .strip_prefix('_')?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0);
+    format!("{kind}_{}", highest.saturating_add(1))
+}
+
+fn edited_food(foods: &[ProposedFood], id: ProductId) -> Option<&ProposedFood> {
+    foods
+        .iter()
+        .find(|food| food.edits.as_ref().is_some_and(|edit| edit.food_id == id.0))
+}
+
+fn checked_assumptions(values: Vec<String>) -> ToolResult<Vec<String>> {
+    let values: Vec<String> = values
         .into_iter()
-        .filter_map(|(code, amount)| Some((code, amount?)))
-    }
-}
-
-fn macro_unit(code: &str) -> &'static str {
-    if code == ENERGY_KCAL { "kcal" } else { "g" }
-}
-
-fn build_draft(
-    name: String,
-    brand: Option<String>,
-    nutrition: NutritionArg,
-    serving_grams: Option<Amount>,
-) -> Result<FoodDraft, DraftValidationError> {
-    let nutrients = nutrition
-        .by_code()
-        .map(|(code, amount)| DraftNutrient::new(code.to_owned(), amount))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut draft = FoodDraftBuilder::new(name)
-        .optional_brand(brand.filter(|brand| !brand.trim().is_empty()))
-        .nutrients(nutrients);
-    if let Some(grams) = serving_grams {
-        draft = draft
-            .servings([DraftServing::new(SERVING_UNIT.to_owned(), grams)?])
-            .default_quantity(Amount::ONE, SERVING_UNIT);
-    }
-    draft.build()
-}
-
-fn new_food_portion(draft: &FoodDraft, quantity: Amount, unit: &str) -> ToolResult<PortionPreview> {
-    let grams = if unit == "g" {
-        quantity
-    } else {
-        match draft.servings().iter().find(|value| value.unit() == unit) {
-            Some(serving) => quantity * serving.grams_per_unit(),
-            None => return refuse("this new food can only be logged in g or its serving units"),
-        }
-    };
-    let known: HashSet<&str> = SUMMARY_NUTRIENT_CODES.into();
-    Ok(PortionPreview {
-        name: draft.name().to_owned(),
-        brand: draft.brand().map(str::to_owned),
-        nutrients: draft
-            .nutrients()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if values.len() > MAX_ASSUMPTIONS
+        || values
             .iter()
-            .filter(|value| known.contains(value.code()))
-            .map(|value| PortionNutrient {
-                code: value.code().to_owned(),
-                amount: (value.amount_per_100g() * grams / Amount::from_i64(100)).round_dp(3),
-                unit: macro_unit(value.code()).to_owned(),
-            })
-            .collect(),
-    })
+            .any(|value| value.chars().count() > MAX_ASSUMPTION_CHARS)
+    {
+        return refuse(format!(
+            "give at most {MAX_ASSUMPTIONS} assumptions of up to {MAX_ASSUMPTION_CHARS} characters"
+        ));
+    }
+    Ok(values)
 }
 
-fn macros(draft: &FoodDraft) -> Value {
+fn per_100g(draft: &FoodDraft) -> Value {
     draft
         .nutrients()
         .iter()
-        .filter(|value| SUMMARY_NUTRIENT_CODES.contains(&value.code()))
         .map(|value| (value.code().to_owned(), json!(value.amount_per_100g())))
         .collect::<serde_json::Map<_, _>>()
         .into()
 }
 
+fn draft_for_model(draft: &FoodDraft) -> Value {
+    json!({
+        "name": draft.name(),
+        "brand": draft.brand(),
+        "barcode": draft.barcode(),
+        "categories": draft.categories(),
+        "per_100g": per_100g(draft),
+        "servings": draft.servings().iter().map(|serving| json!({
+            "unit": serving.unit(),
+            "grams": serving.grams_per_unit(),
+        })).collect::<Vec<_>>(),
+        "default_portion": draft.default_quantity().zip(draft.default_unit()).map(
+            |(quantity, unit)| json!({ "quantity": quantity, "unit": unit }),
+        ),
+    })
+}
+
+fn saved_food_for_model(food: &SavedFood) -> Value {
+    let mut value = draft_for_model(&food.draft);
+    value["id"] = json!(food.id);
+    value["yours"] = json!(food.yours);
+    value["allowed_units"] = json!(food.allowed_units);
+    value
+}
+
 pub(super) fn card_for_model(card: &PendingCard) -> Value {
     json!({
-        "new_foods": card.foods.iter().map(|food| json!({
-            "id": food.id,
-            "name": food.draft.name(),
-            "brand": food.draft.brand(),
-            "per_100g": macros(&food.draft),
-            "servings": food.draft.servings().iter().map(|serving| json!({
-                "unit": serving.unit(),
-                "grams": serving.grams_per_unit(),
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+        "foods": card.foods.iter().map(|food| {
+            let mut value = draft_for_model(&food.draft);
+            value["id"] = json!(food.id);
+            value["edits_food_id"] = json!(food.edits.as_ref().map(|edit| edit.food_id));
+            value["assumptions"] = json!(food.assumptions);
+            value
+        }).collect::<Vec<_>>(),
         "logs": card.logs.iter().map(|log| {
-            let (kind, id) = match &log.item {
+            let (kind, item) = match &log.item {
                 ProposedItem::Existing(FoodLogItemRef::Product(id)) => ("food_id", json!(id.0)),
                 ProposedItem::Existing(FoodLogItemRef::Meal(id)) => ("meal_id", json!(id.0)),
-                ProposedItem::NewFood(id) => ("new_food_id", json!(id)),
+                ProposedItem::NewFood(id) => ("card_food", json!(id)),
                 ProposedItem::OneOff => ("one_off", json!(true)),
             };
             json!({
-                kind: id,
+                "id": log.id,
+                kind: item,
                 "name": log.name,
                 "brand": log.brand,
                 "log_date": log.log_date,
@@ -664,9 +1252,9 @@ pub(super) fn card_for_model(card: &PendingCard) -> Value {
                 "quantity": log.quantity,
                 "unit": log.unit,
                 "total": log.nutrients.iter()
-                    .filter(|value| SUMMARY_NUTRIENT_CODES.contains(&value.code.as_str()))
                     .map(|value| (value.code.clone(), json!(value.amount)))
                     .collect::<serde_json::Map<_, _>>(),
+                "assumptions": log.assumptions,
             })
         }).collect::<Vec<_>>(),
     })

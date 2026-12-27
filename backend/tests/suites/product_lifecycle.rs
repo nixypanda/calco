@@ -4,41 +4,6 @@ use axum::http::{Method, StatusCode};
 use calco_backend::db::DbPool;
 use serde_json::{Value, json};
 
-async fn create_custom_product(
-    router: &axum::Router,
-    user: &str,
-    name: &str,
-    brand: &str,
-    categories: &[&str],
-    energy_kcal: i64,
-) -> String {
-    let payload = json!({
-        "name": name,
-        "brand": brand,
-        "categories": categories,
-        "default_quantity": 1,
-        "default_unit": "g",
-        "nutrients": [
-            { "code": "ENERGY_KCAL", "amount_per_100g": energy_kcal },
-            { "code": "PROTEIN_G", "amount_per_100g": 1 },
-            { "code": "CARBS_G", "amount_per_100g": 10 },
-            { "code": "FAT_G", "amount_per_100g": 1 }
-        ],
-        "servings": [
-            { "unit": "serving", "grams_per_unit": 100 }
-        ]
-    });
-    let created: Value = post_json(
-        router,
-        "/api/foods/custom",
-        user,
-        &payload,
-        StatusCode::CREATED,
-    )
-    .await;
-    created["id"].as_str().expect("id missing").to_string()
-}
-
 #[sqlx::test]
 async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     let router = app(pool).await;
@@ -189,41 +154,106 @@ async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     );
 }
 
+fn barcode_food(name: &str, barcode: Value) -> Value {
+    json!({
+        "name": name,
+        "nutrients": [
+            { "code": "ENERGY_KCAL", "amount_per_100g": "400" },
+            { "code": "PROTEIN_G", "amount_per_100g": "30" },
+            { "code": "CARBS_G", "amount_per_100g": "40" },
+            { "code": "FAT_G", "amount_per_100g": "12" },
+            { "code": "SODIUM_MG", "amount_per_100g": "230" }
+        ],
+        "servings": [{ "unit": "serving", "grams_per_unit": "60" }],
+        "barcode": barcode
+    })
+}
+
 #[sqlx::test]
-async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
+async fn scanning_opens_your_own_food_before_the_catalog_and_never_another_users(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
     let owner = create_user_session(&router, &admin, "barcode_owner", "testpassword").await;
-    let product_id = create_custom_product(
+    let other = create_user_session(&router, &admin, "barcode_other", "testpassword").await;
+    sqlx::query(
+        "INSERT INTO products (id, source, source_id, barcode, name, created_at, updated_at)
+         VALUES (randomblob(16), 'OFF', '0036000291452', '0036000291452', 'Catalog Bar', 1, 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let _: Value = post_json(
         &router,
+        "/api/foods/custom",
         &owner,
-        "Private Barcode Cereal",
-        "Hidden Brand",
-        &["breakfast"],
-        320,
+        &barcode_food("My Bar", json!("036000291452")),
+        StatusCode::CREATED,
     )
     .await;
-    let result = sqlx::query("UPDATE products SET barcode = $1 WHERE id = $2")
-        .bind("private-barcode-123")
-        .bind(uuid::Uuid::parse_str(&product_id).expect("product id uuid"))
-        .execute(&pool)
-        .await;
 
-    let error = result.expect_err("custom products must not acquire external identity fields");
-    let database_error = error
-        .as_database_error()
-        .unwrap_or_else(|| panic!("expected a database error, got: {error}"));
-    assert!(
-        database_error.is_check_violation(),
-        "expected a CHECK constraint violation, got: {error}"
+    for scanned in ["036000291452", "0036000291452", "00036000291452"] {
+        let uri = format!("/api/foods/barcode/{scanned}");
+        let mine: Value = get_json(&router, &uri, &owner).await;
+        assert_eq!(mine["name"], "My Bar", "{scanned}");
+        let theirs: Value = get_json(&router, &uri, &other).await;
+        assert_eq!(theirs["name"], "Catalog Bar", "{scanned}");
+    }
+
+    let req = common::json_request(
+        Method::POST,
+        "/api/foods/custom",
+        Some(&owner),
+        &barcode_food("Bad", json!("12ab")),
     );
-    let surviving_barcode: Option<String> =
-        sqlx::query_scalar("SELECT barcode FROM products WHERE id = $1")
-            .bind(uuid::Uuid::parse_str(&product_id).expect("product id uuid"))
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(surviving_barcode, None);
+    let (status, _, _) = common::send(&router, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test]
+async fn a_stale_custom_food_edit_conflicts_and_changes_nothing(pool: DbPool) {
+    let router = app(pool).await;
+    let admin = bootstrap_admin(&router).await;
+    let user = create_user_session(&router, &admin, "stale_editor", "testpassword").await;
+    let created: Value = post_json(
+        &router,
+        "/api/foods/custom",
+        &user,
+        &barcode_food("Bar", json!("4006381333931")),
+        StatusCode::CREATED,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    let uri = format!("/api/foods/{id}");
+    let custom_uri = format!("/api/foods/custom/{id}");
+    let read: Value = get_json(&router, &uri, &user).await;
+
+    let edit = |name: &str| {
+        let mut body = barcode_food(name, json!("4006381333931"));
+        body["expected_updated_at"] = read["updated_at"].clone();
+        body["nutrients"][4]["amount_per_100g"] = json!("320");
+        body
+    };
+    let req = common::json_request(Method::PUT, &custom_uri, Some(&user), &edit("First"));
+    let (status, _, bytes) = common::send(&router, req).await;
+    common::assert_status(status, StatusCode::OK, &bytes);
+
+    let mut stale = edit("Second");
+    stale["nutrients"].as_array_mut().unwrap().pop();
+    let req = common::json_request(Method::PUT, &custom_uri, Some(&user), &stale);
+    let (status, _, _) = common::send(&router, req).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let stored: Value = get_json(&router, &uri, &user).await;
+    assert_eq!(stored["name"], "First");
+    assert_eq!(stored["barcode"], "4006381333931");
+    let sodium = stored["nutrients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|value| value["code"] == "SODIUM_MG")
+        .expect("the refused edit must not remove nutrients");
+    assert_eq!(sodium["amount_per_100g"], "320");
 }
 
 #[sqlx::test]

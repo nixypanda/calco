@@ -389,6 +389,7 @@ mod tests {
             id: product_id(id),
             origin: ProductOrigin::Custom {
                 user_id: Uuid::nil(),
+                barcode: None,
             },
             visibility: ProductVisibility::Global,
             name: ProductName::new(&format!("Product {id}")).unwrap(),

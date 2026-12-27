@@ -30,6 +30,7 @@ impl From<CatalogError> for JournalError {
         match err {
             CatalogError::NotFound(msg) => JournalError::NotFound(msg),
             CatalogError::Forbidden(msg) => JournalError::Forbidden(msg),
+            CatalogError::Conflict(msg) => JournalError::Conflict(msg),
             CatalogError::Validation(msg) => JournalError::Validation(msg),
             CatalogError::Database(e) => JournalError::Database(e),
             CatalogError::ExternalUnavailable => JournalError::ExternalUnavailable,

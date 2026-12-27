@@ -473,9 +473,9 @@ impl ProductRepo for SqliteProductRepo {
     async fn find_by_barcode(
         &self,
         barcode: &str,
-        _user_id: Option<Uuid>,
+        user_id: Option<Uuid>,
     ) -> Result<Option<Product>, CatalogError> {
-        let (sql, values) = product_find_by_barcode_statement(barcode).build_sqlx(QB);
+        let (sql, values) = product_find_by_barcode_statement(barcode, user_id).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -842,13 +842,23 @@ impl ProductRepo for SqliteProductRepo {
         Ok(result)
     }
 
-    async fn update(&self, product: &Product) -> Result<(), CatalogError> {
+    async fn update(
+        &self,
+        product: &Product,
+        replacing: Option<&Product>,
+    ) -> Result<(), CatalogError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
-        let (sql, values) = product_update_statement(product).build_sqlx(QB);
-        sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+        let (sql, values) = product_update_statement(product, replacing).build_sqlx(QB);
+        let updated = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+        if updated == 0 && replacing.is_some() {
+            return Err(CatalogError::Conflict(
+                "this food has changed since it was read".into(),
+            ));
+        }
 
         let (sql, values) =
             product_nutrient_delete_by_product_id_statement(product.id.0).build_sqlx(QB);

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::catalog::domain::{
-    CatalogError, ExternalProductBuilder, ExternalProductCatalog, ProductNutrientInput,
+    Barcode, CatalogError, ExternalProductBuilder, ExternalProductCatalog, ProductNutrientInput,
     ProductServingInput,
 };
 
@@ -107,6 +107,16 @@ impl OffProduct {
             .code
             .filter(|code| !code.trim().is_empty())
             .unwrap_or_else(|| requested_barcode.to_owned());
+        // Stored under a code this scan doesn't match, the food would be fetched again
+        // on the next scan and clash with itself.
+        if !Barcode::equivalent_codes(requested_barcode).contains(&code) {
+            tracing::warn!(
+                requested_barcode,
+                code,
+                "Open Food Facts returned another product code"
+            );
+            return Err(CatalogError::ExternalInvalidResponse);
+        }
         let name = self
             .product_name
             .filter(|name| !name.trim().is_empty())
@@ -267,7 +277,7 @@ mod tests {
             nutriments: HashMap::new(),
             serving_size: Some("15 g".into()),
         }
-        .into_input("ignored")
+        .into_input("3017620422003")
         .unwrap();
         let product =
             Product::new_external(ExternalSource::Off, input, &NutrientCatalog::default()).unwrap();
@@ -278,5 +288,23 @@ mod tests {
             Some("serving")
         );
         assert_eq!(product.servings[0].grams_per_unit, Amount::from(15));
+    }
+
+    #[test]
+    fn a_product_with_another_code_is_refused() {
+        let product = |code: &str| OffProduct {
+            code: Some(code.into()),
+            product_name: Some("Cola".into()),
+            brands: None,
+            categories_tags: vec![],
+            nutriments: HashMap::new(),
+            serving_size: None,
+        };
+
+        assert!(product("0049000006346").into_input("049000006346").is_ok());
+        assert!(matches!(
+            product("5449000000996").into_input("049000006346"),
+            Err(CatalogError::ExternalInvalidResponse)
+        ));
     }
 }

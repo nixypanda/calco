@@ -8,13 +8,13 @@ use reqwest::header::RETRY_AFTER;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::openai::{OpenAiClient, read_bounded_body};
+use super::openai::{OpenAiClient, image_data_url, read_bounded_body};
 use crate::assistant::app::chat::{ChatEntry, ChatModel, ChatModelRequest, ModelReply, ToolCall};
 use crate::assistant::app::{AssistantError, ModelUsage};
 
 const MAX_ATTEMPTS: u32 = 3;
 const FIRST_RETRY_DELAY: Duration = Duration::from_millis(300);
-const MAX_OUTPUT_TOKENS: u32 = 8_192;
+const MAX_OUTPUT_TOKENS: u32 = 16_384;
 
 #[async_trait]
 impl ChatModel for OpenAiClient {
@@ -46,6 +46,12 @@ impl ChatModel for OpenAiClient {
                 .client
                 .post(self.endpoint.clone())
                 .headers(headers.clone())
+                // A model may think for over a minute about a hard photo.
+                .timeout(
+                    request
+                        .deadline
+                        .saturating_duration_since(tokio::time::Instant::now()),
+                )
                 .json(&body)
                 .send()
                 .await;
@@ -94,6 +100,14 @@ fn wire_message(entry: &ChatEntry) -> Value {
     match entry {
         ChatEntry::System(text) => json!({"role": "system", "content": text}),
         ChatEntry::User(text) => json!({"role": "user", "content": text}),
+        ChatEntry::UserWithPhotos { text, photos } => {
+            let mut parts = vec![json!({"type": "text", "text": text})];
+            parts.extend(photos.iter().map(|photo| {
+                let url = image_data_url(photo.mime_type.as_str(), &photo.bytes);
+                json!({"type": "image_url", "image_url": {"url": url}})
+            }));
+            json!({"role": "user", "content": parts})
+        }
         ChatEntry::Assistant(text) => json!({"role": "assistant", "content": text}),
         ChatEntry::Model(message) => message.clone(),
         ChatEntry::ToolResult { call_id, content } => {

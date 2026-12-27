@@ -1,7 +1,6 @@
 mod ad_hoc_log_lifecycle;
 mod api_key_lifecycle;
 mod array_child_tables;
-mod assistant_http;
 mod auth_lifecycle;
 mod chat_http;
 mod cross_entity;
