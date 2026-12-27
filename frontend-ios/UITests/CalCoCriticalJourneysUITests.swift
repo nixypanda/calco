@@ -1735,6 +1735,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
         guard clearFieldText(field) else { return false }
         field.typeText(value)
+        // A loaded simulator shows typed characters late.
+        _ = CalCoE2E.waitUntil(timeout: Timeout.short) { field.value as? String == value }
         let observed = field.value as? String ?? ""
         guard observed == value else {
             XCTFail("Select-all replacement failed for \(field.identifier): "
@@ -2344,6 +2346,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
         let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
         XCTAssertTrue(cell.exists)
+        // The left swipe starts at the trailing edge, where Search floats.
+        XCTAssertTrue(scrollDiaryRow(cell, clearOf: app.buttons["diary.search"]),
+                      "The history row stays under the Search button.")
         cell.swipeLeft()
         let delete = app.buttons["diary.log.delete.hist-log-001"]
         XCTAssertTrue(delete.isHittable(within: Timeout.normal),
@@ -2409,13 +2414,28 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay))
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
 
-        // No scrolling: the first history row must already be on screen, so the
-        // drag below starts on a row without any scroll offset change.
-        let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
-        XCTAssertTrue(row.appears(within: Timeout.normal))
-        XCTAssertTrue(row.isHittable, "The history row is not visible without scrolling.")
         let historyLabel = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(historyLabel.isEmpty, "The history calendar label is empty.")
+
+        // No scrolling: the first history row must already be on screen, so each
+        // drag starts on a row whose scroll offset has not changed.
+        let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
+        let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
+        XCTAssertTrue(row.appears(within: Timeout.normal))
+        let settledFrame = cell.frame
+
+        // The row's centre can lie under the floating tab bar, which takes the
+        // touch although XCTest calls the row hittable. Touch what shows above.
+        func rowTouchPoint() -> XCUICoordinate {
+            let frame = cell.frame
+            let tabBar = app.tabBars.firstMatch
+            // The iPad has no bottom tab bar.
+            let visibleMaxY = tabBar.exists ? tabBar.frame.minY : app.frame.maxY
+            let touchY = min(frame.midY, visibleMaxY - 5)
+            XCTAssertGreaterThan(touchY, frame.minY + 6, "The history row is not visible without scrolling.")
+            return cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: touchY - frame.minY))
+        }
 
         enum RoundTrip: String {
             case picker = "date picker"
@@ -2438,8 +2458,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
                     }, "Cancel did not dismiss the calendar sheet.")
                 case .editor:
-                    XCTAssertTrue(row.isHittable, "The history row is not hittable before the editor trip.")
-                    row.tap()
+                    rowTouchPoint().tap()
                     XCTAssertTrue(app.navigationBars["Edit food"]
                         .appears(within: Timeout.normal),
                         "The row editor did not open.")
@@ -2455,24 +2474,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         .appears(within: Timeout.normal))
                 }
 
-                // The trip can leave the list at another offset; bring the row
-                // back before querying its cell.
-                XCTAssertNotNil(scrollToElement(
-                    "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
-                ), "The history row could not be revealed after the \(trip.rawValue) trip.")
                 // Baseline after the trip and after any read it started settles:
                 // the trip itself cannot confuse the counters.
                 XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
                     $0.logsGetInFlight == 0
                 }, "The \(trip.rawValue) trip left a logs GET in flight.")
                 let baseline = try fixtureState()
-                let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
-                XCTAssertTrue(cell.exists,
+                XCTAssertTrue(cell.appears(within: Timeout.normal),
                               "The history row cell is missing after the \(trip.rawValue) trip.")
                 let rowFrame = cell.frame
+                XCTAssertEqual(rowFrame.minY, settledFrame.minY, accuracy: 1,
+                               "The \(trip.rawValue) trip scrolled the Diary.")
                 let startX = rowFrame.minX + 0.15 * rowFrame.width
                 let travel = app.frame.maxX - 1 - startX
-                let start = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                let start = rowTouchPoint()
                 let end = start.withOffset(CGVector(dx: travel, dy: 0))
                 start.press(forDuration: 0.01, thenDragTo: end)
 
@@ -3045,10 +3060,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertDiarySearchDismissed(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.isDiaryScreenReturned()
-                && !self.searchField().exists
+            // Existence first: XCTest fails outright when asked whether a field
+            // that is animating away is hittable.
+            !self.searchField().exists
                 && !self.app.segmentedControls["scopeBar"].exists
                 && !self.app.keyboards.firstMatch.exists
+                && self.isDiaryScreenReturned()
         }, "Add food search or keyboard remained after returning to Diary.", file: file, line: line)
     }
 
@@ -3285,7 +3302,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard found else { return false }
         // Another overlay can cover the List's default hit point while every
         // summary label remains visible. A collection view's hit point is not readiness.
-        guard revealDiaryTopControl(Identifier.calories) else { return false }
+        // The toolbar is briefly not hittable while an editor closes, so retry.
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            self.revealDiaryTopControl(Identifier.calories)
+        }) else { return false }
         return CalCoE2E.waitUntil(timeout: Timeout.long) {
             guard let summary = self.readCalorieSummary() else { return false }
             return summary.logged == logged
@@ -3349,150 +3369,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    private enum CreationMenu {
-        typealias Action = (identifier: String, label: String)
-
-        static let searchTrigger = "search.add"
-        static let searchTriggerLabel = "Add custom food log"
-        static let searchHeader = "Create custom food log"
-        static let searchActions: [Action] = [
-            (identifier: "search.adHoc.enterManually", label: "Manually"),
-            (identifier: "search.adHoc.createWithAI", label: "Using AI"),
-        ]
-
-        static let libraryTrigger = "library.add"
-        static let libraryTriggerLabel = "Add"
-        static let libraryHeader = "Create custom food"
-        static let libraryActions: [Action] = [
-            (identifier: "library.add.custom", label: "Manually"),
-            (identifier: "library.createWithAI", label: "Using AI"),
-        ]
-
-        static let triggerLabels: [String: String] = [
-            searchTrigger: searchTriggerLabel,
-            libraryTrigger: libraryTriggerLabel,
-        ]
-    }
-
-    private func assertCreationMenuTriggerLabel(
-        _ trigger: String,
-        expectedLabel: String,
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) throws {
-        let query = app.buttons.matching(identifier: trigger)
-        _ = CalCoE2E.waitUntil(timeout: Timeout.long) {
-            query.allElementsBoundByIndex.filter {
-                $0.exists && $0.isHittable && $0.isEnabled
-                    && $0.descendants(matching: .button).matching(identifier: trigger).count == 0
-            }.count == 1
-        }
-        let leaves = query.allElementsBoundByIndex.filter {
-            $0.exists && $0.isHittable && $0.isEnabled
-                && $0.descendants(matching: .button).matching(identifier: trigger).count == 0
-        }
-        guard leaves.count == 1, let triggerElement = leaves.first else {
-            XCTFail(
-                "Expected one actionable \(trigger) menu trigger, found \(leaves.count).\n"
-                    + app.debugDescription,
-                file: file,
-                line: line,
-            )
-            throw HarnessError(description: "Creation menu trigger \(trigger) missing.")
-        }
-        XCTAssertEqual(
-            triggerElement.label,
-            expectedLabel,
-            "The \(trigger) menu trigger label changed.\n\(app.debugDescription)",
-            file: file,
-            line: line,
-        )
-    }
-
-    private func openCreationMenu(
-        trigger: String,
-        header: String,
-        actions: [CreationMenu.Action],
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) throws -> [String: XCUIElement] {
-        guard let triggerLabel = CreationMenu.triggerLabels[trigger] else {
-            XCTFail(
-                "No expected label is defined for creation trigger \(trigger).\n\(app.debugDescription)",
-                file: file,
-                line: line,
-            )
-            throw HarnessError(description: "Unknown creation menu trigger \(trigger).")
-        }
-        try assertCreationMenuTriggerLabel(trigger, expectedLabel: triggerLabel, file: file, line: line)
-        try tapFanoutButton(trigger)
-        let headerElement = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label ==[c] %@", header),
-        ).firstMatch
-        guard headerElement.appears(within: Timeout.normal) else {
-            XCTFail(
-                "The \(trigger) menu header \(header) did not appear.\n\(app.debugDescription)",
-                file: file,
-                line: line,
-            )
-            throw HarnessError(description: "Creation menu header \(header) missing after \(trigger).")
-        }
-        var elements: [String: XCUIElement] = [:]
-        for action in actions {
-            let query = app.buttons.matching(identifier: action.identifier)
-            _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count == 1
-            }
-            let matches = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-            guard matches.count == 1, let element = matches.first else {
-                XCTFail(
-                    "Expected one actionable \(action.identifier) in the \(trigger) menu, "
-                        + "found \(matches.count).\n\(app.debugDescription)",
-                    file: file,
-                    line: line,
-                )
-                throw HarnessError(description: "Creation menu action \(action.identifier) missing.")
-            }
-            XCTAssertEqual(
-                element.label,
-                action.label,
-                "The \(action.identifier) menu label changed.\n\(app.debugDescription)",
-                file: file,
-                line: line,
-            )
-            elements[action.identifier] = element
-        }
-        return elements
-    }
-
-    private func tapCreationMenuAction(
-        trigger: String,
-        header: String,
-        actions: [CreationMenu.Action],
-        identifier: String,
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) throws {
-        let elements = try openCreationMenu(
-            trigger: trigger,
-            header: header,
-            actions: actions,
-            file: file,
-            line: line,
-        )
-        guard let action = elements[identifier] else {
-            XCTFail(
-                "The \(trigger) menu did not expose \(identifier).\n\(app.debugDescription)",
-                file: file,
-                line: line,
-            )
-            throw HarnessError(description: "Creation menu action \(identifier) missing.")
-        }
-        action.tap()
-    }
-
-    private func openSearchAdHocActionWithRaisedKeyboard(
-        _ identifier: String,
+    private func openAdHocFormWithRaisedKeyboard(
         settledControls: [XCUIElement],
         file: StaticString = #filePath,
         line: UInt = #line,
@@ -3501,47 +3378,40 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         field.typeText("oats")
         XCTAssertTrue(
             app.keyboards.firstMatch.appears(within: Timeout.normal),
-            "The Search field did not raise the keyboard before \(identifier).\n\(app.debugDescription)",
+            "The Search field did not raise the keyboard before search.add.\n\(app.debugDescription)",
             file: file,
             line: line,
         )
-        try tapCreationMenuAction(
-            trigger: CreationMenu.searchTrigger,
-            header: CreationMenu.searchHeader,
-            actions: CreationMenu.searchActions,
-            identifier: identifier,
-            file: file,
-            line: line,
-        )
+        try tapFanoutButton("search.add")
         guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
             settledControls.allSatisfy { $0.exists && $0.isHittable }
         }) else {
             XCTFail(
-                "The \(identifier) sheet did not settle.\n\(app.debugDescription)",
+                "The search.add sheet did not settle.\n\(app.debugDescription)",
                 file: file,
                 line: line,
             )
-            throw HarnessError(description: "The \(identifier) sheet did not settle.")
+            throw HarnessError(description: "The search.add sheet did not settle.")
         }
         guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
             !self.app.keyboards.firstMatch.exists
         }) else {
             XCTFail(
-                "The Search keyboard remained after \(identifier).\n\(app.debugDescription)",
+                "The Search keyboard remained after search.add.\n\(app.debugDescription)",
                 file: file,
                 line: line,
             )
-            throw HarnessError(description: "The Search keyboard remained after \(identifier).")
+            throw HarnessError(description: "The Search keyboard remained after search.add.")
         }
         XCTAssertTrue(
             settledControls.allSatisfy { $0.exists && $0.isHittable },
-            "The \(identifier) sheet lost its settled controls.\n\(app.debugDescription)",
+            "The search.add sheet lost its settled controls.\n\(app.debugDescription)",
             file: file,
             line: line,
         )
         XCTAssertFalse(
             app.keyboards.firstMatch.exists,
-            "The Search keyboard returned after \(identifier).\n\(app.debugDescription)",
+            "The Search keyboard returned after search.add.\n\(app.debugDescription)",
             file: file,
             line: line,
         )
@@ -3775,7 +3645,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func dismissSearchKeyboardIfNeeded(contentMarker: String) throws {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists else { return }
+        // With a hardware keyboard attached to the simulator, the software
+        // keyboard exists but is parked below the screen.
+        func isKeyboardOnScreen() -> Bool {
+            keyboard.exists && keyboard.frame.intersects(app.frame)
+        }
+        guard isKeyboardOnScreen() else { return }
 
         let hide = keyboard.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
@@ -3786,12 +3661,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let visibleScrollFrame = scroll.frame.intersection(app.frame)
             let visibleKeyboardFrame = keyboard.frame.intersection(app.frame)
             let bottom = min(visibleScrollFrame.maxY, visibleKeyboardFrame.minY)
-            if !visibleScrollFrame.isEmpty, bottom - visibleScrollFrame.minY > 50 {
+            // The page scrolls under its bars, where a drag would miss the list.
+            let scopeBar = app.segmentedControls["scopeBar"]
+            let top = max(visibleScrollFrame.minY, scopeBar.exists ? scopeBar.frame.maxY : 0)
+            if !visibleScrollFrame.isEmpty, bottom - top > 50 {
                 let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
                 let horizontalPosition = visibleScrollFrame.midX - app.frame.minX
                 let start = origin.withOffset(CGVector(
                     dx: horizontalPosition,
-                    dy: visibleScrollFrame.minY + 20 - app.frame.minY,
+                    dy: top + 20 - app.frame.minY,
                 ))
                 let end = origin.withOffset(CGVector(
                     dx: horizontalPosition,
@@ -3801,7 +3679,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
 
-        guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: { !keyboard.exists }) else {
+        guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: { !isKeyboardOnScreen() }) else {
             throw HarnessError(description: "Native Search keyboard did not dismiss.\n\(app.debugDescription)")
         }
     }
@@ -3813,22 +3691,54 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         maxSwipes: Int = 14,
     ) -> XCUIElement? {
         let element = app.descendants(matching: .any)[identifier]
-        if element.exists, element.isHittable {
+        let isDiary = marker == Identifier.calories || marker == "diary.list"
+        // XCTest calls a Diary row hittable even where the floating tab bar
+        // covers it and would take the tap.
+        func isReachable() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            let tabBar = app.tabBars.firstMatch
+            guard isDiary, tabBar.exists else { return true }
+            return element.frame.midY < tabBar.frame.minY
+        }
+        if isReachable() {
             return element
         }
         guard let container = scrollContainer(marker: marker) else {
             return element.exists ? element : nil
         }
-        for _ in 0 ..< maxSwipes {
-            switch direction {
-            case .upward: container.swipeUp()
-            case .down: container.swipeDown()
-            }
-            if element.exists, element.isHittable {
-                return element
+        // A fling can pass the element without stopping on it, so sweep back
+        // before giving up.
+        let opposite: ScrollDirection = direction == .upward ? .down : .upward
+        for (sweep, swipes) in [(direction, maxSwipes), (opposite, maxSwipes)] {
+            for _ in 0 ..< swipes {
+                switch sweep {
+                case .upward: container.swipeUp(velocity: sweep == direction ? .default : .slow)
+                case .down: container.swipeDown(velocity: sweep == direction ? .default : .slow)
+                }
+                if isReachable() {
+                    return element
+                }
             }
         }
         return element.exists ? element : nil
+    }
+
+    /// XCTest calls a row hittable even where a floating control covers it and
+    /// would take the touch. Swipes start at the row's vertical centre.
+    private func scrollDiaryRow(_ cell: XCUIElement, clearOf control: XCUIElement) -> Bool {
+        let list = app.collectionViews["diary.list"]
+        let limit = control.frame.minY - 8
+        for _ in 0 ..< 4 {
+            let overlap = cell.frame.midY - limit
+            if overlap <= 0 {
+                return true
+            }
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            // The list ignores the first few points of a drag as touch slop.
+            let end = start.withOffset(CGVector(dx: 0, dy: -(overlap + 16)))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        return cell.frame.midY <= limit
     }
 
     private func collectHistoricalLogIDs(maxSwipes: Int = 18) -> Set<String> {
@@ -4070,7 +3980,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             frames.append(tabBar.frame)
         }
         for identifier in ["app.tab.settings", Identifier.diaryTab,
-                           "app.tab.library", "app.tab.search"]
+                           "app.tab.library", "app.tab.assistant"]
         {
             frames.append(contentsOf: canonicalTabElements(identifier).map(\.frame))
         }
@@ -5223,35 +5133,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    func testLibraryManualAndAssistantCreationRequireExplicitConfirm() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.createWithAI",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.status.disabled"]
-            .appears(within: Timeout.long),
-            "The disabled assistant gate did not render.")
-        XCTAssertFalse(app.buttons["assistant.send"].exists,
-                       "A disabled assistant exposed a draft-send control.")
-
-        app = nil
+    func testLibraryManualCreationRequiresExplicitSave() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let beforeManual = try mockCounts()
         XCTAssertTrue(tapTab("Library"))
         selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
+        try tapFanoutButton("library.add")
         let manualName = app.textFields["library.editor.name"]
         XCTAssertTrue(manualName.appears(within: Timeout.normal))
         XCTAssertTrue(libraryCreationEditorExit().exists)
@@ -5264,12 +5152,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try settleFoodEditorDiscard(confirm: true)
         XCTAssertTrue(app.buttons["library.add"].appears(within: Timeout.normal))
         XCTAssertEqual(try mockCounts().foodCreates, beforeManual.foodCreates)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
+        try tapFanoutButton("library.add")
         XCTAssertTrue(manualName.appears(within: Timeout.normal))
         manualName.tap()
         manualName.typeText("Manual QA Food")
@@ -5301,64 +5184,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Manual Save did not issue exactly one food POST.")
         XCTAssertEqual(try mockCounts().logAttempts, beforeManual.logAttempts,
                        "A food save must not write a log.")
-
-        app = nil
-        try resetFixture(assistantEnabled: true)
-        XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
-        XCTAssertTrue(tapTab("Library"))
-        selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.createWithAI",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
-            .appears(within: Timeout.normal))
-        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
-        sendAssistantPrompt("Keep the same food and macros for review.")
-        sendAssistantPrompt("Keep that draft ready for review.")
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"].isHittable)
-        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
-        XCTAssertTrue(app.staticTexts["Native QA AI Oats"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.draft.warnings"].exists)
-        captureVisual("assistant-draft-review")
-        let beforeAccept = try mockCounts()
-        XCTAssertEqual(beforeAccept.draftRequests, baseline.draftRequests + 3)
-        app.buttons["assistant.draft.accept"].tap()
-        let name = app.textFields["library.editor.name"]
-        XCTAssertTrue(name.appears(within: Timeout.long))
-        XCTAssertEqual(name.value as? String, "Native QA AI Oats")
-        XCTAssertTrue(app.navigationBars["Review custom food"].exists)
-        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates,
-                       "Accepting the draft must not write a food.")
-        XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts,
-                       "Accepting the draft must not write a log.")
-        XCTAssertTrue(replaceFieldText(name, with: "Discarded AI edit"))
-        try tapFanoutButton("library.editor.back")
-        try settleFoodEditorDiscard(confirm: false)
-        XCTAssertEqual(name.value as? String, "Discarded AI edit")
-        try tapFanoutButton("library.editor.back")
-        try settleFoodEditorDiscard(confirm: true)
-        let accept = app.buttons["assistant.draft.accept"]
-        XCTAssertTrue(accept.appears(within: Timeout.normal))
-        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates)
-        XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts)
-        accept.tap()
-        XCTAssertTrue(name.appears(within: Timeout.long))
-        XCTAssertEqual(name.value as? String, "Native QA AI Oats")
-        XCTAssertTrue(app.navigationBars["Review custom food"].exists)
-        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates)
-        try tapFoodEditorToolbarSave()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            (try? self.mockCounts())?.foodCreates == beforeAccept.foodCreates + 1
-        }, "Explicit review did not issue exactly one food POST.")
-        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates + 1)
-        XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts,
-                       "A custom-food save must not write a log.")
-        XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.long),
-                      "Saving the accepted draft did not open the food detail.\n\(app.debugDescription)")
     }
 
     func testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes() throws {
@@ -6282,12 +6107,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// returns its row identifier suffix. Used by the swipe-delete journey so
     /// the fixture reset starts from its documented zero-custom-food baseline.
     private func createLibraryFoodForSwipeJourney(named name: String, existingRows: Int = 0) throws -> String {
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
+        try tapFanoutButton("library.add")
         let nameField = app.textFields["library.editor.name"]
         XCTAssertTrue(nameField.appears(within: Timeout.long),
                       "The manual Library editor did not open.\n\(app.debugDescription)")
@@ -6381,11 +6201,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // `endMealsListSearch()` exits search mode before row gestures.
     }
 
-    /// The current Library UI exposes no ad-hoc Log-only / Save-food-and-log
-    /// entry: `Library.add.custom` opens only the metadata editor and
-    /// `createWithAI` is hard-coded to purpose `.customFood`. No product route
-    /// is invented. This journey therefore verifies the genuinely reachable
-    /// metadata CRUD (create → detail → edit → delete) with zero log mutation.
+    /// The Library's add button opens only the metadata editor, so this journey
+    /// covers metadata CRUD (create → detail → edit → delete) with zero log mutation.
     func testLibraryCustomFoodEditDeleteMetadataOnly() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -6394,12 +6211,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let beforeCounters = try fanoutLibraryCounters()
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
+        try tapFanoutButton("library.add")
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.appears(within: Timeout.long),
                       "The manual Library editor did not open.")
@@ -6446,18 +6258,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("library.detail.edit")
         XCTAssertTrue(app.textFields["library.editor.name"]
             .appears(within: Timeout.long), "The edit editor did not open.")
-        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
+        // An iPad pane has no parent to go back to, so its exit is Cancel.
+        let usesCancel = app.frame.width >= 700
+        let dirtyExit = usesCancel ? "library.editor.cancel" : "library.editor.back"
+        XCTAssertEqual(app.buttons["library.editor.cancel"].exists, usesCancel)
         XCTAssertFalse(app.buttons["library.editor.back"].exists)
-        try tapSemanticBack(labels: ["CRUD QA Food", "Back"])
+        if usesCancel {
+            try tapFanoutButton("library.editor.cancel")
+        } else {
+            try tapSemanticBack(labels: ["CRUD QA Food", "Back"])
+        }
         XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.normal))
         try tapFanoutButton("library.detail.edit")
         XCTAssertTrue(name.appears(within: Timeout.long))
         XCTAssertTrue(replaceFieldText(name, with: "Discarded CRUD edit"))
-        try tapFanoutButton("library.editor.back")
+        try tapFanoutButton(dirtyExit)
         try settleFoodEditorDiscard(confirm: false)
         XCTAssertEqual(name.value as? String, "Discarded CRUD edit")
         XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
-        try tapFanoutButton("library.editor.back")
+        try tapFanoutButton(dirtyExit)
         try settleFoodEditorDiscard(confirm: true)
         XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.normal))
         XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
@@ -6468,7 +6287,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tapTab("Library"))
         XCTAssertTrue(name.appears(within: Timeout.normal))
         XCTAssertEqual(name.value as? String, "CRUD QA Food")
-        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
+        XCTAssertEqual(app.buttons["library.editor.cancel"].exists, usesCancel)
         let editName = app.textFields["library.editor.name"]
         XCTAssertTrue(clearFieldText(editName),
                       "The food name could not be cleared before editing.")
@@ -6883,12 +6702,92 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, 0, "The report journey wrote a log.")
     }
 
-    func testSearchRecentAndCatalogLoggingStayOnSearch() throws {
+    func testAssistantChatCardSavesFoodsAndLogs() throws {
+        try resetFixture(assistantEnabled: true)
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertTrue(app.buttons["diary.search"].isHittable(within: Timeout.long))
+        captureVisual("diary-search-button")
+
+        XCTAssertTrue(tapTab("AI"), "The AI tab is not reachable.")
+        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
+        XCTAssertTrue(composer.isHittable(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-empty")
+        composer.tap()
+        composer.typeText("two rotis for lunch, and add my protein bar")
+        captureVisual("chat-typing")
+        app.buttons["chat.send"].tap()
+
+        let save = app.buttons["chat.card.save"]
+        XCTAssertTrue(save.appears(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-card")
+        XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates, "The card saved a food by itself.")
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts, "The card saved a log by itself.")
+
+        XCTAssertTrue(app.staticTexts["One roti weighs about 40 g."].exists, app.debugDescription)
+        let nutrients = app.descendants(matching: .any)["chat.food.food_1.nutrients"].firstMatch
+        XCTAssertTrue(nutrients.exists, app.debugDescription)
+        nutrients.tap()
+        XCTAssertTrue(app.staticTexts["Iron"].appears(within: Timeout.normal), app.debugDescription)
+        captureVisual("chat-nutrients")
+        nutrients.tap()
+
+        app.descendants(matching: .any)["chat.log.log_1"].firstMatch.tap()
+        let amount = app.textFields["chat.editor.amount"]
+        XCTAssertTrue(amount.appears(within: Timeout.normal), app.debugDescription)
+        XCTAssertTrue(replaceFieldText(amount, with: "3"))
+        captureVisual("chat-editor")
+        app.buttons["chat.editor.done"].tap()
+
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !amount.exists }, app.debugDescription)
+        // XCTest calls a button under the composer hittable, but the composer gets the tap.
+        for _ in 0 ..< 3 where save.frame.maxY > composer.frame.minY {
+            app.scrollViews["chat.screen"].swipeUp()
+        }
+        XCTAssertTrue(save.isHittable(within: Timeout.long), app.debugDescription)
+        XCTAssertLessThanOrEqual(save.frame.maxY, composer.frame.minY, "Save stays under the composer.")
+        save.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !save.exists }, app.debugDescription)
+        captureVisual("chat-saved")
+        let final = try mockCounts()
+        XCTAssertEqual(final.foodCreates, baseline.foodCreates + 1)
+        XCTAssertEqual(final.logAttempts, baseline.logAttempts + 2)
+        XCTAssertEqual(final.logs.suffix(2).map(\.amount), ["3", "1"])
+    }
+
+    func testAssistantChatSendsAnUnknownBarcodeAndAsksForPhotos() throws {
+        try resetFixture(assistantEnabled: true, assistantSupportsImages: true)
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("AI"), "The AI tab is not reachable.")
+        let add = app.buttons["chat.add"].firstMatch
+        XCTAssertTrue(add.isHittable(within: Timeout.long), app.debugDescription)
+        add.tap()
+        XCTAssertTrue(app.buttons["chat.photos.choose"].appears(within: Timeout.normal), app.debugDescription)
+        XCTAssertFalse(app.buttons["chat.photos.take"].exists, "The simulator has no camera.")
+        captureVisual("chat-add-menu")
+        app.buttons["chat.barcode.scan"].tap()
+        let field = app.textFields["chat.scanner.field"]
+        XCTAssertTrue(field.appears(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-scanner")
+        field.tap()
+        field.typeText("99999999")
+        app.buttons["chat.scanner.use"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["chat.barcode"].appears(within: Timeout.long),
+                      app.debugDescription)
+        captureVisual("chat-barcode")
+        app.buttons["chat.send"].tap()
+        XCTAssertTrue(app.buttons["chat.prompt.choose"].appears(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-photo-prompt")
+        XCTAssertEqual(try mockCounts().chatBarcode, "99999999")
+        XCTAssertEqual(try mockCounts().chatRequests, 1)
+    }
+
+    func testSearchRecentLogsToTheDayAndCatalogCancelStaysOnSearch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
 
         let field = searchField()
         XCTAssertTrue(field.appears(within: Timeout.normal),
@@ -6916,11 +6815,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             !self.app.keyboards.firstMatch.exists && recent.exists && recent.isHittable
         }, "Initial recents must be reachable outside the native search presentation.")
         let created = try logRecentAppleUsing50gShortcut(date: "Today")
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
-            "The Search keyboard returned after the recent portion sheet closed.",
-        )
-        XCTAssertTrue(searchField().exists, "Successful logging left the Search tab.")
+        XCTAssertTrue(app.buttons["diary.search"].isHittable(within: Timeout.normal),
+                      "Logging from search did not return to the day.")
         XCTAssertFalse(app.descendants(matching: .any)["foodLog.sheet"].exists)
         XCTAssertEqual(created.date, baseline.today, "Search-root recent logging changed its captured date.")
         XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
@@ -6930,6 +6826,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
         XCTAssertEqual(afterRecent.logCount, baseline.logCount + 1)
 
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable after logging.")
         _ = try focusSearchField()
         try selectSearchScope("History")
         let historyField = try focusSearchField()
@@ -7045,8 +6942,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let keyboardLookup = app.buttons["search.barcode.keyboardLookup"]
         XCTAssertTrue(keyboardLookup.appears(within: Timeout.normal),
                       "Barcode keyboard Look up is missing.")
+        // A tap is lost while the button still moves in with the keyboard.
+        var lastFrame = CGRect.null
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-            keyboardLookup.isHittable && keyboardLookup.isEnabled
+            let frame = keyboardLookup.frame
+            let isSettled = frame == lastFrame
+            lastFrame = frame
+            if !isSettled {
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            return isSettled && keyboardLookup.isHittable && keyboardLookup.isEnabled
         }), "Barcode keyboard Look up is not actionable.")
         if captureKeyboardVisual {
             captureVisual("add-food-barcode-keyboard")
@@ -7085,7 +6990,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(Set(current.logs.map(\.id)), Set(baseline.logs.map(\.id)))
             XCTAssertEqual(current.foodCreates, baseline.foodCreates)
         }
-        XCTAssertTrue(tapTab("Search"))
+        XCTAssertTrue(openSearch())
         try openScanner()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.barcodeField().placeholderValue == "Enter barcode"
@@ -7144,10 +7049,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let noFood = app.staticTexts["search.barcode.notFound"]
         XCTAssertTrue(noFood.appears(within: Timeout.long))
         XCTAssertEqual(noFood.label, "No food found for that barcode.")
-        let assistant = app.buttons["search.barcode.createWithAI"]
         let manual = app.buttons["search.barcode.enterManually"]
-        XCTAssertTrue(assistant.exists && manual.exists)
-        XCTAssertEqual(assistant.label, "Create with AI")
+        XCTAssertTrue(manual.exists)
         XCTAssertEqual(manual.label, "Enter manually")
         captureVisual("search-barcode-not-found")
         try assertNoWrites()
@@ -7162,7 +7065,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let saveToggle = app.switches["library.adHoc.saveToFoods"]
         XCTAssertTrue(saveToggle.appears(within: Timeout.normal))
         XCTAssertEqual(saveToggle.label, "Save to My Foods")
-        XCTAssertEqual(saveToggle.value as? String, "0", "Save to My Foods defaults off.")
+        XCTAssertEqual(saveToggle.value as? String, "1", "Only a saved food keeps the scanned barcode.")
+        XCTAssertTrue(app.staticTexts["library.adHoc.keepsBarcode"].label.contains("0012345"))
+        saveToggle.switches.firstMatch.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { saveToggle.value as? String == "0" })
         XCTAssertFalse(app.textFields["library.adHoc.categories"].exists)
         XCTAssertFalse(app.buttons["library.adHoc.serving.add"].exists)
         let adHocName = app.textFields["Food name"]
@@ -7208,7 +7114,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
         XCTAssertEqual(baseline.logAttempts, 0)
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
         XCTAssertTrue(searchField().appears(within: Timeout.normal))
         XCTAssertFalse(
             app.descendants(matching: .any)["search.adHoc"].exists,
@@ -7229,7 +7135,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertEqual(
             searchAdd.label,
-            CreationMenu.searchTriggerLabel,
+            "Add custom food log",
             "The Search toolbar add menu label changed.\n\(app.debugDescription)",
         )
 
@@ -7243,8 +7149,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             )
         }
 
-        try openSearchAdHocActionWithRaisedKeyboard(
-            "search.adHoc.enterManually",
+        try openAdHocFormWithRaisedKeyboard(
             settledControls: [
                 app.switches["library.adHoc.saveToFoods"],
                 app.textFields["Food name"],
@@ -7365,126 +7270,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertNil(final.logs.last?.mealSlot)
     }
 
-    func testSearchAdHocCreateWithAIAcceptedDraftSavesToFoodsAndLogsProduct() throws {
-        try resetFixture(assistantEnabled: true)
-        XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
-        XCTAssertEqual(baseline.logAttempts, 0)
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
-        XCTAssertTrue(searchField().appears(within: Timeout.normal))
-        XCTAssertFalse(
-            app.descendants(matching: .any)["search.adHoc"].exists,
-            "The removed inline ad-hoc section is still rendered.\n\(app.debugDescription)",
-        )
-        try openSearchAdHocActionWithRaisedKeyboard(
-            "search.adHoc.createWithAI",
-            settledControls: [app.textFields["assistant.composer"]],
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
-            .appears(within: Timeout.long))
-        XCTAssertTrue(app.buttons["assistant.send"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["library.adHoc"].exists)
-
-        sendAssistantPrompt("I ate a bowl of oats for breakfast.")
-        let accept = app.buttons["assistant.draft.accept"]
-        XCTAssertTrue(accept.appears(within: Timeout.normal))
-        XCTAssertEqual(try mockCounts().assistantLastPurpose, "ad_hoc_log")
-        XCTAssertEqual(try mockCounts().draftRequests, baseline.draftRequests + 1)
-        XCTAssertTrue(app.staticTexts["Native QA AI Oats"].exists)
-        captureVisual("search-adHoc-ai-draft")
-        XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
-        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
-
-        accept.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["library.adHoc"]
-            .appears(within: Timeout.long))
-        XCTAssertTrue(app.navigationBars["Ad-hoc food"].appears(within: Timeout.normal))
-        XCTAssertFalse(app.descendants(matching: .any)["library.editor"].exists)
-        let name = app.textFields["Food name"]
-        XCTAssertTrue(name.appears(within: Timeout.long))
-        XCTAssertEqual(name.value as? String, "Native QA AI Oats")
-        let amount = app.textFields["library.adHoc.amount"]
-        XCTAssertTrue(amount.appears(within: Timeout.normal))
-        XCTAssertEqual(amount.value as? String, "1")
-        let portionWeight = app.textFields["library.adHoc.portionWeight"]
-        XCTAssertTrue(portionWeight.appears(within: Timeout.normal))
-        XCTAssertEqual(portionWeight.value as? String, "40")
-        let saveToggle = app.switches["library.adHoc.saveToFoods"]
-        XCTAssertTrue(saveToggle.appears(within: Timeout.normal))
-        XCTAssertEqual(saveToggle.label, "Save to My Foods")
-        XCTAssertEqual(saveToggle.value as? String, "0")
-        XCTAssertFalse(app.textFields["library.adHoc.categories"].exists)
-
-        setFormSwitch("library.adHoc.saveToFoods", on: true, marker: "library.adHoc")
-        let categories = app.textFields["library.adHoc.categories"]
-        XCTAssertTrue(categories.appears(within: Timeout.normal))
-        XCTAssertEqual(categories.value as? String, "breakfast")
-        let unitField = app.textFields["Serving unit"].firstMatch
-        let gramsField = app.textFields["Grams per serving"].firstMatch
-        XCTAssertNotNil(scrollToElement("Serving unit", marker: "library.adHoc", direction: .upward))
-        XCTAssertTrue(unitField.appears(within: Timeout.normal))
-        XCTAssertNotNil(scrollToElement("Grams per serving", marker: "library.adHoc", direction: .upward))
-        XCTAssertTrue(gramsField.appears(within: Timeout.normal))
-        XCTAssertEqual(unitField.value as? String, "bowl")
-        XCTAssertEqual(gramsField.value as? String, "40")
-        XCTAssertNotNil(scrollToElement(
-            "library.adHoc.serving.add", marker: "library.adHoc", direction: .upward,
-        ))
-
-        let beforeReview = try mockCounts()
-        XCTAssertEqual(beforeReview.foodCreates, baseline.foodCreates)
-        XCTAssertEqual(beforeReview.logAttempts, baseline.logAttempts)
-
-        try tapFanoutButton("library.adHoc.review")
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.appears(within: Timeout.normal))
-        XCTAssertTrue(alert.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "Native QA AI Oats"),
-        ).firstMatch.exists)
-        XCTAssertTrue(alert.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "Also saves it to My Foods."),
-        ).firstMatch.exists)
-        let confirm = app.buttons["library.adHoc.review.confirm"].firstMatch
-        XCTAssertTrue(confirm.appears(within: Timeout.normal))
-        XCTAssertEqual(confirm.label, "Log")
-        try tapFanoutButton("library.adHoc.review.confirm")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            !self.app.descendants(matching: .any)["library.adHoc"].exists
-        })
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            guard let counts = try? self.mockCounts() else { return false }
-            return counts.foodCreates == baseline.foodCreates + 1
-                && counts.logCount == baseline.logCount + 1
-        })
-
-        let final = try mockCounts()
-        XCTAssertEqual(final.foodCreates, baseline.foodCreates + 1)
-        XCTAssertEqual(final.customFoodCount, baseline.customFoodCount + 1)
-        XCTAssertEqual(final.logCreateAttempts, baseline.logCreateAttempts + 1)
-        XCTAssertEqual(final.adHocLogAttempts, baseline.adHocLogAttempts, "zero POST /api/logs/ad-hoc")
-        XCTAssertEqual(final.logAttempts, baseline.logAttempts + 1)
-        XCTAssertEqual(final.logCount, baseline.logCount + 1)
-        XCTAssertEqual(final.assistantLastPurpose, "ad_hoc_log")
-        let body = try XCTUnwrap(final.lastCustomFoodCreate)
-        XCTAssertEqual(body.name, "Native QA AI Oats")
-        XCTAssertEqual(body.brand, "Native QA")
-        XCTAssertEqual(body.categories, ["breakfast"])
-        XCTAssertEqual(body.defaultQuantity, 1)
-        XCTAssertEqual(body.defaultUnit, "bowl")
-        XCTAssertEqual(body.servings.map(\.unit), ["bowl"])
-        XCTAssertEqual(body.servings.map(\.gramsPerUnit), [40])
-        let nutrientAmounts = Dictionary(
-            uniqueKeysWithValues: body.nutrients.map { ($0.code, $0.amountPer100g) },
-        )
-        XCTAssertEqual(nutrientAmounts["ENERGY_KCAL"], 380)
-        XCTAssertEqual(nutrientAmounts["PROTEIN_G"], 13.5)
-        XCTAssertEqual(nutrientAmounts["CARBS_G"], 60.25)
-        XCTAssertEqual(nutrientAmounts["FAT_G"], 7.5)
-        XCTAssertEqual(final.logs.last?.amount, "1")
-        XCTAssertEqual(final.logs.last?.unit, "bowl")
-        XCTAssertNil(final.logs.last?.mealSlot)
-    }
-
     /// Saving a food opens its detail. On iPhone that covers the list.
     private func returnToLibraryListAfterSave() throws {
         XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.long),
@@ -7541,7 +7326,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try XCTSkipUnless(app.frame.width >= 700, "Requires regular width.")
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
 
         // Recents keep the direct sheet quick-log.
         let created = try logRecentAppleUsing50gShortcut(date: "Today")
@@ -7549,9 +7334,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let afterRecent = try fixtureState()
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
 
-        // In portrait catalog taps open the log sheet directly from the
-        // single Search column; landscape shows two panes instead (covered
-        // by testSearchLandscapeLogsBesideResultsOnIPad).
+        // Logging returns to the day, so search again.
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable after logging.")
         let field = try focusSearchField()
         field.typeText("apple")
         let result = app.buttons["search.result.qa-apple"]
@@ -7578,103 +7362,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "The catalog Log action did not settle at exactly one more POST.")
     }
 
-    func testSearchLandscapeLogsBesideResultsOnIPad() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
-        try rotateToTwoPaneLandscape()
-        let baseline = try fixtureState()
-        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
-
-        // Landscape Search starts with results beside the empty detail pane.
-        let emptyPane = app.descendants(matching: .any)["search.detail.empty"].firstMatch
-        XCTAssertTrue(emptyPane.appears(within: Timeout.long),
-                      "Landscape Search did not show the empty detail pane.\n\(app.debugDescription)")
-
-        let field = try focusSearchField()
-        field.typeText("native")
-        try submitNativeSearch()
-        let apple = app.buttons["search.result.qa-apple"].firstMatch
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
-                      "The Native QA Apple catalog result is not reachable beside the detail pane.")
-        apple.tap()
-
-        let form = app.descendants(matching: .any)["foodLog.sheet"].firstMatch
-        let amount = app.textFields["foodDetail.amount.field"].firstMatch
-        // The section's identifier replaces the child's, so the first header text is the food name.
-        let name = app.staticTexts["foodDetail.header"].firstMatch
-        XCTAssertTrue(amount.appears(within: Timeout.long),
-                      "Tapping the apple result did not open the log form in the detail pane.\n\(app.debugDescription)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Apple")
-        }, "The log form did not show the apple.\n\(app.debugDescription)")
-        XCTAssertTrue(form.exists, "The log form container foodLog.sheet is missing.\n\(app.debugDescription)")
-        XCTAssertTrue(apple.exists && apple.isHittable,
-                      "The apple result must stay reachable beside the form. "
-                          + "exists=\(apple.exists) hittable=\(apple.isHittable)\n\(app.debugDescription)")
-
-        // Selecting another result replaces the open form instead of writing.
-        let pear = app.buttons["search.result.qa-pear"].firstMatch
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { pear.exists && pear.isHittable },
-                      "The Native QA Pear catalog result is not reachable beside the open form.")
-        pear.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Pear")
-                && amount.exists
-        }, "Tapping the pear result did not replace the form with the pear food.\n\(app.debugDescription)")
-        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
-                       "Replacing the open form with another result wrote a log.")
-        XCTAssertEqual(try fixtureState().logCount, baseline.logCount,
-                       "Replacing the open form created a log row.")
-
-        XCTAssertTrue(replaceFieldText(amount, with: "50"), "The 50 amount was not retained.")
-        try tapFanoutButton("logForm.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "The amount keyboard did not dismiss before rotating.")
-
-        // Portrait keeps the same form, typed amount included, as a sheet.
-        XCTAssertTrue(rotateIPad(to: .portrait) { $0 < 1060 },
-                      "The iPad did not rotate to portrait. frame=\(app.frame)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && amount.value as? String == "50"
-        }, "Rotating to portrait did not keep the typed 50 amount in the sheet.\n\(app.debugDescription)")
-        XCTAssertEqual(amount.value as? String, "50", "The portrait sheet lost the typed amount.")
-
-        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
-                      "The iPad did not rotate back to landscape. frame=\(app.frame)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && amount.isHittable && amount.value as? String == "50"
-        }, "Rotating back did not return the 50-amount form to the detail pane.\n\(app.debugDescription)")
-
-        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            emptyPane.exists && !form.exists
-        }, "Logging beside the results did not return to the empty detail pane.")
-        XCTAssertEqual(searchField().value as? String, "native", "Logging changed the Search query.")
-        XCTAssertTrue(waitForFixtureState {
-            $0.logPostAttempts == baseline.logPostAttempts + 1
-                && $0.logCount == baseline.logCount + 1
-        }, "The beside-results Log did not settle at exactly one more POST and row.")
-        let afterLog = try fixtureState()
-        XCTAssertEqual(afterLog.logPostAttempts, baseline.logPostAttempts + 1,
-                       "Logging beside the results did not grow log POSTs by exactly 1.")
-        // The replacement form (edited to 50) was submitted, not the default 100 of the apple form.
-        let knownIDs = Set(baseline.logs.map(\.id))
-        let newLogs = afterLog.logs.filter { !knownIDs.contains($0.id) }
-        XCTAssertEqual(newLogs.map(\.amount), ["50"],
-                       "The logged row is not the replacement form's 50 amount: \(newLogs)")
-
-        // Selection is not stuck: the apple form opens again.
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
-                      "The apple result is not reachable after logging.")
-        apple.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && name.exists
-                && name.label.localizedCaseInsensitiveContains("Native QA Apple")
-        }, "Tapping the apple again did not reopen its log form.\n\(app.debugDescription)")
-    }
-
     private func baselineLogAttempts(_ state: FixtureState) -> Int {
         state.logPostAttempts
     }
@@ -7688,12 +7375,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         selectLibrarySegment(0)
 
         // Create in the detail pane, then drive the split detail.
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
+        try tapFanoutButton("library.add")
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.appears(within: Timeout.long),
                       "The manual Library editor did not open.")
@@ -7793,134 +7475,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    func testAssistantPhotoControlsHiddenWhenImagesUnsupported() throws {
-        try resetFixture(assistantEnabled: true, assistantSupportsImages: false)
-        XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.createWithAI",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
-            .appears(within: Timeout.normal))
-        XCTAssertTrue(app.buttons["assistant.send"].appears(within: Timeout.normal))
-        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.optional"].exists)
-        XCTAssertFalse(app.buttons["assistant.photos.choose"].exists)
-        XCTAssertFalse(app.buttons["assistant.photos.take"].exists)
-        XCTAssertFalse(app.staticTexts["Photos (optional)"].exists)
-        XCTAssertFalse(app.staticTexts["Four photos attached (maximum)."].exists)
-        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.draft"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.optional"].exists)
-        XCTAssertFalse(app.buttons["assistant.photos.choose"].exists)
-        XCTAssertFalse(app.buttons["assistant.photos.take"].exists)
-    }
-
-    func testAssistantPhotoControlsVisibleWhenImagesSupported() throws {
-        try resetFixture(assistantEnabled: true, assistantSupportsImages: true)
-        XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.createWithAI",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
-            .appears(within: Timeout.normal))
-        XCTAssertTrue(app.buttons["assistant.send"].appears(within: Timeout.normal))
-        let caption = app.descendants(matching: .any)["assistant.photos.optional"]
-        XCTAssertTrue(caption.appears(within: Timeout.normal))
-        XCTAssertEqual(caption.label, "Photos (optional)")
-        let choose = app.buttons["assistant.photos.choose"]
-        XCTAssertTrue(choose.appears(within: Timeout.normal))
-        XCTAssertTrue(choose.isHittable && choose.isEnabled)
-        XCTAssertEqual(choose.label, "Choose photos")
-        XCTAssertFalse(app.buttons["assistant.photos.take"].exists,
-                       "The simulator has no camera, so Take photo must not render.")
-        XCTAssertFalse(app.buttons["assistant.photos.remove.0"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.processing"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.error"].exists)
-        captureVisual("assistant-photos-input")
-        let baseline = try mockCounts()
-        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
-        XCTAssertTrue(app.buttons["assistant.draft.accept"].appears(within: Timeout.normal))
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"].isHittable)
-        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
-        XCTAssertTrue(caption.exists && choose.exists && choose.isHittable)
-        XCTAssertFalse(app.buttons["assistant.photos.remove.0"].exists)
-        XCTAssertEqual(try mockCounts().draftRequests, baseline.draftRequests + 1)
-    }
-
-    func testLibraryAssistantDraftSurvivesLeavingOnIPad() throws {
-        try resetFixture(assistantEnabled: true)
-        XCTAssertTrue(try launchSignedIn())
-        try XCTSkipUnless(app.frame.width >= 700, "The assistant pane requires regular width.")
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        selectLibrarySegment(0)
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.createWithAI",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
-            .appears(within: Timeout.normal),
-            "The assistant composer did not open in the detail pane.\n\(app.debugDescription)")
-        let add = app.buttons["library.add"]
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { add.exists && add.isHittable },
-                      "The Library list is not beside the assistant pane.")
-        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
-        let accept = app.buttons["assistant.draft.accept"]
-        XCTAssertTrue(accept.appears(within: Timeout.normal),
-                      "The assistant draft accept action did not appear.")
-        let afterDraft = try mockCounts()
-
-        // The pane draft survives tab and segment switches without redrafting.
-        XCTAssertTrue(tapTab("Diary"), "The Diary tab is not reachable.")
-        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable after Diary.")
-        selectLibrarySegment(1)
-        selectLibrarySegment(0)
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { accept.isHittable },
-                      "The assistant draft did not survive leaving and returning.")
-        XCTAssertEqual(try mockCounts().draftRequests, afterDraft.draftRequests,
-                       "Leaving and returning issued a new draft request.")
-
-        try tapCreationMenuAction(
-            trigger: CreationMenu.libraryTrigger,
-            header: CreationMenu.libraryHeader,
-            actions: CreationMenu.libraryActions,
-            identifier: "library.add.custom",
-        )
-        // The alert button appears as nested elements; one match keeps isHittable defined.
-        let replaceCancel = app.buttons["library.replace.cancel"].firstMatch
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            replaceCancel.exists && replaceCancel.isHittable
-        }, "Choosing Add custom did not ask to replace the open draft.\n\(app.debugDescription)")
-        replaceCancel.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { accept.isHittable },
-                      "Cancelling the replace lost the assistant draft.")
-
-        // One short draft leaves the action at the screen's bottom edge; lift it clear first.
-        app.descendants(matching: .any)["assistant.draft"].firstMatch.swipeUp()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { accept.isHittable },
-                      "The accept action is not reachable after scrolling.")
-        accept.tap()
-        let name = app.textFields["library.editor.name"]
-        XCTAssertTrue(name.appears(within: Timeout.long),
-                      "Accepting the draft did not open the review editor.\n\(app.debugDescription)")
-        try tapFoodEditorToolbarSave()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            (try? self.mockCounts().foodCreates) == afterDraft.foodCreates + 1
-        }, "Saving the accepted draft did not create exactly one food: \(String(describing: try? mockCounts())).")
-        XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.long),
-                      "Saving the accepted draft did not open its detail.\n\(app.debugDescription)")
-    }
-
     /// Rotation requests are occasionally dropped while a field is focused, so
     /// the request is repeated until the window reaches the wanted width.
     private func rotateIPad(to orientation: UIDeviceOrientation, widthMatches: @escaping (CGFloat) -> Bool) -> Bool {
@@ -7933,12 +7487,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    /// Beside a context pane the day's centre is left of this; alone it is
+    /// centred on screen. The date button itself is leading-aligned in the row.
+    private func isDiaryDayFullWidth() -> Bool {
+        app.descendants(matching: .any)["diary.dateNavigation"].firstMatch.frame.midX > 450
+    }
+
     private func rotateToTwoPaneLandscape() throws {
         try XCTSkipUnless(app.frame.width >= 700, "Two panes require an iPad.")
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeRight
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { self.app.frame.width >= 1060 },
-                      "The iPad did not rotate to landscape. frame=\(app.frame)")
+        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
+                      "The iPad did not rotate to landscape. frame=\(app.frame) "
+                          + "A simulator that has run for long can stop rotating: restart it.")
     }
 
     func testDiaryLandscapeShowsContextBesideDayOnIPad() throws {
@@ -7951,12 +7511,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let calendar = app.descendants(matching: .any)[Identifier.calendar].firstMatch
         let nutritionDetails = app.descendants(matching: .any)["nutrition.details"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            calendar.exists && calendar.isHittable && calendar.frame.midX > 450
+            calendar.exists && calendar.isHittable && self.isDiaryDayFullWidth()
         }, "Landscape idle did not give the day the full width.\n\(app.debugDescription)")
         XCTAssertFalse(nutritionDetails.exists, "Nutrition must not be open until it is asked for.")
         XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable in the two-pane layout.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             nutritionDetails.exists && nutritionDetails.isHittable && calendar.isHittable
+                && !self.isDiaryDayFullWidth()
         }, "Nutrition did not open beside the day.\n\(app.debugDescription)")
 
         // Add food opens Search in the right pane while the day stays put.
@@ -7998,7 +7559,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .any)["search.screen"].firstMatch.exists
-                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+                && self.isDiaryDayFullWidth()
         }, "Changing day did not close Add food and return the day to full width.")
 
         // A seeded historical row opens the editor in the right pane. A
@@ -8071,7 +7632,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .textField)["diary.editor.amount"].firstMatch.exists
-                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+                && self.isDiaryDayFullWidth()
         }, "Saving did not return the day to full width.")
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) {
@@ -8559,7 +8120,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private struct MockCounts: Decodable {
-        let draftRequests: Int
+        let chatRequests: Int
         let foodCreates: Int
         let customFoodCount: Int
         let logAttempts: Int
@@ -8568,7 +8129,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logCount: Int
         let apiKeys: Int
         let logs: [FixtureLog]
-        let assistantLastPurpose: String?
+        let chatBarcode: String?
         let lastCustomFoodCreate: FixtureCustomFoodCreate?
         let logDeleteAttempts: Int?
         let logPutAttempts: Int?
@@ -8579,7 +8140,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         enum CodingKeys: String, CodingKey {
             case logs
-            case draftRequests = "assistant_draft_request_count"
+            case chatRequests = "assistant_chat_request_count"
             case foodCreates = "custom_food_create_count"
             case customFoodCount = "custom_food_count"
             case logAttempts = "log_post_attempts"
@@ -8587,7 +8148,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case adHocLogAttempts = "ad_hoc_log_post_attempts"
             case logCount = "log_count"
             case apiKeys = "api_key_count"
-            case assistantLastPurpose = "assistant_last_purpose"
+            case chatBarcode = "assistant_last_barcode"
             case lastCustomFoodCreate = "last_custom_food_create"
             case logDeleteAttempts = "log_delete_attempts"
             case logPutAttempts = "log_put_attempts"
@@ -8618,7 +8179,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func tapTab(_ label: String) -> Bool {
         let typedIdentifier: String? = switch label {
         case "Diary": Identifier.diaryTab
-        case "Search": "app.tab.search"
+        case "AI": "app.tab.assistant"
         case "Library": "app.tab.library"
         case "Settings": "app.tab.settings"
         default: nil
@@ -8660,26 +8221,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
+    /// Food search has no tab: a floating button on the Diary opens it.
+    private func openSearch() -> Bool {
+        guard tapTab("Diary") else { return false }
+        let search = app.buttons["diary.search"]
+        guard search.isHittable(within: Timeout.long) else { return false }
+        search.tap()
+        return searchField().appears(within: Timeout.normal)
+    }
+
     private func tabLabel(for identifier: String) -> String? {
         switch identifier {
         case "app.tab.diary": "Diary"
-        case "app.tab.search": "Search"
+        case "app.tab.assistant": "AI"
         case "app.tab.library": "Library"
         case "app.tab.settings": "Settings"
         default: nil
         }
-    }
-
-    private func sendAssistantPrompt(_ text: String) {
-        let composer = app.textFields["assistant.composer"]
-        XCTAssertTrue(composer.appears(within: Timeout.normal),
-                      "The assistant composer is not reachable.")
-        composer.tap()
-        composer.typeText(text)
-        app.buttons["assistant.send"].tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.app.descendants(matching: .any)["assistant.draft"].exists
-        }, "The assistant draft did not settle.")
     }
 
     func testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused() throws {

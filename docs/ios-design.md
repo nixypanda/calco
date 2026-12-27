@@ -57,6 +57,12 @@ The four roles are shared. In CalCo:
 
 ## Navigation and editing
 
+- The tabs are Diary, Library and Settings, with AI set apart as its own round
+  button beside the bar and drawn as Ringo. That takes the `.prominent` tab role
+  on iOS 27 and the `.search` role on iOS 26. On iPad it stays a plain text tab
+  in the top bar, by the owner's choice. Food search has no tab: a round
+  magnifying-glass button floats over the Diary and opens the same page as Add
+  food, for the day on screen and with no meal chosen.
 - Food details, Nutrition Details and API keys are drill-downs, not tabs.
   Returning keeps the date, slot or query.
 - Settings is a root list of Daily goals, Meal slots and API keys drill-downs,
@@ -74,31 +80,30 @@ The four roles are shared. In CalCo:
 
 ## iPad layout
 
-- Library and Settings use `SidebarSplit`; Diary and Search use `TwoPane`, with
-  both panes on `paper`.
-- Library "Manually" and "Using AI" custom-food creation are pages on one
-  Library navigation path — pushed on iPhone, in the detail pane on iPad —
-  and saving a custom food (create or edit) opens its detail. Choosing
-  another food or creation entry over unsaved work asks before replacing it.
+- Library and Settings use `SidebarSplit`; Diary uses `TwoPane`, with both panes
+  on `paper`. AI is one centred column.
+- Custom-food creation is a page on the Library navigation path — pushed on
+  iPhone, in the detail pane on iPad — and saving a custom food (create or edit)
+  opens its detail. Choosing another food or creation over unsaved work asks
+  before replacing it.
 - In Diary two-pane layout the day sits beside a context pane only when one
   is open: idle, the day fills the screen at its maximum width, and
   Nutrition (the toolbar button), Add food and the log editor open in a right
   pane. Changing day closes day-specific context (Add food and a clean log
   editor); a dirty or saving editor is kept.
-- Search uses an inline search field with its scopes always visible. The
-  system search field would hide the tab menu while focused and shift the
-  results when its scope bar appears.
+- Search uses an inline search field; its scopes appear when it is focused. The
+  system search field would hide the tab menu while focused and could outlive
+  the page.
 - Barcode scanning opens from the scan button in the search field as a
   sheet. The sheet has a manual barcode field and opens the camera when it
   appears; a hit is routed only after the sheet finishes dismissing.
+  Logging a barcode nothing matched by hand starts with saving the food turned
+  on, and the barcode is saved with it.
 - Search mixes foods and meals in All and History; meal rows carry a Meal
   pill. My Foods and My Meals list everything when the query is empty. There
   is no separate Meals button in Search: meals open from their results.
-- In Search two-pane layout results sit beside the log form; choosing another
-  food replaces the open form unless a write is running or another sheet is
-  open. Outside two-pane width, Diary and Search stay single column, and
-  ad-hoc logging from Diary/Search remains a sheet.
-- A Library "Using AI" draft survives tab and segment switches.
+- Logging from search closes it and returns to the day. Ad-hoc logging from
+  search is a sheet.
 
 ## Diary and fast logging
 
@@ -145,10 +150,30 @@ The four roles are shared. In CalCo:
   the affected action and preserve the entered quantity and notes. Retry is an
   explicit user action; it reuses the same idempotency key so it cannot create
   a duplicate. There is no offline queue or automatic replay.
-- Assistant suggestions are drafts. Give review and confirmation their own
-  clear states; don't write from a preview. Title custom-food draft review
-  "Review custom food". Keep the assistant composer above the keyboard.
+- AI suggestions are drafts; don't write from a preview.
   Never display or capture API-key secrets outside the intended one-time display.
+
+## AI chat
+
+- This is the only place with AI. Search and Library offer manual entry only.
+- The AI only fills a card. Nothing is written until Save, and web text and
+  model text are shown as plain text, never as links or Markdown.
+- Rows open an editor. Changing a new food updates the entries that use it, and
+  removing it keeps those entries as one-offs.
+- The plus button adds photos (up to 4 a message, 8 a chat) or a barcode. Photos stay
+  in the chat until New chat. A barcode nothing matches goes as its number, and the
+  reply then offers the photo buttons.
+- A row shows calories, protein, carbs and fat; its chevron opens every nutrient.
+  Assumptions are always visible.
+- Editing a saved food shows only old and new values, and says that past entries
+  keep theirs. A food that isn't the user's becomes their own copy.
+- Saving goes row by row, foods first, so one failure leaves the rest saved.
+  Each failed row has its own Retry. A row whose result is unknown says so, and
+  Save skips it, because the server can't detect a repeat.
+- What was saved is sent back as the user's words, so the model knows about it
+  but never learns to claim a save.
+- A web value shows its site, its warnings and a link to the page. The saved
+  food keeps that page, and Library shows it as "Found online".
 
 ## Widgets
 

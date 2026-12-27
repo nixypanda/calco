@@ -10,43 +10,12 @@ final class CustomFoodCreateTests {
     private let generation: UInt64 = 42
     private let accountID = "account-a"
 
-    private func draft(
-        purpose: AssistantDraftPurpose = .customFood,
-        servings: [AssistantDraftServing] = [],
-    ) throws -> AssistantReviewedDraft {
-        try AssistantReviewedDraft(
-            purpose: purpose,
-            assistantMessage: "Review before saving.",
-            draft: AssistantFoodDraftPayload(
-                name: "Millet",
-                nutrients: [
-                    .init(code: "ENERGY_KCAL", amountPer100g: "350"),
-                    .init(code: "PROTEIN_G", amountPer100g: "10"),
-                    .init(code: "CARBS_G", amountPer100g: "70"),
-                    .init(code: "FAT_G", amountPer100g: "3"),
-                ],
-                servings: servings,
-            ),
-            suggestedLog: purpose == .adHocLog
-                ? AssistantSuggestedLog(amount: "300", unit: "g", totalWeightGrams: "300")
-                : nil,
-            warnings: [],
-        )
-    }
-
     private func makeStore(
         state: CustomFoodCreate.State,
     ) -> TestStore<CustomFoodCreate.State, CustomFoodCreate.Action> {
         TestStore(initialState: state) {
             CustomFoodCreate()
         } withDependencies: {
-            $0.assistantClient = FoodAssistant.Client(
-                status: { AssistantStatus(enabled: true, supportsImages: false) },
-                requestDraft: { _, _, _ in
-                    Issue.record("assistant network must not run in this suite")
-                    throw AssistantServiceError.disabled
-                },
-            )
             $0.customFoodEditorClient = FoodEditor.Client(
                 definitions: { _ in LibraryTestFixtures.definitions },
                 customFood: { _, _ in LibraryTestFixtures.food(id: "food-1") },
@@ -70,32 +39,20 @@ final class CustomFoodCreateTests {
 
     private func initialState(
         entry: FoodCreationEntry,
-        accepted: AssistantReviewedDraft? = nil,
     ) throws -> CustomFoodCreate.State {
-        var state = CustomFoodCreate.State(
+        CustomFoodCreate.State(
             entry: entry,
             accountID: accountID,
             generation: generation,
             today: date,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
         )
-        if let accepted {
-            state.assistant = FoodAssistantCreation.State(
-                assistant: FoodAssistant.State(
-                    purpose: accepted.purpose,
-                    sessionGeneration: generation,
-                    draft: .ready(accepted, accepted: true),
-                ),
-            )
-        }
-        return state
     }
 
     private func loadEditor(
         _ store: TestStore<CustomFoodCreate.State, CustomFoodCreate.Action>,
-        requestID: UUID = UUID(0), servingStart: Int = 1,
+        requestID: UUID = UUID(0), servingStart _: Int = 1,
     ) async {
-        let reviewed = store.state.acceptedDraft
         await store.send(.editor(.load)) { $0.editor?.loadRequestID = requestID }
         await store.receive(.editor(.loadCompleted(
             requestID: requestID, context: store.state.editor!.requestContext,
@@ -104,111 +61,7 @@ final class CustomFoodCreateTests {
             $0.editor?.loadRequestID = nil
             $0.editor?.loadPhase = .loaded
             $0.editor?.nutrientEditor = .init(definitions: LibraryTestFixtures.definitions)
-            if let reviewed {
-                $0.editor?.hasAppliedInitialAssistantDraft = true
-                $0.editor?.name = reviewed.name
-                $0.editor?.brand = reviewed.brand ?? ""
-                $0.editor?.categoriesText = reviewed.categories.joined(separator: ", ")
-                $0.editor?.defaultQuantity = reviewed.defaultQuantity ?? ""
-                $0.editor?.defaultUnit = reviewed.defaultUnit ?? ""
-                $0.editor?.servings = reviewed.servings.enumerated().map {
-                    .init(
-                        id: UUID($0.offset + servingStart).uuidString.lowercased(),
-                        unit: $0.element.unit,
-                        gramsPerUnit: ServingAmountText.preservedLoaded($0.element.gramsPerUnit),
-                    )
-                }
-                $0.editor?.isDirty = true
-                $0.editor?.nutrientEditor = .init(
-                    definitions: LibraryTestFixtures.definitions,
-                    initial: reviewed.per100gNutrients(unitsByCode: Dictionary(
-                        uniqueKeysWithValues: LibraryTestFixtures.definitions.map { ($0.code, $0.unit) },
-                    ))!,
-                )
-            }
         }
-    }
-
-    private func acceptAgain(
-        _ store: TestStore<CustomFoodCreate.State, CustomFoodCreate.Action>, reviewed: AssistantReviewedDraft,
-    ) async {
-        await store.send(.assistant(.assistant(.resumeDraftReview))) {
-            $0.assistant?.assistant.draft = .ready(reviewed, accepted: false)
-        }
-        await store.send(.assistant(.assistant(.acceptDraft))) {
-            $0.assistant?.assistant.draft = .ready(reviewed, accepted: true)
-        }
-        await store.receive(.assistant(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: reviewed.purpose, sessionGeneration: generation, draft: reviewed,
-        )))))
-        await store.receive(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: reviewed.purpose, sessionGeneration: generation, draft: reviewed,
-        )))) {
-            if reviewed.purpose == .customFood {
-                $0.editor = FoodEditor.State(
-                    mode: .create, accountID: self.accountID, generation: self.generation,
-                    presentationID: store.state.presentationID, assistantDraft: reviewed, isAssistantReview: true,
-                )
-            } else {
-                $0.adHoc = FoodLogCreateAdHoc.State(
-                    accountID: self.accountID, generation: self.generation, today: self.date,
-                    logContext: store.state.logContext, presentationID: store.state.presentationID,
-                    assistantDraft: reviewed, allowsSavingFood: true,
-                )
-            }
-            $0.acceptedDraft = reviewed
-            $0.isReviewPresented = true
-        }
-    }
-
-    @Test func acceptedAssistantCustomFoodDraftOpensReviewEditorWithPreservedServingsAndFinishes() async throws {
-        let reviewed = try draft(servings: [
-            .init(unit: "portion", gramsPerUnit: "12.345"),
-            .init(unit: "cup", gramsPerUnit: "50.00"),
-        ])
-        let store = try makeStore(state: initialState(
-            entry: .assistant(purpose: .customFood), accepted: reviewed,
-        ))
-
-        let expectedEditor = FoodEditor.State(
-            mode: .create,
-            accountID: accountID,
-            generation: generation,
-            presentationID: store.state.presentationID,
-            assistantDraft: reviewed,
-            isAssistantReview: true,
-        )
-        await store.send(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .customFood,
-            sessionGeneration: generation,
-            draft: reviewed,
-        )))) {
-            $0.editor = expectedEditor
-            $0.acceptedDraft = reviewed
-            $0.isReviewPresented = true
-        }.finish()
-
-        #expect(store.state.editor != nil)
-        #expect(store.state.editor?.titleKey == "library.editor.review.title")
-        #expect(store.state.isReviewPresented)
-        #expect(store.state.acceptedDraft == reviewed)
-
-        await loadEditor(store)
-        #expect(store.state.editor?.servings.map(\.unit) == ["portion", "cup"])
-        #expect(store.state.editor?.servings.map(\.gramsPerUnit) == ["12.345", "50"])
-        #expect(store.state.editor?.isDirty == true)
-
-        await store.send(.editor(.delegate(.saved(
-            id: "food-1", generation: generation,
-            presentationID: store.state.presentationID,
-        ))))
-        await store.receive(.delegate(.foodSaved(
-            id: "food-1", generation: generation,
-            presentationID: store.state.presentationID,
-        )))
-        await store.receive(.delegate(.finished(
-            generation: generation, presentationID: store.state.presentationID,
-        )))
     }
 
     @Test func barcodeManualEntryLogOnlyLogsAdHocWithoutCatalogCreate() async throws {
@@ -245,7 +98,6 @@ final class CustomFoodCreateTests {
             ),
             timeZoneIdentifier: { "UTC" }, makeID: { "intent-1" },
         )
-        #expect(store.state.assistant == nil)
         #expect(store.state.editor == nil)
         #expect(!store.state.isSheetDismissalLocked)
         await store.send(.adHoc(.nameChanged("Millet"))) {
@@ -312,176 +164,10 @@ final class CustomFoodCreateTests {
         #expect(submissions.value == [draft])
     }
 
-    @Test func barcodeAIUsesAdHocPurposeAndEnablesSavingAfterAccept() async throws {
-        var state = try initialState(entry: .assistant(purpose: .adHocLog))
-        state.assistant?.assistant.status = .enabled(
-            AssistantStatus(enabled: true, supportsImages: false),
-        )
-        let reviewed = try draft(purpose: .adHocLog)
-        let payload = AssistantFoodDraftPayload(
-            name: "Millet",
-            nutrients: [
-                .init(code: "ENERGY_KCAL", amountPer100g: "350"),
-                .init(code: "PROTEIN_G", amountPer100g: "10"),
-                .init(code: "CARBS_G", amountPer100g: "70"),
-                .init(code: "FAT_G", amountPer100g: "3"),
-            ],
-        )
-        let turn = AssistantDraftTurn.draftReady(
-            assistantMessage: "Review before saving.", draft: payload,
-            suggestedLog: .init(amount: "300", unit: "g", totalWeightGrams: "300"), warnings: [],
-        )
-        let purposeCalls = LockIsolated<[AssistantDraftPurpose]>([])
-        let prompts = LockIsolated<[String]>([])
-        let store = makeStore(state: state)
-        store.dependencies.assistantClient.requestDraft = { purpose, conversation, photos in
-            #expect(photos == [])
-            purposeCalls.withValue { $0.append(purpose) }
-            prompts.withValue { $0.append(contentsOf: conversation.turns.map(\.text)) }
-            return turn
-        }
-        store.dependencies.customFoodEditorClient
-            .create = { _, _ in Issue.record("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.create = { _, _ in Issue.record("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.log.submit = { _, _, _, completion in
-            Issue.record("Accepting an assistant draft must not write a log")
-            completion(.failure(.failed("unexpected")))
-        }
-
-        let prompt = "I ate cooked millet."
-        await store
-            .send(.assistant(.assistant(.composerChanged(prompt)))) { $0.assistant?.assistant.composerText = prompt }
-        let conversation = try AssistantConversation(turns: [.init(role: .user, text: prompt)])
-        await store.send(.assistant(.assistant(.send))) {
-            $0.assistant?.assistant.composerText = ""
-            $0.assistant?.assistant.messages = [.init(id: 0, role: .user, text: prompt)]
-            $0.assistant?.assistant.nextMessageID = 1
-            $0.assistant?.assistant.request = .sending(
-                requestID: UUID(0), conversation: conversation, pendingUserMessageID: 0, pendingComposerText: prompt,
-            )
-        }
-        await store.receive(.assistant(.assistant(.requestCompleted(UUID(0), .success(turn))))) {
-            $0.assistant?.assistant.request = .idle
-            $0.assistant?.assistant.messages.append(.init(id: 1, role: .assistant, text: "Review before saving."))
-            $0.assistant?.assistant.nextMessageID = 2
-            $0.assistant?.assistant.draft = .ready(reviewed, accepted: false)
-        }
-        await store.send(.assistant(.assistant(.acceptDraft))) {
-            $0.assistant?.assistant.draft = .ready(reviewed, accepted: true)
-        }
-        await store.receive(.assistant(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .adHocLog, sessionGeneration: generation, draft: reviewed,
-        )))))
-        await store.receive(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .adHocLog, sessionGeneration: generation, draft: reviewed,
-        )))) {
-            $0.adHoc = FoodLogCreateAdHoc.State(
-                accountID: self.accountID, generation: self.generation, today: self.date,
-                logContext: state.logContext, presentationID: state.presentationID,
-                assistantDraft: reviewed, allowsSavingFood: true,
-            )
-            $0.acceptedDraft = reviewed
-            $0.isReviewPresented = true
-        }
-        #expect(purposeCalls.value == [.adHocLog])
-        #expect(prompts.value == [prompt])
-        #expect(store.state.editor == nil)
-        #expect(try #require(store.state.adHoc).allowsSavingFood)
-        #expect(store.state.adHoc?.mode == .logOnly)
-    }
-
-    @Test func assistantAdHocDraftRoutesToAdHocWithSavingEnabled() async throws {
-        let reviewed = try draft(purpose: .adHocLog)
-        var state = try initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed)
-        state.assistant?.assistant.draft = .ready(reviewed, accepted: false)
-        state.assistant?.assistant.status = .enabled(AssistantStatus(enabled: true, supportsImages: false))
-        let store = makeStore(state: state)
-        store.dependencies.customFoodEditorClient
-            .create = { _, _ in Issue.record("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.create = { _, _ in Issue.record("Must not save food"); return "unused" }
-        store.dependencies.adHocLogClient.log.submit = { _, _, _, completion in
-            Issue.record("Accepting an assistant draft must not write a log")
-            completion(.failure(.failed("unexpected")))
-        }
-
-        await store.send(.assistant(.assistant(.acceptDraft))) {
-            $0.assistant?.assistant.draft = .ready(reviewed, accepted: true)
-        }
-        await store.receive(.assistant(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .adHocLog, sessionGeneration: generation, draft: reviewed,
-        )))))
-        await store.receive(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .adHocLog, sessionGeneration: generation, draft: reviewed,
-        )))) {
-            $0.adHoc = FoodLogCreateAdHoc.State(
-                accountID: self.accountID, generation: self.generation, today: self.date,
-                logContext: state.logContext, presentationID: state.presentationID,
-                assistantDraft: reviewed, allowsSavingFood: true,
-            )
-            $0.acceptedDraft = reviewed
-            $0.isReviewPresented = true
-        }
-        #expect(store.state.editor == nil)
-        #expect(try #require(store.state.adHoc).allowsSavingFood)
-        #expect(store.state.adHoc?.mode == .logOnly)
-    }
-
-    @Test func discardedAssistantReviewCanBeReacceptedFreshWithoutKeepingEdits() async throws {
-        let reviewed = try draft()
-        let store = try makeStore(state: initialState(
-            entry: .assistant(purpose: .customFood), accepted: reviewed,
-        ))
-        let expectedEditor = FoodEditor.State(
-            mode: .create,
-            accountID: accountID,
-            generation: generation,
-            presentationID: store.state.presentationID,
-            assistantDraft: reviewed,
-            isAssistantReview: true,
-        )
-        await store.send(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .customFood,
-            sessionGeneration: generation,
-            draft: reviewed,
-        )))) {
-            $0.editor = expectedEditor
-            $0.acceptedDraft = reviewed
-            $0.isReviewPresented = true
-        }.finish()
-        await loadEditor(store)
-        await store.send(.editor(.nameChanged("My edited millet"))) {
-            $0.editor?.isDirty = true
-            $0.editor?.submitError = nil
-            $0.editor?.name = "My edited millet"
-        }
-        await store.send(.editor(.discardTapped))
-        await store.receive(.editor(.delegate(.discarded))) {
-            $0.editor = nil
-            $0.acceptedDraft = nil
-            $0.isReviewPresented = false
-        }
-        #expect(store.state.assistant?.assistant.reviewedDraft == reviewed)
-
-        await acceptAgain(store, reviewed: reviewed)
-        await loadEditor(store, requestID: UUID(1))
-        #expect(store.state.isReviewPresented)
-        #expect(store.state.editor?.name == reviewed.name)
-        #expect(store.state.editor?.titleKey == "library.editor.review.title")
-
-        await store.send(.editor(.discardTapped))
-        await store.receive(.editor(.delegate(.discarded))) {
-            $0.editor = nil
-            $0.acceptedDraft = nil
-            $0.isReviewPresented = false
-        }
-        await store.finish()
-    }
-
     @Test func adHocReviewRefusesDismissalUntilDelivered() async throws {
         let generation = generation
         let accountID = accountID
-        let reviewed = try draft(purpose: .adHocLog)
-        var state = try initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed)
+        var state = try initialState(entry: .adHocLog)
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Millet", brand: nil), date: date, mealSlot: .lunch,
             amount: "300", unit: "g", notes: nil, timeZone: "UTC",
@@ -492,7 +178,7 @@ final class CustomFoodCreateTests {
         )
         var adHoc = FoodLogCreateAdHoc.State(
             accountID: accountID, generation: generation, today: date, logContext: state.logContext,
-            presentationID: state.presentationID, assistantDraft: reviewed, allowsSavingFood: true,
+            presentationID: state.presentationID, allowsSavingFood: true,
         )
         let context = adHoc.requestContext
         adHoc.loadPhase = .loaded
@@ -503,8 +189,6 @@ final class CustomFoodCreateTests {
         adHoc.pendingReview = review
         adHoc.isReviewAlertPresented = true
         state.adHoc = adHoc
-        state.acceptedDraft = reviewed
-        state.isReviewPresented = true
         let log = FoodLog(
             id: "delayed-server-log", logDate: date, mealSlot: .lunch,
             item: .adHoc(AdHocLogItemSnapshot(name: "Millet")),
@@ -530,7 +214,6 @@ final class CustomFoodCreateTests {
             isCurrentOwner: { _, _ in true },
         )
 
-        #expect(!store.state.isSheetDismissalLocked)
         await store.send(.adHoc(.reviewConfirmed(review: review, context: context))) {
             $0.adHoc?.pendingReview = nil
             $0.adHoc?.isReviewAlertPresented = false
@@ -540,10 +223,8 @@ final class CustomFoodCreateTests {
             $0.adHoc?.activeWriteAccountID = accountID
             $0.adHoc?.submissionState = .submitting
         }
-        #expect(store.state.isSheetDismissalLocked)
+        #expect(store.state.isLeaveLocked)
         await store.send(.adHoc(.discardTapped))
-        await store.send(.reviewPresentedChanged(false))
-        #expect(store.state.isReviewPresented, "Back must not close the review during the write.")
 
         release.yield(())
         await store.receive(.adHoc(.adHocCompleted(
@@ -558,129 +239,6 @@ final class CustomFoodCreateTests {
         await store.receive(.adHoc(.delegate(.logged(event: event))))
         await store.receive(.delegate(.logged(event: event)))
         await store.receive(.delegate(.finished(generation: generation, presentationID: state.presentationID)))
-    }
-
-    @Test func dirtyAssistantAdHocRequiresConfirmedDiscardBeforeSameDraftReentry() async throws {
-        let reviewed = try draft(purpose: .adHocLog, servings: [
-            .init(unit: "portion", gramsPerUnit: "100"),
-        ])
-        let store = try makeStore(state: initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed))
-        let writes = LockIsolated(0)
-        store.dependencies.adHocLogClient.units = { _ in [.init(code: "cup", name: "Cup", kind: "unit")] }
-        store.dependencies.adHocLogClient.create = { _, _ in writes.withValue { $0 += 1 }; return "unexpected" }
-        store.dependencies.adHocLogClient.log.submit = { _, _, _, completion in
-            writes.withValue { $0 += 1 }
-            completion(.success([]))
-        }
-        let iterations: [(requestID: UUID, servingID: UUID)] = [
-            (UUID(0), UUID(1)),
-            (UUID(2), UUID(3)),
-        ]
-        for (requestID, servingID) in iterations {
-            await acceptAgain(store, reviewed: reviewed)
-            await store.send(.adHoc(.load)) { $0.adHoc?.loadRequestID = requestID }
-            try await store.receive(.adHoc(.loadCompleted(
-                requestID: requestID, context: #require(store.state.adHoc?.requestContext),
-                result: .success(.init(
-                    definitions: LibraryTestFixtures.definitions,
-                    units: [.init(code: "cup", name: "Cup", kind: "unit")],
-                )),
-            ))) {
-                $0.adHoc?.loadRequestID = nil
-                $0.adHoc?.loadPhase = .loaded
-                $0.adHoc?.definitions = LibraryTestFixtures.definitions
-                $0.adHoc?.loadedUnits = [
-                    .init(code: "g", name: "Gram"),
-                    .init(code: "cup", name: "Cup", kind: "unit"),
-                ]
-                $0.adHoc?.units = [
-                    .init(code: "g", name: "Gram"),
-                    .init(code: "cup", name: "Cup", kind: "unit"),
-                    .init(code: "portion", name: "Portion", kind: "serving"),
-                ]
-                $0.adHoc?.name = reviewed.name
-                $0.adHoc?.amount = "300"
-                $0.adHoc?.unit = "g"
-                $0.adHoc?.portionWeightText = "300"
-                $0.adHoc?.categoriesText = ""
-                $0.adHoc?.servings = [ServingEditorRow(
-                    id: servingID.uuidString.lowercased(),
-                    unit: "portion",
-                    gramsPerUnit: "100",
-                )]
-                $0.adHoc?.assistantPortionWeightGrams = 300
-                $0.adHoc?.assistantServingGrams = ["portion": 100]
-                $0.adHoc?.isDirty = true
-                $0.adHoc?.nutrientEditor = .init(
-                    definitions: LibraryTestFixtures.definitions,
-                    initial: reviewed.scaledNutrientsForSuggestedLog(unitsByCode: Dictionary(
-                        uniqueKeysWithValues: LibraryTestFixtures.definitions.map { ($0.code, $0.unit) },
-                    ))!,
-                )
-            }
-            #expect(store.state.adHoc?.name == reviewed.name)
-            #expect(store.state.adHoc?.amount == "300")
-            #expect(store.state.adHoc?.units.map(\.code) == ["g", "cup", "portion"])
-            #expect(store.state.adHoc?.servings.map(\.unit) == ["portion"])
-            #expect(store.state.adHoc?.servings.map(\.gramsPerUnit) == ["100"])
-            #expect(store.state.adHoc?.categoriesText == "")
-            #expect(store.state.adHoc?.assistantServingGrams == ["portion": 100])
-            #expect(store.state.adHoc?.nutrientEditor.amount(for: "ENERGY_KCAL") == "1050")
-            #expect(writes.value == 0)
-            if requestID == UUID(0) {
-                await store.send(.adHoc(.nameChanged("Discarded edit"))) { $0.adHoc?.name = "Discarded edit" }
-                await store.send(.adHoc(.nutrientAmountChanged(code: "ENERGY_KCAL", amount: "999"))) {
-                    $0.adHoc?.nutrientEditor.setAmount("999", for: "ENERGY_KCAL")
-                }
-                let edited = store.state.adHoc
-                await store.send(.reviewPresentedChanged(false))
-                #expect(store.state.adHoc == edited)
-                #expect(store.state.isReviewPresented)
-                #expect(store.state.acceptedDraft == reviewed)
-                await store.send(.adHoc(.discardTapped))
-                await store.receive(.adHoc(.delegate(.discarded))) {
-                    $0.adHoc = nil
-                    $0.acceptedDraft = nil
-                    $0.isReviewPresented = false
-                }
-                #expect(store.state.assistant?.assistant.reviewedDraft == reviewed)
-                #expect(writes.value == 0)
-            }
-        }
-        await store.finish()
-        #expect(writes.value == 0)
-    }
-
-    @Test func cleanAssistantAdHocReviewPopClearsDraftForReentry() async throws {
-        let reviewed = try draft(purpose: .adHocLog)
-        let store = try makeStore(state: initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed))
-        await acceptAgain(store, reviewed: reviewed)
-        #expect(store.state.adHoc != nil)
-        #expect(try !(#require(store.state.adHoc).hasUnsavedChanges))
-
-        await store.send(.reviewPresentedChanged(false)) {
-            $0.adHoc = nil
-            $0.acceptedDraft = nil
-            $0.isReviewPresented = false
-        }
-        await acceptAgain(store, reviewed: reviewed)
-        #expect(store.state.isReviewPresented)
-        #expect(store.state.adHoc != nil)
-        await store.finish()
-    }
-
-    @Test func staleGenerationAcceptCannotOpenAReview() async throws {
-        let reviewed = try draft()
-        let store = try makeStore(state: initialState(
-            entry: .assistant(purpose: .customFood), accepted: reviewed,
-        ))
-        await store.send(.assistant(.delegate(.acceptedReviewedDraft(
-            purpose: .customFood,
-            sessionGeneration: generation + 1,
-            draft: reviewed,
-        )))).finish()
-        #expect(store.state.editor == nil)
-        #expect(!store.state.isReviewPresented)
     }
 
     @Test func barcodeManualEntrySaveAndLogRoutesLoggedAndFinished() async throws {
@@ -858,11 +416,10 @@ final class CustomFoodCreateTests {
         )))
     }
 
-    @Test func savingAssistantEditorCannotPopReviewBeforeCompletion() async throws {
-        let reviewed = try draft()
-        let setup = try makeStore(state: initialState(entry: .assistant(purpose: .customFood), accepted: reviewed))
-        await acceptAgain(setup, reviewed: reviewed)
+    @Test func savingEditorCannotBeLeftBeforeCompletion() async throws {
+        let setup = try makeStore(state: initialState(entry: .editor))
         await loadEditor(setup)
+        await fillManualEditor(setup)
         await setup.finish()
         let state = setup.state
         let mailbox = LockIsolated<CustomFoodCreate.Action?>(nil)
@@ -892,7 +449,6 @@ final class CustomFoodCreateTests {
             $0.editor?.saveRequestID = UUID(0)
         }
         #expect(store.state.isSheetDismissalLocked)
-        await store.send(.feature(.reviewPresentedChanged(false)))
         await store.send(.feature(.editor(.discardTapped)))
         release.finish()
         try await store.receive(\.feature, .editor(.saveCompleted(
@@ -906,7 +462,6 @@ final class CustomFoodCreateTests {
         }
         await store.receive(\.mailbox)
         #expect(store.state.editor?.isLeaveGuarded == true)
-        await store.send(.feature(.reviewPresentedChanged(false)))
         await store.send(.feature(.editor(.discardTapped)))
         await store.send(.feature(.editor(.nameChanged("late"))))
         await store.send(.feature(.editor(.submit)))
@@ -918,44 +473,5 @@ final class CustomFoodCreateTests {
             generation: generation, presentationID: state.presentationID,
         )))
         #expect(writes.value == 1)
-    }
-
-    @Test func hasUnsavedWorkTracksAssistantAndDirtyReviewEditor() throws {
-        var state = try initialState(entry: .assistant(purpose: .customFood))
-        #expect(!state.hasUnsavedWork, "A fresh assistant has nothing to lose.")
-
-        state.assistant?.assistant.composerText = "any brand?"
-        #expect(state.hasUnsavedWork, "Typed composer text is unsaved work.")
-
-        state.assistant?.assistant.composerText = ""
-        let conversation = try AssistantConversation(turns: [.init(role: .user, text: "any brand?")])
-        state.assistant?.assistant.request = .sending(
-            requestID: UUID(), conversation: conversation,
-            pendingUserMessageID: 0, pendingComposerText: "any brand?",
-        )
-        #expect(state.hasUnsavedWork, "A sending request is unsaved work.")
-
-        state.assistant?.assistant.request = .idle
-        let reviewed = try draft()
-        state.editor = FoodEditor.State(
-            mode: .create, accountID: accountID, generation: generation,
-            presentationID: state.presentationID, assistantDraft: reviewed,
-            isAssistantReview: true,
-        )
-        state.editor?.isDirty = true
-        #expect(state.hasUnsavedWork, "A dirty review editor is unsaved work.")
-    }
-
-    @Test func isLeaveLockedWhileReviewEditorIsSaving() throws {
-        var state = try initialState(entry: .assistant(purpose: .customFood))
-        let reviewed = try draft()
-        state.editor = FoodEditor.State(
-            mode: .create, accountID: accountID, generation: generation,
-            presentationID: state.presentationID, assistantDraft: reviewed,
-            isAssistantReview: true,
-        )
-        #expect(!state.isLeaveLocked)
-        state.editor?.isSaving = true
-        #expect(state.isLeaveLocked, "Never leave while a save is running.")
     }
 }

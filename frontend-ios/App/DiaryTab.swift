@@ -50,6 +50,7 @@ public struct DiaryTab {
         case sheetDidDismiss
         case stopAddFoodBarcode(workID: UUID)
         case openNutrition
+        case searchTapped
         case openMeals(
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
@@ -125,17 +126,11 @@ public struct DiaryTab {
             )))
 
         case let .diary(.delegate(.addFood(slot, date, _))):
-            guard !expired, !Self.hasLeaveGuardedLogEditor(state) else { return .none }
-            // Beside the day there is one context slot, so a new context
-            // replaces the open one instead of stacking behind it.
-            if state.isContextPaneVisible {
-                state.path.removeAll()
-            }
-            state.path.append(.addFood(FoodSearch.State(
-                date: date,
-                mealSlot: slot,
-                generation: state.sessionGeneration,
-            )))
+            Self.openFoodSearch(date: date, mealSlot: slot, in: &state)
+            return .none
+
+        case .searchTapped:
+            Self.openFoodSearch(date: selected, mealSlot: nil, in: &state)
             return .none
 
         case let .diary(.delegate(.openLogEditor(id, date, _))):
@@ -237,18 +232,11 @@ public struct DiaryTab {
                     lookupNote: lookupNote,
                 ))
                 return Self.stopBarcodeWork(&state)
-            case let .addFood(.delegate(.createAdHocWithAI(date, slot, generation))):
+            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation, barcode))):
                 guard id == state.path.ids.last, !expired else { return .none }
                 return openAdHoc(
-                    .assistant(purpose: .adHocLog),
-                    date: date,
-                    slot: slot,
-                    generation: generation,
-                    state: &state,
+                    .adHocLog, date: date, slot: slot, generation: generation, barcode: barcode, state: &state,
                 )
-            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation))):
-                guard id == state.path.ids.last, !expired else { return .none }
-                return openAdHoc(.adHocLog, date: date, slot: slot, generation: generation, state: &state)
             case let .addFood(.delegate(.selectedMeal(mealID, mealName, date, slot, quantity, _))):
                 return .send(.openMeals(
                     date: date,
@@ -438,6 +426,20 @@ public struct DiaryTab {
         }
     }
 
+    private static func openFoodSearch(date: LocalDiaryDate, mealSlot: MealSlot?, in state: inout State) {
+        guard !state.diary.diary.isSessionExpired, !hasLeaveGuardedLogEditor(state) else { return }
+        // Beside the day there is one context slot, so a new context
+        // replaces the open one instead of stacking behind it.
+        if state.isContextPaneVisible {
+            state.path.removeAll()
+        }
+        state.path.append(.addFood(FoodSearch.State(
+            date: date,
+            mealSlot: mealSlot,
+            generation: state.sessionGeneration,
+        )))
+    }
+
     /// Keeps the context pane's nutrition in step with the visible Diary day.
     /// Runs after every action; while the pane is hidden it never creates or
     /// refreshes nutrition state, so single-column behaviour is unchanged.
@@ -498,6 +500,7 @@ public struct DiaryTab {
         date: LocalDiaryDate,
         slot: MealSlot?,
         generation: UInt64,
+        barcode: String?,
         state: inout State,
     ) -> Effect<Action> {
         guard generation == state.sessionGeneration,
@@ -509,6 +512,7 @@ public struct DiaryTab {
             today: state.today,
             logContext: LibraryLogContext(date: date, mealSlot: slot),
             presentationID: uuid(),
+            barcode: barcode,
         ))
         return Self.stopBarcodeWork(&state)
     }
@@ -556,6 +560,26 @@ public extension DiaryTab {
                 onOpenNutrition: { store.send(.openNutrition) },
                 selectedLogID: selectedLogID,
             )
+            .contentMargins(.bottom, Self.searchButtonClearance, for: .scrollContent)
+            .overlay(alignment: .bottomTrailing) { searchButton }
+        }
+
+        /// Room under the last row, so the floating button never covers it.
+        private static let searchButtonClearance = 60 + Spacing.l * 2
+
+        private var searchButton: some View {
+            Button {
+                store.send(.searchTapped)
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .padding(Spacing.l)
+            .accessibilityLabel(String(localized: "diary.search"))
+            .accessibilityIdentifier("diary.search")
         }
 
         /// The row open in the log editor on top of the context stack.

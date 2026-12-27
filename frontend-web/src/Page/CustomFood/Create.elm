@@ -3,9 +3,6 @@ module Page.CustomFood.Create exposing
     , Msg(..)
     , OutMsg(..)
     , init
-    , initWithAssistant
-    , modalView
-    , photoPreviewUrls
     , update
     , view
     )
@@ -19,12 +16,9 @@ import Api.Foods as Foods
         , NutrientItem
         , UnitItem
         )
-import Component.FoodAssistant as Assistant
 import Component.FoodEditor as Form
-import Data.FoodAssistant exposing (Conversation, FoodDraftPurpose)
 import Data.Route exposing (Route(..))
 import Element exposing (Element)
-import File exposing (File)
 import I18n
 import Lib.Ticket exposing (Ticket)
 import Translations.Ids exposing (TranslationId(..))
@@ -41,8 +35,6 @@ import View.ApiProblem as ApiProblem
 
 type alias Model =
     { form : Form.FormModel
-    , assistant : Assistant.Model
-    , assistantOnly : Bool
     , nutrients : List NutrientItem
     , units : List UnitItem
     , catalogError : Maybe Client.ApiError
@@ -52,32 +44,12 @@ type alias Model =
 init : ( Model, OutMsg )
 init =
     ( { form = Form.emptyForm
-      , assistant = Tuple.first Assistant.init
-      , assistantOnly = False
       , nutrients = []
       , units = []
       , catalogError = Nothing
       }
     , NoOp
     )
-
-
-initWithAssistant : ( Model, OutMsg )
-initWithAssistant =
-    ( { form = Form.emptyForm
-      , assistant = Tuple.first Assistant.init
-      , assistantOnly = True
-      , nutrients = []
-      , units = []
-      , catalogError = Nothing
-      }
-    , RequestInitialData
-    )
-
-
-photoPreviewUrls : Model -> List String
-photoPreviewUrls model =
-    Assistant.previewUrls model.assistant
 
 
 
@@ -88,7 +60,6 @@ type Msg
     = NutrientsLoaded (Result Client.ApiError Foods.NutrientListResponse)
     | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
     | FormMsg Form.Msg
-    | AssistantMsg Assistant.Msg
     | CategorySuggestionsLoaded Ticket (Result Client.ApiError CategorySuggestionResponse)
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError CreateFoodResponse)
@@ -98,12 +69,8 @@ type Msg
 
 type OutMsg
     = NoOp
-    | RequestInitialData
     | RequestCreateFood CreateFoodRequest
     | RequestCategorySuggestions Ticket Foods.CategorySuggestionRequest
-    | RequestAssistantStatus
-    | RequestFoodDraft FoodDraftPurpose Conversation (List File)
-    | RevokePhotoPreviewUrls (List String)
     | Navigate Route
     | SessionExpired
 
@@ -157,15 +124,6 @@ update msg model =
                 Form.RequestCategorySuggestions token request ->
                     RequestCategorySuggestions token request
             )
-
-        AssistantMsg subMsg ->
-            let
-                ( nextAssistant, subCmd, assistantOut ) =
-                    Assistant.update subMsg model.assistant
-            in
-            applyAssistantOutMsg assistantOut
-                { model | assistant = nextAssistant }
-                (Cmd.map AssistantMsg subCmd)
 
         CategorySuggestionsLoaded token result ->
             let
@@ -269,34 +227,6 @@ remainingError other error =
         Nothing
 
 
-applyAssistantOutMsg : Assistant.OutMsg -> Model -> Cmd Msg -> ( Model, Cmd Msg, OutMsg )
-applyAssistantOutMsg assistantOut model command =
-    case assistantOut of
-        Assistant.NoOutMsg ->
-            ( model, command, NoOp )
-
-        Assistant.RequestStatus ->
-            ( model, command, RequestAssistantStatus )
-
-        Assistant.RequestDraft purpose conversation photos ->
-            ( model, command, RequestFoodDraft purpose conversation photos )
-
-        Assistant.RevokePhotoPreviewUrls urls ->
-            ( model, command, RevokePhotoPreviewUrls urls )
-
-        Assistant.ApplyDraft draft ->
-            ( { model | form = Form.applyAiDraft draft model.form, assistantOnly = False }
-            , command
-            , NoOp
-            )
-
-        Assistant.CompleteDraft _ ->
-            ( model, command, NoOp )
-
-        Assistant.SessionExpired ->
-            ( model, command, SessionExpired )
-
-
 
 -- VIEW
 
@@ -306,23 +236,19 @@ view env model =
     let
         content : List (Element Msg)
         content =
-            if model.assistantOnly then
-                [ Element.map AssistantMsg (Assistant.view env False model.assistant) ]
-
-            else
-                [ Element.map FormMsg (Form.viewForCreate env model.nutrients model.form)
-                , Button.textButton env.device
-                    env.theme
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label = I18n.t env.language TidTitleCreateFood
-                    , onPress = SubmitClicked
-                    , submitState =
-                        Just (Button.submittingOrIdle (Form.isSubmitting model.form.submit))
-                    , submittingLabel = Just (I18n.t env.language TidCommonCreating)
-                    , trailing = Nothing
-                    }
-                ]
+            [ Element.map FormMsg (Form.viewForCreate env model.nutrients model.form)
+            , Button.textButton env.device
+                env.theme
+                { tone = Button.Primary
+                , width = Button.FullWidth
+                , label = I18n.t env.language TidTitleCreateFood
+                , onPress = SubmitClicked
+                , submitState =
+                    Just (Button.submittingOrIdle (Form.isSubmitting model.form.submit))
+                , submittingLabel = Just (I18n.t env.language TidCommonCreating)
+                , trailing = Nothing
+                }
+            ]
     in
     UiPage.pageContainer
         (UiPage.titledHeader env
@@ -332,13 +258,7 @@ view env model =
                     , onPress = BackClicked
                     }
             , title =
-                I18n.t env.language
-                    (if model.assistantOnly then
-                        TidTitleCreateWithAi
-
-                     else
-                        TidTitleCreateFood
-                    )
+                I18n.t env.language TidTitleCreateFood
             , actions = []
             }
             :: catalogErrorView env model
@@ -346,19 +266,13 @@ view env model =
         )
 
 
-{-| The assistant-only page already offers a retry when its status check failed,
-and that one re-issues the catalog too.
--}
 catalogErrorView : Env -> Model -> Element Msg
 catalogErrorView env model =
-    case ( model.catalogError, model.assistantOnly, model.assistant ) of
-        ( Nothing, _, _ ) ->
+    case model.catalogError of
+        Nothing ->
             Element.none
 
-        ( Just _, True, Assistant.StatusFailed _ ) ->
-            Element.none
-
-        ( Just error, _, _ ) ->
+        Just error ->
             Feedback.errorRetry env.theme
                 env.language
                 env.device
@@ -367,8 +281,3 @@ catalogErrorView env model =
                 , title = ApiProblem.title env.language error
                 , onRetry = RetryCatalogClicked
                 }
-
-
-modalView : Env -> Model -> Maybe (Element Msg)
-modalView env model =
-    Assistant.modalView env model.assistant |> Maybe.map (Element.map AssistantMsg)

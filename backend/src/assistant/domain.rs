@@ -1,19 +1,19 @@
-use std::collections::{HashMap, HashSet};
+pub mod food_lookup;
 
+use std::collections::HashSet;
+
+use crate::catalog::domain::Barcode;
 use crate::shared::amount::Amount;
 
 pub const MAX_CONVERSATION_TURNS: usize = 20;
 pub const MAX_CONVERSATION_MESSAGE_CHARS: usize = 4_000;
-pub const MAX_ASSISTANT_MESSAGE_CHARS: usize = 4_000;
-pub const MAX_DRAFT_NAME_CHARS: usize = 200;
+pub const MAX_DRAFT_NAME_CHARS: usize = 500;
 pub const MAX_DRAFT_CODE_CHARS: usize = 100;
 pub const MAX_DRAFT_UNIT_CHARS: usize = 100;
-pub const MAX_DRAFT_CATEGORIES: usize = 20;
+pub const MAX_DRAFT_CATEGORIES: usize = 50;
 pub const MAX_DRAFT_CATEGORY_CHARS: usize = 200;
 pub const MAX_DRAFT_NUTRIENTS: usize = 100;
-pub const MAX_DRAFT_SERVINGS: usize = 20;
-pub const MAX_DRAFT_WARNINGS: usize = 20;
-pub const MAX_DRAFT_WARNING_CHARS: usize = 500;
+pub const MAX_DRAFT_SERVINGS: usize = 50;
 
 const MAX_NUTRIENT_G: Amount = Amount::from_i64(100);
 const MAX_NUTRIENT_MG: Amount = Amount::from_i64(100_000);
@@ -36,6 +36,8 @@ pub enum ConversationValidationError {
     EmptyMessage,
     #[error("conversation message is too long")]
     MessageTooLong,
+    #[error("conversation barcode is invalid")]
+    InvalidBarcode,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -80,6 +82,34 @@ impl ConversationTurn {
         Ok(Self { role, text })
     }
 
+    /// A user's message may be nothing but photos or a scanned barcode. Notes
+    /// about them stay in the text, so later turns still say what was sent when.
+    pub fn with_attachments(
+        text: &str,
+        photos: usize,
+        barcode: Option<&Barcode>,
+    ) -> Result<Self, ConversationValidationError> {
+        let text = text.trim();
+        if text.chars().count() > MAX_CONVERSATION_MESSAGE_CHARS {
+            return Err(ConversationValidationError::MessageTooLong);
+        }
+        let barcode = barcode.map(|code| format!("[scanned barcode {}]", code.0));
+        let photos = (photos > 0).then(|| format!("[photos attached: {photos}]"));
+        let text = [barcode, photos, Some(text.to_owned())]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            return Err(ConversationValidationError::EmptyMessage);
+        }
+        Ok(Self {
+            role: ConversationRole::User,
+            text,
+        })
+    }
+
     pub fn role(&self) -> ConversationRole {
         self.role
     }
@@ -95,202 +125,6 @@ pub enum ConversationRole {
     Assistant,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FoodDraftPurpose {
-    CustomFood,
-    AdHocLog,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FoodDraftTurn {
-    NeedsClarification {
-        assistant_message: String,
-    },
-    DraftReady {
-        assistant_message: String,
-        draft: FoodDraft,
-        suggested_log: Option<SuggestedLog>,
-        warnings: Vec<String>,
-    },
-}
-
-impl FoodDraftTurn {
-    pub fn clarification(message: impl Into<String>) -> Result<Self, DraftValidationError> {
-        Ok(Self::NeedsClarification {
-            assistant_message: bounded_text(message.into(), MAX_ASSISTANT_MESSAGE_CHARS)?,
-        })
-    }
-
-    pub fn ready(
-        message: impl Into<String>,
-        draft: FoodDraft,
-        warnings: Vec<String>,
-    ) -> Result<Self, DraftValidationError> {
-        if warnings.len() > MAX_DRAFT_WARNINGS
-            || warnings
-                .iter()
-                .any(|value| value.chars().count() > MAX_DRAFT_WARNING_CHARS)
-        {
-            return Err(DraftValidationError);
-        }
-        Ok(Self::DraftReady {
-            assistant_message: bounded_text(message.into(), MAX_ASSISTANT_MESSAGE_CHARS)?,
-            draft,
-            suggested_log: None,
-            warnings: warnings
-                .into_iter()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-                .collect(),
-        })
-    }
-
-    pub fn ready_for_log(
-        message: impl Into<String>,
-        draft: FoodDraft,
-        suggested_log: SuggestedLog,
-        warnings: Vec<String>,
-    ) -> Result<Self, DraftValidationError> {
-        let mut turn = Self::ready(message, draft, warnings)?;
-        let Self::DraftReady {
-            suggested_log: value,
-            ..
-        } = &mut turn
-        else {
-            unreachable!();
-        };
-        *value = Some(suggested_log);
-        Ok(turn)
-    }
-}
-
-/// Domain policy for validating a draft against the current CalCo vocabulary.
-///
-/// The vocabulary is supplied at runtime, but the decision about whether a
-/// model-produced draft is acceptable remains independent of any model adapter.
-pub struct FoodDraftPolicy {
-    nutrient_units: HashMap<String, String>,
-    serving_units: HashSet<String>,
-    required_nutrient_codes: HashSet<String>,
-}
-
-impl FoodDraftPolicy {
-    pub fn new(
-        nutrient_units: impl IntoIterator<Item = (String, String)>,
-        serving_units: impl IntoIterator<Item = String>,
-        required_nutrient_codes: impl IntoIterator<Item = String>,
-    ) -> Self {
-        Self {
-            nutrient_units: nutrient_units.into_iter().collect(),
-            serving_units: serving_units.into_iter().collect(),
-            required_nutrient_codes: required_nutrient_codes.into_iter().collect(),
-        }
-    }
-
-    pub fn validate(
-        &self,
-        purpose: FoodDraftPurpose,
-        turn: &FoodDraftTurn,
-    ) -> Result<(), DraftValidationError> {
-        let FoodDraftTurn::DraftReady {
-            draft,
-            suggested_log,
-            ..
-        } = turn
-        else {
-            return Ok(());
-        };
-
-        let nutrient_codes: HashSet<&str> = draft
-            .nutrients
-            .iter()
-            .map(|nutrient| nutrient.code.as_str())
-            .collect();
-        if self
-            .required_nutrient_codes
-            .iter()
-            .any(|code| !nutrient_codes.contains(code.as_str()))
-        {
-            return Err(DraftValidationError);
-        }
-        for nutrient in &draft.nutrients {
-            let unit = self
-                .nutrient_units
-                .get(&nutrient.code)
-                .ok_or(DraftValidationError)?;
-            if nutrient.amount_per_100g > maximum_nutrient(unit) {
-                return Err(DraftValidationError);
-            }
-        }
-        if draft
-            .servings
-            .iter()
-            .any(|serving| !self.serving_units.contains(&serving.unit))
-        {
-            return Err(DraftValidationError);
-        }
-        if purpose == FoodDraftPurpose::AdHocLog {
-            let suggested = suggested_log.as_ref().ok_or(DraftValidationError)?;
-            let grams = match suggested.unit.as_str() {
-                "g" => suggested.amount,
-                unit => {
-                    let serving = draft
-                        .servings
-                        .iter()
-                        .find(|serving| serving.unit == unit)
-                        .ok_or(DraftValidationError)?;
-                    suggested.amount * serving.grams_per_unit
-                }
-            };
-            if grams.round_dp(6) != suggested.total_weight_grams.round_dp(6) {
-                return Err(DraftValidationError);
-            }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SuggestedLog {
-    amount: Amount,
-    unit: String,
-    total_weight_grams: Amount,
-}
-
-impl SuggestedLog {
-    pub fn new(
-        amount: Amount,
-        unit: String,
-        total_weight_grams: Amount,
-    ) -> Result<Self, DraftValidationError> {
-        let unit = bounded_text(unit, MAX_DRAFT_UNIT_CHARS)?;
-        if amount <= Amount::ZERO
-            || total_weight_grams <= Amount::ZERO
-            || amount > MAX_SERVING_VALUE
-            || total_weight_grams > MAX_SERVING_VALUE
-        {
-            return Err(DraftValidationError);
-        }
-        Ok(Self {
-            amount: amount.round_dp(6),
-            unit,
-            total_weight_grams: total_weight_grams.round_dp(6),
-        })
-    }
-
-    pub fn amount(&self) -> Amount {
-        self.amount
-    }
-
-    pub fn unit(&self) -> &str {
-        &self.unit
-    }
-
-    pub fn total_weight_grams(&self) -> Amount {
-        self.total_weight_grams
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoodDraft {
     name: String,
@@ -298,6 +132,7 @@ pub struct FoodDraft {
     categories: Vec<String>,
     default_quantity: Option<Amount>,
     default_unit: Option<String>,
+    barcode: Option<String>,
     nutrients: Vec<DraftNutrient>,
     servings: Vec<DraftServing>,
 }
@@ -308,11 +143,32 @@ pub struct FoodDraftBuilder {
     categories: Vec<String>,
     default_quantity: Option<Amount>,
     default_unit: Option<String>,
+    barcode: Option<String>,
     nutrients: Vec<DraftNutrient>,
     servings: Vec<DraftServing>,
 }
 
+impl From<FoodDraft> for FoodDraftBuilder {
+    fn from(draft: FoodDraft) -> Self {
+        Self {
+            name: draft.name,
+            brand: draft.brand,
+            categories: draft.categories,
+            default_quantity: draft.default_quantity,
+            default_unit: draft.default_unit,
+            barcode: draft.barcode,
+            nutrients: draft.nutrients,
+            servings: draft.servings,
+        }
+    }
+}
+
 impl FoodDraftBuilder {
+    pub(crate) fn name(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -320,6 +176,7 @@ impl FoodDraftBuilder {
             categories: Vec::new(),
             default_quantity: None,
             default_unit: None,
+            barcode: None,
             nutrients: Vec::new(),
             servings: Vec::new(),
         }
@@ -360,6 +217,11 @@ impl FoodDraftBuilder {
         self
     }
 
+    pub(crate) fn barcode(mut self, barcode: Option<String>) -> Self {
+        self.barcode = barcode;
+        self
+    }
+
     pub fn nutrients(mut self, nutrients: impl IntoIterator<Item = DraftNutrient>) -> Self {
         self.nutrients = nutrients.into_iter().collect();
         self
@@ -377,6 +239,7 @@ impl FoodDraftBuilder {
             categories,
             default_quantity,
             default_unit,
+            barcode,
             nutrients,
             servings,
         } = self;
@@ -392,6 +255,10 @@ impl FoodDraftBuilder {
         let name = bounded_text(name, MAX_DRAFT_NAME_CHARS)?;
         let brand = optional_bounded_text(brand, MAX_DRAFT_NAME_CHARS)?;
         let default_unit = optional_bounded_text(default_unit, MAX_DRAFT_UNIT_CHARS)?;
+        let barcode = barcode
+            .map(|value| Barcode::new(&value).map(|code| code.0))
+            .transpose()
+            .map_err(|_| DraftValidationError)?;
         if default_quantity.is_some_and(|value| value <= Amount::ZERO)
             || default_quantity.is_some() != default_unit.is_some()
         {
@@ -430,6 +297,7 @@ impl FoodDraftBuilder {
             categories: normalized_categories,
             default_quantity,
             default_unit,
+            barcode,
             nutrients,
             servings,
         })
@@ -455,6 +323,96 @@ impl FoodDraft {
 
     pub fn default_unit(&self) -> Option<&str> {
         self.default_unit.as_deref()
+    }
+
+    pub fn barcode(&self) -> Option<&str> {
+        self.barcode.as_deref()
+    }
+
+    /// Starts from this food, so a change keeps everything it doesn't mention.
+    pub fn to_builder(&self) -> FoodDraftBuilder {
+        FoodDraftBuilder::from(self.clone())
+    }
+
+    /// Moves the changes made since `before` onto `current`, a newer version of
+    /// the same food.
+    pub fn rebased(&self, before: &Self, current: &Self) -> Self {
+        fn field<T: Clone + PartialEq>(mine: &T, before: &T, current: &T) -> T {
+            if mine == before { current } else { mine }.clone()
+        }
+        fn rows<T: Clone + PartialEq>(
+            mine: &[T],
+            before: &[T],
+            current: &[T],
+            same: fn(&T, &T) -> bool,
+        ) -> Vec<T> {
+            let find = |rows: &[T], row: &T| rows.iter().find(|other| same(other, row)).cloned();
+            let untouched = |row: &T| find(mine, row) == find(before, row);
+            let mut merged: Vec<T> = current
+                .iter()
+                .filter_map(|row| {
+                    if untouched(row) {
+                        Some(row.clone())
+                    } else {
+                        find(mine, row)
+                    }
+                })
+                .collect();
+            for row in mine {
+                if !untouched(row) && find(&merged, row).is_none() {
+                    merged.push(row.clone());
+                }
+            }
+            merged
+        }
+
+        let servings = rows(
+            &self.servings,
+            &before.servings,
+            &current.servings,
+            |left, right| left.unit == right.unit,
+        );
+        let portion = |draft: &Self| (draft.default_quantity, draft.default_unit.clone());
+        let (default_quantity, default_unit) =
+            Some(field(&portion(self), &portion(before), &portion(current)))
+                .filter(|(_, unit)| {
+                    unit.as_deref().is_some_and(|unit| {
+                        unit == "g" || servings.iter().any(|serving| serving.unit == unit)
+                    })
+                })
+                .unwrap_or_default();
+        Self {
+            name: field(&self.name, &before.name, &current.name),
+            brand: field(&self.brand, &before.brand, &current.brand),
+            categories: field(&self.categories, &before.categories, &current.categories),
+            default_quantity,
+            default_unit,
+            barcode: field(&self.barcode, &before.barcode, &current.barcode),
+            nutrients: rows(
+                &self.nutrients,
+                &before.nutrients,
+                &current.nutrients,
+                |left, right| left.code == right.code,
+            ),
+            servings,
+        }
+    }
+
+    /// `None` for a unit this food has no weight for.
+    pub fn grams(&self, quantity: Amount, unit: &str) -> Option<Amount> {
+        let grams_per_unit = match unit {
+            "g" => Amount::from_i64(1),
+            "kg" => Amount::from_i64(1_000),
+            "mg" => Amount::from_scaled(1, 3),
+            "ug" => Amount::from_scaled(1, 6),
+            _ => {
+                self.servings
+                    .iter()
+                    .find(|serving| serving.unit == unit)?
+                    .grams_per_unit
+            }
+        };
+        Some(quantity * grams_per_unit)
     }
 
     pub fn nutrients(&self) -> &[DraftNutrient] {
@@ -520,7 +478,7 @@ impl DraftServing {
     }
 }
 
-fn maximum_nutrient(unit: &str) -> Amount {
+pub(crate) fn maximum_nutrient(unit: &str) -> Amount {
     match unit.to_ascii_lowercase().as_str() {
         "g" => MAX_NUTRIENT_G,
         "mg" => MAX_NUTRIENT_MG,
@@ -560,54 +518,6 @@ mod tests {
             ConversationTurn::new(ConversationRole::User, long),
             Err(ConversationValidationError::MessageTooLong)
         ));
-    }
-
-    #[test]
-    fn clarification_cannot_be_empty() {
-        assert!(matches!(
-            FoodDraftTurn::clarification("  "),
-            Err(DraftValidationError)
-        ));
-    }
-
-    #[test]
-    fn suggested_log_validation_uses_canonical_6dp_totals() {
-        // 37 pieces at 0.52345 g is 19.36765 g in decimal; f64
-        // multiplication lands a hair off, which canonical 6dp
-        // comparison absorbs. A genuinely different canonical total
-        // still fails validation.
-        let policy = FoodDraftPolicy::new(
-            [("ENERGY_KCAL".to_string(), "kcal".to_string())],
-            ["piece".to_string()],
-            Vec::<String>::new(),
-        );
-        let draft = FoodDraftBuilder::new("Dal")
-            .nutrients([DraftNutrient::new("ENERGY_KCAL".into(), Amount::from(100)).unwrap()])
-            .servings([DraftServing::new("piece".into(), "0.52345".parse().unwrap()).unwrap()])
-            .build()
-            .unwrap();
-
-        let artifact_total: Amount = "19.36765".parse().unwrap();
-        let suggested =
-            SuggestedLog::new("37".parse().unwrap(), "piece".to_string(), artifact_total).unwrap();
-        let turn =
-            FoodDraftTurn::ready_for_log("log it", draft.clone(), suggested, vec![]).unwrap();
-        assert!(
-            policy.validate(FoodDraftPurpose::AdHocLog, &turn).is_ok(),
-            "artifact total must validate at canonical precision"
-        );
-
-        let mismatched = SuggestedLog::new(
-            "37".parse().unwrap(),
-            "piece".to_string(),
-            "19.36766".parse().unwrap(),
-        )
-        .unwrap();
-        let turn = FoodDraftTurn::ready_for_log("log it", draft, mismatched, vec![]).unwrap();
-        assert!(
-            policy.validate(FoodDraftPurpose::AdHocLog, &turn).is_err(),
-            "genuinely mismatched canonical total must fail"
-        );
     }
 
     #[test]

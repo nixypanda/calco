@@ -870,31 +870,8 @@ public extension Library {
             .navigationBarTitleDisplayMode(isSidebar ? .inline : .automatic)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Section {
-                            Button {
-                                store.send(.openCreation(entry: .editor))
-                            } label: {
-                                Label(
-                                    String(localized: "foodCreation.manually"),
-                                    systemImage: "square.and.pencil",
-                                )
-                            }
-                            .accessibilityIdentifier("library.add.custom")
-                            Button {
-                                store.send(.openCreation(
-                                    entry: .assistant(purpose: .customFood),
-                                ))
-                            } label: {
-                                Label(
-                                    String(localized: "foodCreation.usingAI"),
-                                    systemImage: "sparkles",
-                                )
-                            }
-                            .accessibilityIdentifier("library.createWithAI")
-                        } header: {
-                            Text(String(localized: "foodCreation.customFoodTitle"))
-                        }
+                    Button {
+                        store.send(.openCreation(entry: .editor))
                     } label: {
                         Image(systemName: "plus")
                     }

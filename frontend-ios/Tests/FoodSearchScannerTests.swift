@@ -102,33 +102,10 @@ final class FoodSearchScannerTests {
             )),
         )
         let route = FoodSearch.Delegate.enterAdHocManually(
-            date: searchDate, mealSlot: .dinner, generation: generation,
+            date: searchDate, mealSlot: .dinner, generation: generation, barcode: code,
         )
 
         await store.send(.barcode(.enterManually)) {
-            $0.isScannerPresented = false
-            $0.pendingScannerRoute = route
-        }
-        await store.send(.scannerDismissed) {
-            $0.pendingScannerRoute = nil
-        }
-        await store.receive(\.delegate, route)
-        await store.finish()
-    }
-
-    @Test func scannerNotFoundCreateWithAIEmitsDelegateOnlyAfterDismiss() async {
-        let store = makeStore(
-            init: presentedState(barcode: .init(
-                barcodeInput: code,
-                lookup: .notFound(barcode: code),
-                sessionGeneration: generation,
-            )),
-        )
-        let route = FoodSearch.Delegate.createAdHocWithAI(
-            date: searchDate, mealSlot: .dinner, generation: generation,
-        )
-
-        await store.send(.barcode(.createWithAI)) {
             $0.isScannerPresented = false
             $0.pendingScannerRoute = route
         }
@@ -217,31 +194,7 @@ final class FoodSearchScannerTests {
         state.catalog.phase = .idle(query: "", scope: .all, results: [])
         let store = makeStore(init: state)
 
-        await store.send(.adHocCreateWithAITapped)
         await store.send(.adHocEnterManuallyTapped)
-        await store.finish()
-    }
-
-    @Test func updateContextWhileScannerPresentedClosesAndClearsPending() async {
-        var state = presentedState(barcode: .init(
-            barcodeInput: code,
-            lookup: .notFound(barcode: code),
-            sessionGeneration: generation,
-        ))
-        state.catalog.phase = .idle(query: "oats", scope: .myMeals, results: [])
-        state.pendingScannerRoute = .enterAdHocManually(
-            date: searchDate, mealSlot: .dinner, generation: generation,
-        )
-        let store = makeStore(init: state)
-
-        await store.send(.updateContext(date: searchNextDate, mealSlot: .lunch)) {
-            $0.isScannerPresented = false
-            $0.pendingScannerRoute = nil
-            $0.catalog.originDate = searchNextDate
-            $0.catalog.originMealSlot = .lunch
-            $0.history.contextDate = searchNextDate
-            $0.history.contextMealSlot = .lunch
-        }
         await store.finish()
     }
 }

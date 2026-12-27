@@ -41,6 +41,19 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CreateAdHoc.LogCreated productLog)
                         )
+        , test "a scanned barcode is saved with the food unless saving is turned off" <|
+            \_ ->
+                let
+                    form : Editor.FormModel
+                    form =
+                        (CreateAdHoc.init Nothing Nothing (Just "3017620422003")).form
+                in
+                case form.ctx of
+                    Editor.FoodLogCtx _ (Editor.SaveCustomFoodThenLog _) ->
+                        form.barcode |> Expect.equal (Just "3017620422003")
+
+                    _ ->
+                        Expect.fail "saving should start on, or the barcode is lost"
         , test "a blank date waits for local context before logging" <|
             \_ ->
                 blankDate
@@ -79,7 +92,7 @@ finish =
 prepared : Journey
 prepared =
     Story.start
-        ( CreateAdHoc.init (Just ReviewStory.day) (Just Lunch)
+        ( CreateAdHoc.init (Just ReviewStory.day) (Just Lunch) Nothing
             |> stepModel (CreateAdHoc.UnitsLoaded (Ok { items = ReviewStory.units }))
             |> stepModel (CreateAdHoc.NutrientsLoaded (Ok { items = ReviewStory.catalog }))
             |> Story.runSteps stepModel ReviewStory.fillNutrients
@@ -90,7 +103,7 @@ prepared =
 blankDate : Journey
 blankDate =
     Story.start
-        ( CreateAdHoc.init Nothing Nothing
+        ( CreateAdHoc.init Nothing Nothing Nothing
             |> stepModel (CreateAdHoc.UnitsLoaded (Ok { items = ReviewStory.units }))
             |> stepModel (CreateAdHoc.NutrientsLoaded (Ok { items = ReviewStory.catalog }))
             |> Story.runSteps stepModel ReviewStory.fillNutrients

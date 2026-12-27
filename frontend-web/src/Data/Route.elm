@@ -29,13 +29,12 @@ type Route
     | SettingsApiKeys
     | SettingsApiKeyCreate
     | FoodLogEntry String (Maybe LocalDate) (Maybe String)
-    | AdHocLogCreate (Maybe LocalDate) (Maybe MealSlot)
-    | AiLogCreate (Maybe LocalDate) (Maybe MealSlot)
+    | AdHocLogCreate (Maybe LocalDate) (Maybe MealSlot) (Maybe String)
+    | AiChat
     | FoodSearch (Maybe LocalDate) (Maybe MealSlot)
     | FoodShow String (Maybe LocalDate) (Maybe MealSlot) (Maybe String)
     | CustomFoodList
     | CustomFoodCreate
-    | CustomFoodCreateWithAi
     | CustomFoodEdit String
     | CustomFoodShow String
     | MealList
@@ -70,13 +69,18 @@ routeParser =
         , Parser.map SettingsApiKeys (s "settings" </> s "api-keys")
         , Parser.map SettingsApiKeyCreate (s "settings" </> s "api-keys" </> s "new")
         , Parser.map AdHocLogCreate
-            (s "logs" </> s "new" </> s "ad-hoc" <?> dateQuery <?> mealSlotQuery)
-        , Parser.map AiLogCreate (s "logs" </> s "new" </> s "ai" <?> dateQuery <?> mealSlotQuery)
+            (s "logs"
+                </> s "new"
+                </> s "ad-hoc"
+                <?> dateQuery
+                <?> mealSlotQuery
+                <?> Query.string "barcode"
+            )
+        , Parser.map AiChat (s "ai")
         , Parser.map FoodLogEntry
             (s "logs" </> pathSegment <?> dateQuery <?> Query.string "calendar_month")
         , Parser.map FoodSearch (s "search" <?> dateQuery <?> mealSlotQuery)
         , Parser.map CustomFoodList (s "foods" </> s "custom")
-        , Parser.map CustomFoodCreateWithAi (s "foods" </> s "custom" </> s "new" </> s "ai")
         , Parser.map CustomFoodCreate (s "foods" </> s "custom" </> s "new")
         , Parser.map CustomFoodEdit (s "foods" </> s "custom" </> pathSegment </> s "edit")
         , Parser.map CustomFoodShow (s "foods" </> s "custom" </> pathSegment)
@@ -122,24 +126,18 @@ primaryRoute : Route -> Route
 primaryRoute route =
     case route of
         FoodSearch _ _ ->
-            FoodSearch Nothing Nothing
+            DiaryDay Nothing Nothing
 
         FoodShow _ _ _ _ ->
-            FoodSearch Nothing Nothing
+            DiaryDay Nothing Nothing
 
-        AdHocLogCreate _ _ ->
-            FoodSearch Nothing Nothing
-
-        AiLogCreate _ _ ->
-            FoodSearch Nothing Nothing
+        AdHocLogCreate _ _ _ ->
+            DiaryDay Nothing Nothing
 
         CustomFoodList ->
             Library
 
         CustomFoodCreate ->
-            Library
-
-        CustomFoodCreateWithAi ->
             Library
 
         CustomFoodEdit _ ->
@@ -268,11 +266,17 @@ routeToPath route =
                     maybeCalendarMonth
                 ]
 
-        AdHocLogCreate maybeDate maybeSlot ->
-            withFoodCtx "/logs/new/ad-hoc" maybeDate maybeSlot
+        AdHocLogCreate maybeDate maybeSlot barcode ->
+            withQueryParams "/logs/new/ad-hoc"
+                [ Maybe.map
+                    (\date -> "date=" ++ Url.percentEncode (LocalDate.format date))
+                    maybeDate
+                , Maybe.map (\slot -> "meal_slot=" ++ MealSlot.toString slot) maybeSlot
+                , Maybe.map (\code -> "barcode=" ++ Url.percentEncode code) barcode
+                ]
 
-        AiLogCreate maybeDate maybeSlot ->
-            withFoodCtx "/logs/new/ai" maybeDate maybeSlot
+        AiChat ->
+            "/ai"
 
         FoodSearch maybeDate maybeSlot ->
             withFoodCtx "/search" maybeDate maybeSlot
@@ -291,9 +295,6 @@ routeToPath route =
 
         CustomFoodCreate ->
             "/foods/custom/new"
-
-        CustomFoodCreateWithAi ->
-            "/foods/custom/new/ai"
 
         CustomFoodEdit id ->
             "/foods/custom/" ++ pathSegmentToString id ++ "/edit"

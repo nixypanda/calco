@@ -4,12 +4,13 @@ module Ui.Button exposing
     , ButtonWidth(..)
     , SubmitState(..)
     , bottomActionButtons
+    , floatingButton
     , iconButton
     , iconButtonWithAttributes
+    , spinner
     , submittingOrIdle
     , textButton
     , textButtonWithAttributes
-    , wrappingRow
     )
 
 import Element exposing (Device, Element)
@@ -23,21 +24,6 @@ import Ui.DesignTokens exposing (radiusPill, space12, space16, space4, space8)
 import Ui.Icon as Icon exposing (Icon)
 import Ui.Theme exposing (Theme, transparent)
 import Ui.Typography as Typography
-
-
-{-| Side-by-side full-width buttons that stack once a label would not fit.
--}
-wrappingRow : List (Element msg) -> Element msg
-wrappingRow buttons =
-    Element.wrappedRow [ Element.width Element.fill, Element.spacing space12 ]
-        (List.map
-            (Element.el
-                [ Element.width Element.fill
-                , Element.htmlAttribute (Html.Attributes.style "min-width" "max-content")
-                ]
-            )
-            buttons
-        )
 
 
 type SubmitState
@@ -57,7 +43,6 @@ type ButtonTone
 
 type ButtonWidth
     = ContentWidth
-    | ResponsiveWidth
     | FullWidth
 
 
@@ -203,13 +188,6 @@ textButtonWithAttributes device theme extraAttrs config =
 
                 ContentWidth ->
                     Element.width Element.shrink
-
-                ResponsiveWidth ->
-                    if isSmall device then
-                        Element.width Element.fill
-
-                    else
-                        Element.width Element.shrink
 
         borderAttrs : List (Element.Attribute msg)
         borderAttrs =
@@ -379,6 +357,49 @@ bottomActionButtons device theme buttons =
 
         _ ->
             Element.column [ Element.width Element.fill, Element.spacing space12 ] buttonElements
+
+
+{-| The one round button that stays in reach at the bottom right while its page
+scrolls. It has no text, so `title` is its accessible name.
+-}
+floatingButton :
+    Device
+    -> Theme
+    -> { icon : Icon, title : String, onPress : msg, testId : String }
+    -> Element msg
+floatingButton device theme config =
+    Element.el
+        [ Element.alignRight
+        , uiClass
+            (if isSmall device then
+                "ui-floating ui-floating--above-nav"
+
+             else
+                "ui-floating"
+            )
+        ]
+        (Input.button
+            [ Element.width (Element.px floatingButtonSize)
+            , Element.height (Element.px floatingButtonSize)
+            , Background.color theme.accent
+            , Border.rounded radiusPill
+            , uiClass "ui-motion ui-pressable ui-floating-button"
+            , hoverEffect device [ Background.color theme.accentPressed ]
+            , Element.htmlAttribute (Html.Attributes.title config.title)
+            , Element.htmlAttribute (Html.Attributes.attribute "aria-label" config.title)
+            , testId config.testId
+            ]
+            { onPress = Just config.onPress
+            , label =
+                Element.el [ Element.centerX, Element.centerY ]
+                    (Icon.view { icon = config.icon, size = 24, color = theme.onAccent })
+            }
+        )
+
+
+floatingButtonSize : Int
+floatingButtonSize =
+    56
 
 
 iconButton :

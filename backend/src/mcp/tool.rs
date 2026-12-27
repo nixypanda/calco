@@ -30,7 +30,7 @@ fn has_strict_iso_date_shape(value: &str) -> bool {
 
 pub(crate) fn catalog_error_to_tool_error(error: CatalogError) -> CallToolResult {
     match error {
-        CatalogError::Validation(message) => tool_error(message),
+        CatalogError::Validation(message) | CatalogError::Conflict(message) => tool_error(message),
         CatalogError::NotFound(_) | CatalogError::Forbidden(_) => tool_error("food not found"),
         error => {
             tracing::error!(error = %error, "MCP catalog request failed");

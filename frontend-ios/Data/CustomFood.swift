@@ -139,6 +139,9 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
     public let nutrients: [CustomFoodNutrient]
     public let servings: [CustomFoodServing]
     public let allowedUnits: [ProductUnit]
+    /// The web page the values came from.
+    public let sourceURL: String?
+    public let barcode: String?
 
     public init(
         id: String,
@@ -150,6 +153,8 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         nutrients: [CustomFoodNutrient] = [],
         servings: [CustomFoodServing] = [],
         allowedUnits: [ProductUnit] = [],
+        sourceURL: String? = nil,
+        barcode: String? = nil,
     ) {
         self.id = id
         self.name = name
@@ -160,6 +165,8 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         self.nutrients = nutrients
         self.servings = servings
         self.allowedUnits = allowedUnits
+        self.sourceURL = sourceURL
+        self.barcode = barcode
     }
 
     public init(product: ProductDetail) {
@@ -173,6 +180,8 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
             nutrients: product.nutrients.map(CustomFoodNutrient.init),
             servings: product.servings.map(CustomFoodServing.init),
             allowedUnits: product.allowedUnits,
+            sourceURL: product.sourceURL,
+            barcode: product.barcode,
         )
     }
 
@@ -196,6 +205,21 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
 
     public var fatGValue: Double {
         nutrients.first { $0.code == NutrientCodes.fatG }?.amountValue ?? 0
+    }
+}
+
+/// A saved web page the app may link to. Anything but https is ignored.
+public enum FoodSourceLink {
+    public static func url(_ raw: String?) -> URL? {
+        guard let raw, let url = URL(string: raw),
+              url.scheme?.lowercased() == "https", host(url) != nil
+        else { return nil }
+        return url
+    }
+
+    public static func host(_ url: URL) -> String? {
+        guard let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }
 
@@ -245,6 +269,12 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
     public let defaultUnit: String?
     public let nutrients: [CustomFoodNutrientWrite]
     public let servings: [CustomFoodServingWrite]
+    /// Leaving this out of an update clears the stored page.
+    public let sourceURL: String?
+    /// Leaving this out of an update clears the stored barcode.
+    public let barcode: String?
+    /// Makes an update fail if the food changed after this time. Sent back as received.
+    public let expectedUpdatedAt: String?
 
     public init(
         name: String,
@@ -254,6 +284,9 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         defaultUnit: String? = nil,
         nutrients: [CustomFoodNutrientWrite] = [],
         servings: [CustomFoodServingWrite] = [],
+        sourceURL: String? = nil,
+        barcode: String? = nil,
+        expectedUpdatedAt: String? = nil,
     ) {
         self.name = name
         self.brand = brand
@@ -262,6 +295,9 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         self.defaultUnit = defaultUnit
         self.nutrients = nutrients
         self.servings = servings
+        self.sourceURL = sourceURL
+        self.barcode = barcode
+        self.expectedUpdatedAt = expectedUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -272,6 +308,9 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         case defaultUnit = "default_unit"
         case nutrients
         case servings
+        case sourceURL = "source_url"
+        case barcode
+        case expectedUpdatedAt = "expected_updated_at"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -283,6 +322,9 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         try container.encodeIfPresent(defaultUnit, forKey: .defaultUnit)
         try container.encode(nutrients, forKey: .nutrients)
         try container.encode(servings, forKey: .servings)
+        try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(barcode, forKey: .barcode)
+        try container.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
     }
 
     public init(from decoder: Decoder) throws {
@@ -300,5 +342,8 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
             [CustomFoodServingWrite].self,
             forKey: .servings,
         ) ?? []
+        sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+        barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
+        expectedUpdatedAt = try container.decodeIfPresent(String.self, forKey: .expectedUpdatedAt)
     }
 }

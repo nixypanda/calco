@@ -1,6 +1,758 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "chat.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI"
+          }
+        }
+      }
+    },
+    "chat.add" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to message"
+          }
+        }
+      }
+    },
+    "chat.add.barcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan barcode"
+          }
+        }
+      }
+    },
+    "chat.barcode.remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove barcode"
+          }
+        }
+      }
+    },
+    "chat.scanner.type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or type the number"
+          }
+        }
+      }
+    },
+    "chat.scanner.use" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use"
+          }
+        }
+      }
+    },
+    "chat.food.barcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barcode"
+          }
+        }
+      }
+    },
+    "chat.warning.foundByBarcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found online by barcode. Check this is the right product."
+          }
+        }
+      }
+    },
+    "chat.save.foodChanged" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This food changed since the chat read it. Ask for the change again."
+          }
+        }
+      }
+    },
+    "chat.message.photos" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "chat.card.editedFood" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit saved food"
+          }
+        }
+      }
+    },
+    "chat.card.copiedFood" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New food, your copy"
+          }
+        }
+      }
+    },
+    "chat.card.macro.protein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P"
+          }
+        }
+      }
+    },
+    "chat.card.macro.carbs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C"
+          }
+        }
+      }
+    },
+    "chat.card.macro.fat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "F"
+          }
+        }
+      }
+    },
+    "chat.card.all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
+    "chat.card.hide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        }
+      }
+    },
+    "chat.card.all.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows every nutrient"
+          }
+        }
+      }
+    },
+    "chat.card.hide.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hides the extra nutrients"
+          }
+        }
+      }
+    },
+    "chat.card.change.accessibility" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: from %2$@ to %3$@"
+          }
+        }
+      }
+    },
+    "chat.card.pastEntries" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing else changes. Past entries keep their old values."
+          }
+        }
+      }
+    },
+    "chat.card.noChanges" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing changes yet."
+          }
+        }
+      }
+    },
+    "chat.source.photo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From your photo"
+          }
+        }
+      }
+    },
+    "chat.source.saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In your Library"
+          }
+        }
+      }
+    },
+    "chat.source.copy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied into your Library"
+          }
+        }
+      }
+    },
+    "chat.editor.error.tooLong" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some text is too long. Names can have 500 characters, and a food 50 categories and 50 servings."
+          }
+        }
+      }
+    },
+    "chat.card.changedSinceFound" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed since: %@"
+          }
+        }
+      }
+    },
+    "chat.editor.error.barcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A barcode is 4 to 24 digits."
+          }
+        }
+      }
+    },
+    "chat.editor.addNutrient" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add nutrient"
+          }
+        }
+      }
+    },
+    "chat.new" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat"
+          }
+        }
+      }
+    },
+    "chat.new.confirm.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a new chat?"
+          }
+        }
+      }
+    },
+    "chat.new.confirm.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The card has changes you haven't saved. They will be discarded."
+          }
+        }
+      }
+    },
+    "chat.disabled.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI is unavailable"
+          }
+        }
+      }
+    },
+    "chat.disabled.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server has not turned on AI chat. You can still search and add foods yourself."
+          }
+        }
+      }
+    },
+    "chat.intro.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What did you eat?"
+          }
+        }
+      }
+    },
+    "chat.intro.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For example: two rotis and dal for lunch. You check everything on a card before it is saved. Foods you don't have yet may be looked up on the web."
+          }
+        }
+      }
+    },
+    "chat.searched" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searched the web for “%@”"
+          }
+        }
+      }
+    },
+    "chat.thinking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working on it…"
+          }
+        }
+      }
+    },
+    "chat.composer.placeholder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe a food or meal"
+          }
+        }
+      }
+    },
+    "chat.composer.followUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add or change something"
+          }
+        }
+      }
+    },
+    "chat.send" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        }
+      }
+    },
+    "chat.error.incomplete" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That was too much to do in one message. Ask for less at a time."
+          }
+        }
+      }
+    },
+    "chat.card.newFood" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New food"
+          }
+        }
+      }
+    },
+    "chat.card.per100g" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "per 100 g"
+          }
+        }
+      }
+    },
+    "chat.card.openPage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the page"
+          }
+        }
+      }
+    },
+    "chat.card.editHint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a row to edit it"
+          }
+        }
+      }
+    },
+    "chat.card.save" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        }
+      }
+    },
+    "chat.card.saveAll" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save all"
+          }
+        }
+      }
+    },
+    "chat.card.saveRest" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the rest"
+          }
+        }
+      }
+    },
+    "chat.card.progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld saved"
+          }
+        }
+      }
+    },
+    "chat.source.web" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found online · %@"
+          }
+        }
+      }
+    },
+    "chat.source.user" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From your message"
+          }
+        }
+      }
+    },
+    "chat.source.estimate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimate"
+          }
+        }
+      }
+    },
+    "chat.save.saving" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving…"
+          }
+        }
+      }
+    },
+    "chat.save.saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
+          }
+        }
+      }
+    },
+    "chat.save.notSaved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved."
+          }
+        }
+      }
+    },
+    "chat.save.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may have been saved. Check before you retry."
+          }
+        }
+      }
+    },
+    "chat.save.foodFirst" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the new food first."
+          }
+        }
+      }
+    },
+    "chat.saved.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved: %@"
+          }
+        }
+      }
+    },
+    "chat.warning.nameDiffers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The page's name differs from yours."
+          }
+        }
+      }
+    },
+    "chat.warning.ambiguousColumn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The page may mix per 100 g and per serving values."
+          }
+        }
+      }
+    },
+    "chat.warning.energyMismatch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The calories don't match the protein, carbs and fat."
+          }
+        }
+      }
+    },
+    "chat.warning.convertedFromServing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worked out from a serving size."
+          }
+        }
+      }
+    },
+    "chat.warning.basisAssumed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The page doesn't say what amount its values are for. Per 100 g is assumed."
+          }
+        }
+      }
+    },
+    "chat.warning.sourcesDisagree" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other pages give different values."
+          }
+        }
+      }
+    },
+    "chat.editor.food.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit food"
+          }
+        }
+      }
+    },
+    "chat.editor.log.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit entry"
+          }
+        }
+      }
+    },
+    "chat.editor.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "chat.editor.amount" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount"
+          }
+        }
+      }
+    },
+    "chat.editor.total" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
+          }
+        }
+      }
+    },
+    "chat.editor.remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from card"
+          }
+        }
+      }
+    },
+    "chat.editor.error.nutrient" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid amount for %@."
+          }
+        }
+      }
+    },
+    "diary.search" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search foods"
+          }
+        }
+      }
+    },
+    "library.detail.foundOnline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found online"
+          }
+        }
+      }
+    },
     "ringo.title.unreachable" : {
       "localizations" : {
         "en" : {
@@ -2301,46 +3053,6 @@
         }
       }
     },
-    "foodCreation.customFoodLogTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create custom food log"
-          }
-        }
-      }
-    },
-    "foodCreation.customFoodTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create custom food"
-          }
-        }
-      }
-    },
-    "foodCreation.manually" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manually"
-          }
-        }
-      }
-    },
-    "foodCreation.usingAI" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Using AI"
-          }
-        }
-      }
-    },
     "search.add" : {
       "localizations" : {
         "en" : {
@@ -2357,26 +3069,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ (%lld)"
-          }
-        }
-      }
-    },
-    "search.detail.empty.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pick a result or a recent food to log it here."
-          }
-        }
-      }
-    },
-    "search.detail.empty.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a food"
           }
         }
       }
@@ -3253,16 +3945,6 @@
         }
       }
     },
-    "assistant.cancel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel request"
-          }
-        }
-      }
-    },
     "assistant.composer.label" : {
       "localizations" : {
         "en" : {
@@ -3273,42 +3955,12 @@
         }
       }
     },
-    "assistant.composer.placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For example: 1 bowl of dal with 2 rotis"
-          }
-        }
-      }
-    },
     "assistant.discard" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discard"
-          }
-        }
-      }
-    },
-    "assistant.draft.accept" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review and edit"
-          }
-        }
-      }
-    },
-    "assistant.draft.askChanges" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ask for changes"
           }
         }
       }
@@ -3353,32 +4005,12 @@
         }
       }
     },
-    "assistant.draft.missingNutrients" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Some core nutrients are missing. Add them before saving."
-          }
-        }
-      }
-    },
     "assistant.draft.name" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Name"
-          }
-        }
-      }
-    },
-    "assistant.draft.note" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI estimates can be wrong."
           }
         }
       }
@@ -3399,26 +4031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servings"
-          }
-        }
-      }
-    },
-    "assistant.draft.suggestedLog" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suggested amount"
-          }
-        }
-      }
-    },
-    "assistant.draft.warnings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estimate notes"
           }
         }
       }
@@ -3543,36 +4155,6 @@
         }
       }
     },
-    "assistant.error.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draft request failed"
-          }
-        }
-      }
-    },
-    "assistant.intro.adHocLog" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Describe what you ate. The assistant returns an estimate."
-          }
-        }
-      }
-    },
-    "assistant.intro.customFood" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Describe the food. The assistant returns an estimate."
-          }
-        }
-      }
-    },
     "assistant.keep" : {
       "localizations" : {
         "en" : {
@@ -3583,32 +4165,12 @@
         }
       }
     },
-    "assistant.newResponse" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New response"
-          }
-        }
-      }
-    },
     "assistant.photos.choose" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose photos"
-          }
-        }
-      }
-    },
-    "assistant.photos.chooseMore" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose more photos"
           }
         }
       }
@@ -3633,16 +4195,6 @@
         }
       }
     },
-    "assistant.photos.error.totalTooLarge" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos together must be 40 MiB or smaller."
-          }
-        }
-      }
-    },
     "assistant.photos.error.unreadable" : {
       "localizations" : {
         "en" : {
@@ -3659,26 +4211,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photo %lld of %lld"
-          }
-        }
-      }
-    },
-    "assistant.photos.max" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Four photos attached (maximum)."
-          }
-        }
-      }
-    },
-    "assistant.photos.optional" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos (optional)"
           }
         }
       }
@@ -3723,86 +4255,6 @@
         }
       }
     },
-    "assistant.send" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ask assistant"
-          }
-        }
-      }
-    },
-    "assistant.sending" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asking assistant\u2026"
-          }
-        }
-      }
-    },
-    "assistant.startOver" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start over"
-          }
-        }
-      }
-    },
-    "assistant.startOver.confirm" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard this conversation?"
-          }
-        }
-      }
-    },
-    "assistant.startOver.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The conversation and any draft will be discarded. This does not change your diary."
-          }
-        }
-      }
-    },
-    "assistant.status.disabled.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This server has not enabled AI food drafting. You can create the food manually."
-          }
-        }
-      }
-    },
-    "assistant.status.disabled.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI drafting is unavailable"
-          }
-        }
-      }
-    },
-    "assistant.status.failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't check assistant availability."
-          }
-        }
-      }
-    },
     "assistant.status.loading" : {
       "localizations" : {
         "en" : {
@@ -3819,26 +4271,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try again"
-          }
-        }
-      }
-    },
-    "assistant.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI food draft"
-          }
-        }
-      }
-    },
-    "assistant.transcript.assistant" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assistant"
           }
         }
       }
@@ -4109,46 +4541,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No food found for that barcode."
-          }
-        }
-      }
-    },
-    "barcode.nutrient.carbs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carbs"
-          }
-        }
-      }
-    },
-    "barcode.nutrient.energy" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Energy"
-          }
-        }
-      }
-    },
-    "barcode.nutrient.fat" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fat"
-          }
-        }
-      }
-    },
-    "barcode.nutrient.protein" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protein"
           }
         }
       }
@@ -5865,6 +6257,16 @@
         }
       }
     },
+    "library.adHoc.keepsBarcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving the food also keeps barcode %@, so your next scan finds it."
+          }
+        }
+      }
+    },
     "library.adHoc.saveToFoods" : {
       "localizations" : {
         "en" : {
@@ -5971,16 +6373,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unit"
-          }
-        }
-      }
-    },
-    "library.createWithAI" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create with AI"
           }
         }
       }
@@ -6105,16 +6497,6 @@
         }
       }
     },
-    "library.editor.review.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review custom food"
-          }
-        }
-      }
-    },
     "library.editor.serving.remove" : {
       "localizations" : {
         "en" : {
@@ -6211,16 +6593,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add"
-          }
-        }
-      }
-    },
-    "library.assistant.prefillFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The assistant draft could not be applied. Review the fields."
           }
         }
       }

@@ -12,6 +12,7 @@
   --ui-motion-standard: 180ms;
   --ui-motion-surface: 220ms;
   --ui-motion-shimmer: 1.2s;
+  --ui-bottom-nav: 56px;
   /* Document-level defaults belong in CSS so the HTML shell stays minimal. */
   color-scheme: light;
   color: #1b1f1d;
@@ -229,8 +230,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
   min-height: 44px;
+  padding: 0 var(--ui-space-20);
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--ui-accent);
@@ -262,6 +263,12 @@ body {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+
+.ui-chat-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .photo-capture-label:focus-within {
@@ -952,6 +959,42 @@ body {
     opacity: 0;
     transform: translate(14px, -30px) scale(1.15);
   }
+}
+
+/* Sticky page parts
+   Doubled classes: elm-ui appends its own single-class layout rules, which set
+   `position: relative`, after this stylesheet. Sticky keeps each one inside its
+   own pane when two panes scroll side by side. `margin-top: auto` stands in for
+   `Element.alignBottom`, which wraps the element in a box too small to stick in;
+   it is important because elm-ui's column spacing sets a more specific margin. */
+.ui-floating.ui-floating {
+  margin-top: auto !important;
+  position: sticky;
+  z-index: 5;
+  bottom: calc(var(--ui-space-20) + env(safe-area-inset-bottom));
+}
+
+.ui-floating--above-nav.ui-floating--above-nav {
+  bottom: calc(var(--ui-bottom-nav) + var(--ui-space-20) + env(safe-area-inset-bottom));
+}
+
+.ui-floating-button {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+.ui-chat-composer.ui-chat-composer {
+  margin-top: auto !important;
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+}
+
+.ui-chat-composer--above-nav.ui-chat-composer--above-nav {
+  bottom: var(--ui-bottom-nav);
+}
+
+.ui-chat-text {
+  overflow-wrap: anywhere;
 }
 
 /* Motion accessibility

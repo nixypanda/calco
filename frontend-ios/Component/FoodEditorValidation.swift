@@ -289,6 +289,8 @@ public struct CustomFoodFormValues: Equatable, Sendable {
     public var defaultUnit: String = ""
     public var servings: [CustomFoodServingInput] = []
     public var nutrientEditor: NutrientEditorState
+    public var sourceURL: String?
+    public var barcode: String?
     public static func parseCategories(_ text: String) -> [String] {
         var seen = Set<String>()
         var values: [String] = []
@@ -369,6 +371,8 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                     )
                 },
                 servings: servingWrites,
+                sourceURL: sourceURL,
+                barcode: barcode,
             ),
         )
     }
@@ -563,6 +567,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         portionWeightText: String,
         categoriesText: String,
         servings: [CustomFoodServingInput],
+        barcode: String? = nil,
     ) -> Result<CustomFoodWriteRequest, AdHocLogFormError> {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return .failure(.nameRequired) }
@@ -649,6 +654,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 defaultUnit: trimmedUnit,
                 nutrients: per100g,
                 servings: resultingServings,
+                barcode: barcode,
             ),
         )
     }

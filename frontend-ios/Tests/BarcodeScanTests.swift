@@ -76,6 +76,21 @@ final class BarcodeScanTests {
         }
     }
 
+    @Test func aCaptureOnlyScanHandsOverTheNumberWithoutLookingItUp() async {
+        let store = TestStore(initialState: BarcodeScan.State(sessionGeneration: 7, onlyCaptures: true)) {
+            BarcodeScan()
+        } withDependencies: {
+            $0.barcodeClient = BarcodeClient { _ in
+                Issue.record("Only the number is wanted")
+                throw BarcodeServiceError.networkUnavailable
+            }
+        }
+        store.exhaustivity = .off
+        await store.send(.barcodeChanged(code))
+        await store.send(.lookupSubmitted)
+        await store.receive(\.delegate, .captured(code))
+    }
+
     @Test func deniedCameraStillAllowsTypedLookupAndExplicitRetry() async {
         let code = code
         let calls = LockIsolated(0)

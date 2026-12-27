@@ -97,70 +97,36 @@ class MockContractTests(unittest.TestCase):
             error.close()
             return result
 
-    def multipart_draft(
+    def chat(
         self,
-        purpose: str,
-        text: str = "draft this food",
-        photos: list[tuple[str, str, bytes]] | None = None,
+        turn: dict | None = None,
+        photos: list[tuple[str, bytes]] = (),
     ) -> tuple[int, dict, object]:
         boundary = "contract-boundary-" + uuid.uuid4().hex
-        conversation = json.dumps(
-            {
-                "purpose": purpose,
-                "turns": [{"role": "user", "text": text}],
-            }
-        )
-        chunks = [
-            (
-                f"--{boundary}\r\n"
-                'Content-Disposition: form-data; name="conversation"\r\n'
-                "Content-Type: application/json\r\n\r\n"
-                f"{conversation}\r\n"
-            ).encode()
-        ]
-        for filename, content_type, data in photos or []:
-            chunks.append(
-                (
-                    f"--{boundary}\r\n"
-                    f'Content-Disposition: form-data; name="photos"; filename="{filename}"\r\n'
-                    f"Content-Type: {content_type}\r\n\r\n"
-                ).encode()
-            )
-            chunks.append(data)
-            chunks.append(b"\r\n")
-        chunks.append(f"--{boundary}--\r\n".encode())
+        request = json.dumps({
+            "conversation_id": str(uuid.uuid4()),
+            "turns": [{"role": "user", "text": "two rotis", **(turn or {})}],
+            "today": "2026-11-19",
+            "card": None,
+        })
+        parts = [(
+            'Content-Disposition: form-data; name="request"\r\n'
+            "Content-Type: application/json",
+            request.encode(),
+        )]
+        parts += [(
+            f'Content-Disposition: form-data; name="photos"; filename="photo-{index}.jpg"\r\n'
+            f"Content-Type: {content_type}",
+            data,
+        ) for index, (content_type, data) in enumerate(photos)]
+        body = b"".join(
+            f"--{boundary}\r\n{headers}\r\n\r\n".encode() + data + b"\r\n"
+            for headers, data in parts
+        ) + f"--{boundary}--\r\n".encode()
         return self.request_raw(
             "POST",
-            "/api/ai/custom-food/draft",
-            b"".join(chunks),
-            f"multipart/form-data; boundary={boundary}",
-        )
-
-    def multipart_raw(self, parts: list[tuple[str, bytes]]) -> tuple[int, dict, object]:
-        boundary = "contract-boundary-" + uuid.uuid4().hex
-        conversation = json.dumps(
-            {
-                "purpose": "custom_food",
-                "turns": [{"role": "user", "text": "draft this food"}],
-            }
-        )
-        chunks = [
-            (
-                f"--{boundary}\r\n"
-                'Content-Disposition: form-data; name="conversation"\r\n'
-                "Content-Type: application/json\r\n\r\n"
-                f"{conversation}\r\n"
-            ).encode()
-        ]
-        for headers, data in parts:
-            chunks.append(f"--{boundary}\r\n{headers}\r\n\r\n".encode())
-            chunks.append(data)
-            chunks.append(b"\r\n")
-        chunks.append(f"--{boundary}--\r\n".encode())
-        return self.request_raw(
-            "POST",
-            "/api/ai/custom-food/draft",
-            b"".join(chunks),
+            "/api/ai/chat",
+            body,
             f"multipart/form-data; boundary={boundary}",
         )
 
@@ -475,318 +441,54 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(state["meal_delete_attempts"], 0)
         self.assertEqual(state["meal_delete_count"], 0)
 
-    def test_assistant_status_and_multipart_drafts_are_purpose_exact(self) -> None:
-        status, payload, _ = self.request(
-            "GET",
-            "/api/ai/food-assistant/status",
-        )
-        self.assertEqual(status, 200)
-        self.assertFalse(payload["enabled"])
+    def test_assistant_status_follows_reset_flags(self) -> None:
+        for flags in ({}, {"assistant_enabled": True, "assistant_supports_images": True}):
+            self.reset_and_login({"today": "2026-11-19", **flags})
+            status, payload, _ = self.request("GET", "/api/ai/status")
+            self.assertEqual(status, 200)
+            self.assertIs(payload["enabled"], bool(flags))
+            self.assertIs(payload["supports_images"], bool(flags))
 
-        reset = self.request(
-            "POST",
-            "/__qa/reset",
-            {"today": "2026-11-19", "assistant_enabled": True},
-        )
-        self.assertEqual(reset[0], 200)
-        self.login()
-        status, payload, _ = self.request(
-            "GET",
-            "/api/ai/food-assistant/status",
-        )
-        self.assertEqual(status, 200)
-        self.assertTrue(payload["enabled"])
-
-        status, draft, _ = self.multipart_draft("custom_food")
-        self.assertEqual(status, 200)
-        self.assertEqual(draft["status"], "draft_ready")
-        self.assertIsNone(draft["suggested_log"])
-        amounts = {
-            row["code"]: row["amount_per_100g"]
-            for row in draft["draft"]["nutrients"]
-        }
-        self.assertEqual(
-            amounts,
-            {
-                "ENERGY_KCAL": "380",
-                "PROTEIN_G": "13.5",
-                "CARBS_G": "60.25",
-                "FAT_G": "7.5",
-            },
-        )
-        self.assertEqual(
-            draft["draft"]["servings"],
-            [{"unit": "bowl", "grams_per_unit": "40"}],
-        )
-        self.assertFalse(draft["warnings"] == [])
-
-        status, ad_hoc, _ = self.multipart_draft("ad_hoc_log")
-        self.assertEqual(status, 200)
-        self.assertEqual(
-            ad_hoc["suggested_log"],
-            {"amount": "1", "unit": "bowl", "total_weight_grams": "40"},
-        )
-        state = self.request("GET", "/__qa/state")[1]
-        self.assertEqual(state["assistant_draft_request_count"], 2)
-        self.assertEqual(state["assistant_last_purpose"], "ad_hoc_log")
-        self.assertEqual(state["custom_food_create_count"], 0)
-        self.assertEqual(state["log_post_attempts"], 0)
-
-    def test_assistant_supports_images_follows_reset_flag(self) -> None:
-        self.reset_and_login({"today": "2026-11-19", "assistant_enabled": True})
-        status, payload, _ = self.request("GET", "/api/ai/food-assistant/status")
-        self.assertEqual(status, 200)
-        self.assertIs(payload["enabled"], True)
-        self.assertIs(payload["supports_images"], False)
-        state = self.state()
-        self.assertIs(state["assistant_supports_images"], False)
-        self.assertEqual(state["assistant_photo_parts"], 0)
-
-        reset = self.request(
-            "POST",
-            "/__qa/reset",
-            {
-                "today": "2026-11-19",
-                "assistant_enabled": True,
-                "assistant_supports_images": True,
-            },
-        )
-        self.assertEqual(reset[0], 200)
-        self.login()
-        status, payload, _ = self.request("GET", "/api/ai/food-assistant/status")
-        self.assertEqual(status, 200)
-        self.assertIs(payload["enabled"], True)
-        self.assertIs(payload["supports_images"], True)
-        self.assertIs(self.state()["assistant_supports_images"], True)
-
-        self.reset_and_login({"today": "2026-11-19", "assistant_enabled": True})
-        status, payload, _ = self.request("GET", "/api/ai/food-assistant/status")
-        self.assertEqual(status, 200)
-        self.assertIs(payload["supports_images"], False)
-
-    def test_assistant_draft_accepts_and_records_photo_parts(self) -> None:
+    def test_chat_proposes_a_card_and_records_photos_without_writing(self) -> None:
         self.reset_and_login({
             "today": "2026-11-19",
             "assistant_enabled": True,
             "assistant_supports_images": True,
         })
-        status, draft, _ = self.multipart_draft(
-            "custom_food",
-            photos=[
-                ("photo-1.jpg", "image/jpeg", b"\xff\xd8\xff\xe0jpeg-one"),
-                ("photo-2.jpg", "image/jpeg", b"\xff\xd8\xff\xe0jpeg-two"),
-            ],
-        )
+        photos = [("image/jpeg", b"\xff\xd8\xff\xe0one\r\n"), ("image/png", b"\x89PNG")]
+        status, reply, _ = self.chat(photos=photos)
         self.assertEqual(status, 200)
-        self.assertEqual(draft["status"], "draft_ready")
-        self.assertEqual(draft["draft"]["name"], "Native QA AI Oats")
-        amounts = {
-            row["code"]: row["amount_per_100g"]
-            for row in draft["draft"]["nutrients"]
-        }
-        self.assertEqual(
-            amounts,
-            {
-                "ENERGY_KCAL": "380",
-                "PROTEIN_G": "13.5",
-                "CARBS_G": "60.25",
-                "FAT_G": "7.5",
-            },
-        )
-        self.assertEqual(
-            draft["draft"]["servings"],
-            [{"unit": "bowl", "grams_per_unit": "40"}],
-        )
-        self.assertEqual(
-            draft["assistant_message"],
-            "Fixture draft ready for explicit Library review.",
-        )
+        self.assertEqual([log["id"] for log in reply["card"]["logs"]], ["log_1", "log_2"])
         state = self.state()
-        self.assertEqual(state["assistant_draft_request_count"], 1)
-        self.assertEqual(state["assistant_last_purpose"], "custom_food")
-        self.assertEqual(state["assistant_photo_parts"], 2)
+        self.assertEqual(state["assistant_chat_request_count"], 1)
+        self.assertEqual(state["assistant_photo_bytes"], [data.hex() for _, data in photos])
         self.assertEqual(state["custom_food_create_count"], 0)
         self.assertEqual(state["log_post_attempts"], 0)
 
-        status, text_only, _ = self.multipart_draft("custom_food")
+        status, reply, _ = self.chat({"text": "", "barcode": "99999999"})
         self.assertEqual(status, 200)
-        self.assertEqual(text_only["status"], "draft_ready")
-        state = self.state()
-        self.assertEqual(state["assistant_draft_request_count"], 2)
-        self.assertEqual(state["assistant_photo_parts"], 0)
-        self.assertEqual(state["assistant_photo_bytes"], [])
-        self.assertEqual(state["assistant_last_purpose"], "custom_food")
+        self.assertIsNone(reply["card"])
+        self.assertEqual(self.state()["assistant_last_barcode"], "99999999")
 
-        status, four, _ = self.multipart_draft(
-            "custom_food",
-            photos=[
-                (
-                    f"photo-{index}.jpg",
-                    "image/jpeg",
-                    b"\xff\xd8\xff\xe0four-" + bytes([index]),
-                )
-                for index in range(1, 5)
-            ],
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(four["status"], "draft_ready")
-        self.assertEqual(self.state()["assistant_photo_parts"], 4)
-
-        status, mixed, _ = self.multipart_draft(
-            "custom_food",
-            photos=[
-                ("photo-1.png", "image/png", b"\x89PNG\r\n\x1a\npng"),
-                ("photo-2.webp", "image/webp", b"RIFF\x00\x00\x00\x00WEBP"),
-            ],
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(mixed["status"], "draft_ready")
-        self.assertEqual(self.state()["assistant_photo_parts"], 2)
-
-        crlf_photos = [
-            b"\xff\xd8\xff\xe0trailing-crlf\r\n",
-            b"\xff\xd8\xff\xe0embedded\r\nmiddle\n",
-        ]
-        status, binary, _ = self.multipart_draft(
-            "custom_food",
-            photos=[
-                ("photo-1.jpg", "image/jpeg", crlf_photos[0]),
-                ("photo-2.jpg", "image/jpeg", crlf_photos[1]),
-            ],
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(binary["status"], "draft_ready")
-        state = self.state()
-        self.assertEqual(state["assistant_photo_parts"], 2)
-        self.assertEqual(
-            state["assistant_photo_bytes"],
-            [data.hex() for data in crlf_photos],
-        )
-
-    def test_assistant_draft_rejects_bad_photo_parts_without_counting_request(self) -> None:
-        self.reset_and_login({
-            "today": "2026-11-19",
-            "assistant_enabled": True,
-            "assistant_supports_images": True,
-        })
-        valid_headers = (
-            'Content-Disposition: form-data; name="photos"; filename="photo-1.jpg"\r\n'
-            "Content-Type: image/jpeg"
-        )
-        five_photos = [
-            (
-                'Content-Disposition: form-data; name="photos"; '
-                f'filename="photo-{index}.jpg"\r\nContent-Type: image/jpeg',
-                b"\xff\xd8\xff\xe0photo",
-            )
-            for index in range(1, 6)
-        ]
+    def test_chat_rejects_bad_photos_without_counting_the_request(self) -> None:
+        photo = ("image/jpeg", b"\xff\xd8\xff\xe0photo")
         cases = [
-            (five_photos, "too_many_photos"),
-            ([(valid_headers.replace("image/jpeg", "image/heic"), b"\xff\xd8\xff\xe0photo")],
-             "photo_unsupported_type"),
-            ([(valid_headers.replace("image/jpeg", "text/plain"), b"\xff\xd8\xff\xe0photo")],
-             "photo_unsupported_type"),
-            ([(
-                'Content-Disposition: form-data; name="photos"; filename="photo-1.jpg"',
-                b"\xff\xd8\xff\xe0photo",
-            )], "photo_type_required"),
-            ([(
-                'Content-Disposition: form-data; name="photos"\r\nContent-Type: image/jpeg',
-                b"\xff\xd8\xff\xe0photo",
-            )], "photo_file_required"),
-            ([(valid_headers, b"")], "photo_empty"),
+            (True, [photo] * 9, "too_many_photos"),
+            (True, [("image/heic", photo[1])], "photo_unsupported_type"),
+            (True, [("image/jpeg", b"")], "photo_empty"),
+            (False, [photo], "photos_not_supported"),
         ]
-        for parts, code in cases:
+        for supports_images, photos, code in cases:
             with self.subTest(code=code):
-                status, payload, _ = self.multipart_raw(parts)
+                self.reset_and_login({
+                    "today": "2026-11-19",
+                    "assistant_enabled": True,
+                    "assistant_supports_images": supports_images,
+                })
+                status, payload, _ = self.chat(photos=photos)
                 self.assertEqual(status, 400)
                 self.assertEqual(payload["error"]["code"], code)
-                state = self.state()
-                self.assertEqual(state["assistant_draft_request_count"], 0)
-                self.assertEqual(state["assistant_photo_parts"], 0)
-                self.assertEqual(state["custom_food_create_count"], 0)
-
-        status, _, _ = self.multipart_draft(
-            "custom_food",
-            photos=[("photo-1.jpg", "image/jpeg", b"\xff\xd8\xff\xe0valid")],
-        )
-        self.assertEqual(status, 200)
-        state = self.state()
-        self.assertEqual(state["assistant_draft_request_count"], 1)
-        self.assertEqual(state["assistant_photo_parts"], 1)
-
-        # A rejected request must leave the last accepted request's counters
-        # untouched (gap3-tests.md §0.7); use a different purpose so a leak
-        # would be visible in assistant_last_purpose too.
-        status, payload, _ = self.multipart_draft(
-            "ad_hoc_log",
-            photos=[("photo-bad.heic", "image/heic", b"\xff\xd8\xff\xe0bad")],
-        )
-        self.assertEqual(status, 400)
-        self.assertEqual(payload["error"]["code"], "photo_unsupported_type")
-        state = self.state()
-        self.assertEqual(state["assistant_draft_request_count"], 1)
-        self.assertEqual(state["assistant_photo_parts"], 1)
-        self.assertEqual(state["assistant_last_purpose"], "custom_food")
-        self.assertEqual(
-            state["assistant_photo_bytes"],
-            [b"\xff\xd8\xff\xe0valid".hex()],
-        )
-
-        self.reset_and_login({"today": "2026-11-19", "assistant_enabled": True})
-        status, payload, _ = self.multipart_draft(
-            "custom_food",
-            photos=[("photo-1.jpg", "image/jpeg", b"\xff\xd8\xff\xe0valid")],
-        )
-        self.assertEqual(status, 400)
-        self.assertEqual(payload["error"]["code"], "photos_not_supported")
-        state = self.state()
-        self.assertEqual(state["assistant_draft_request_count"], 0)
-        self.assertEqual(state["assistant_photo_parts"], 0)
-
-        boundary = "contract-boundary-extra-field"
-        conversation = json.dumps({
-            "purpose": "custom_food",
-            "turns": [{"role": "user", "text": "draft this food"}],
-        })
-        body = (
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="conversation"\r\n'
-            "Content-Type: application/json\r\n\r\n"
-            f"{conversation}\r\n"
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="unknown"\r\n\r\n'
-            "ignored\r\n"
-            f"--{boundary}--\r\n"
-        ).encode()
-        status, payload, _ = self.request_raw(
-            "POST",
-            "/api/ai/custom-food/draft",
-            body,
-            f"multipart/form-data; boundary={boundary}",
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(payload["status"], "draft_ready")
-
-    def test_assistant_draft_does_not_enforce_photo_size_limits(self) -> None:
-        # The mock has no 15 MiB per-photo / 40 MiB total enforcement, so no QA
-        # journey can exercise the photo_too_large / photos_too_large mapping.
-        self.reset_and_login({
-            "today": "2026-11-19",
-            "assistant_enabled": True,
-            "assistant_supports_images": True,
-        })
-        oversized = b"\xff\xd8\xff\xe0" + b"\x00" * (15 * 1024 * 1024)
-        status, draft, _ = self.multipart_draft(
-            "custom_food",
-            photos=[("photo-1.jpg", "image/jpeg", oversized)],
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(draft["status"], "draft_ready")
-        state = self.state()
-        self.assertEqual(state["assistant_photo_parts"], 1)
-        self.assertEqual(len(state["assistant_photo_bytes"][0]), len(oversized) * 2)
+                self.assertEqual(self.state()["assistant_chat_request_count"], 0)
 
     def test_meal_crud_is_faithful(self) -> None:
         def assert_saved_meal(expected: dict) -> None:

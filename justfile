@@ -249,7 +249,7 @@ test-frontend-ios *ARGS:
 test-frontend-ios-ui +ARGS:
     python3 frontend-ios/scripts/ui_test.py "$@"
 
-# Run native critical UI journeys on the iPhone mini and iPad Air in parallel.
+# Run native critical UI journeys on the iPhone mini, then the iPad Air.
 [positional-arguments]
 test-frontend-ios-ui-all *ARGS:
     python3 frontend-ios/scripts/ui_test.py ios:mini ipados:air "$@"

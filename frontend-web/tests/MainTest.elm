@@ -11,7 +11,6 @@ is asserted deterministically inside that property, not as a separate example.
 import Api.Client as Client
 import Chrome
 import Data.Auth as Auth exposing (LoginSession, Session(..))
-import Data.MealSlot exposing (MealSlot(..))
 import Data.Route exposing (Route(..))
 import Element exposing (DeviceClass(..), Orientation(..))
 import Expect exposing (Expectation)
@@ -43,10 +42,6 @@ tests =
         , describe "viewport classification"
             [ viewportBreakpoint
             , viewportResizeIsSemantic
-            ]
-        , describe "normalizeChromeNavigation"
-            [ genericSearchNavigation
-            , navigationIsUnchangedOtherwise
             ]
         , describe "theme menu focus" [ themeMenuFocusFollowsExplicitClose ]
         , describe "environment derivation" [ environmentComesFromCanonicalState ]
@@ -193,39 +188,6 @@ viewportResizeIsSemantic =
                         |> Expect.equal (Just NarrowViewport)
                 ]
                 ()
-
-
-genericSearchNavigation : Test
-genericSearchNavigation =
-    fuzz routeFuzzer
-        "a generic food search inherits a date only from a dated diary page"
-        (\current ->
-            let
-                expected : Route
-                expected =
-                    case current of
-                        DiaryDay (Just date) _ ->
-                            FoodSearch (Just date) Nothing
-
-                        _ ->
-                            FoodSearch Nothing Nothing
-            in
-            Main.normalizeChromeNavigation current (FoodSearch Nothing Nothing)
-                |> Expect.equal expected
-        )
-
-
-{-| The converse half of the rewrite law: every target other than the generic
-`FoodSearch Nothing Nothing` is left untouched, whatever the current route.
--}
-navigationIsUnchangedOtherwise : Test
-navigationIsUnchangedOtherwise =
-    fuzz2 routeFuzzer
-        navigableTarget
-        "navigation is unchanged unless a dated diary page targets a generic search"
-        (\current target ->
-            Main.normalizeChromeNavigation current target |> Expect.equal target
-        )
 
 
 {-| Escape and a preference choice remove the focused menu row, so focus must
@@ -643,32 +605,6 @@ scrollEnv class =
 scrollOn : DeviceClass -> Route -> Page.Model -> Bool
 scrollOn class route page =
     Main.rendersOnePane (scrollEnv class) route page
-
-
-{-| Any target except the generic `FoodSearch Nothing Nothing`, which is the one
-route a chrome navigation rewrites. Mapping the excluded case avoids
-`Fuzz.filter` retries and keeps the law total.
--}
-navigableTarget : Fuzzer Route
-navigableTarget =
-    Fuzz.oneOf
-        [ routeFuzzer
-            |> Fuzz.map
-                (\target ->
-                    case target of
-                        FoodSearch Nothing Nothing ->
-                            FoodSearch Nothing (Just Lunch)
-
-                        _ ->
-                            target
-                )
-        , Fuzz.map (\slot -> FoodSearch Nothing (Just slot)) FuzzSupport.mealSlot
-        ]
-
-
-routeFuzzer : Fuzzer Route
-routeFuzzer =
-    Fuzz.oneOf [ FuzzSupport.route, Fuzz.constant NotFound ]
 
 
 widthFuzzer : Fuzzer Int

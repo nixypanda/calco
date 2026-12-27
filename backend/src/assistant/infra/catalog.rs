@@ -51,10 +51,8 @@ impl FoodVocabularyPort for CatalogVocabularyAdapter {
                 kind,
             })
             .collect();
-        let default_units = serving_units.clone();
         Ok(FoodVocabulary {
             nutrients,
-            default_units,
             serving_units,
             required_nutrient_codes: self.catalog.required_custom_food_nutrient_codes(),
         })
@@ -66,6 +64,7 @@ impl FoodDraftAcceptancePort for CatalogVocabularyAdapter {
     async fn validate_draft(&self, draft: &FoodDraft) -> Result<(), AssistantError> {
         let input = CustomProductBuilder::new(draft.name())
             .brand(draft.brand().map(str::to_owned))
+            .barcode(draft.barcode().map(str::to_owned))
             .categories(draft.categories().to_vec())
             .optional_default_portion(
                 draft.default_quantity(),

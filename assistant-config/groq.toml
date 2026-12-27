@@ -1,4 +1,4 @@
-# Local AI food-assistant configuration for Groq's free plan.
+# Local AI chat configuration for Groq's free plan.
 # Replace the contents of groq-api-key with your Groq API key.
 
 [assistant]

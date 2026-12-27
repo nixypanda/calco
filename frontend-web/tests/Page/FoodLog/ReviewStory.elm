@@ -2,8 +2,6 @@ module Page.FoodLog.ReviewStory exposing
     ( catalog
     , day
     , fillNutrients
-    , gram
-    , serving
     , units
     )
 

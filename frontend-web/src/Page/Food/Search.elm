@@ -10,6 +10,7 @@ module Page.Food.Search exposing
     , contentView
     , init
     , isBusy
+    , isScanning
     , retarget
     , skeletonView
     , update
@@ -31,7 +32,6 @@ import Element.Background as Background
 import Element.Border as Border
 import Element.Font as Font
 import Element.Input as Input
-import Html exposing (Html)
 import Html.Attributes
 import Html.Events
 import I18n
@@ -57,6 +57,7 @@ import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
+import View.BarcodeScanner as BarcodeScanner
 import View.Product
 import View.Search as SearchView
 
@@ -179,6 +180,11 @@ isBusy _ =
     False
 
 
+isScanning : Model -> Bool
+isScanning model =
+    model.barcodeScanner == ScannerStarting || model.barcodeScanner == ScannerActive
+
+
 retarget : Maybe LocalDate -> Maybe MealSlot -> Model -> ( Model, Bool )
 retarget date mealSlot model =
     if model.date == date && model.mealSlot == mealSlot then
@@ -230,7 +236,6 @@ type Msg
     | ClearRecentAdded String Ticket
     | ResultClicked String
     | CreateAdHocLogClicked
-    | CreateAiLogClicked
     | RetrySearchClicked
     | RetryRecentsClicked
     | RetryBarcodeClicked
@@ -700,10 +705,19 @@ update msg model =
             ( model, Cmd.none, Navigate (FoodShow id model.date model.mealSlot Nothing) )
 
         CreateAdHocLogClicked ->
-            ( model, Cmd.none, Navigate (AdHocLogCreate model.date model.mealSlot) )
+            ( model
+            , Cmd.none
+            , Navigate
+                (AdHocLogCreate model.date
+                    model.mealSlot
+                    (if model.scope == Barcode then
+                        Text.blankToMaybe model.barcodeQuery
 
-        CreateAiLogClicked ->
-            ( model, Cmd.none, Navigate (AiLogCreate model.date model.mealSlot) )
+                     else
+                        Nothing
+                    )
+                )
+            )
 
         RetrySearchClicked ->
             retrySearch model
@@ -1156,28 +1170,16 @@ adHocLogView env =
     Surface.formSection env.theme
         (I18n.t env.language TidFoodSearchAdHocTitle)
         [ Typography.mutedParagraph env.theme (I18n.t env.language TidFoodSearchAdHocDescription)
-        , Button.wrappingRow
-            [ Button.textButton env.device
-                env.theme
-                { tone = Button.Primary
-                , width = Button.FullWidth
-                , label = I18n.t env.language TidTitleCreateWithAi
-                , onPress = CreateAiLogClicked
-                , submitState = Just Button.Idle
-                , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
-                , trailing = Nothing
-                }
-            , Button.textButton env.device
-                env.theme
-                { tone = Button.Ghost
-                , width = Button.FullWidth
-                , label = I18n.t env.language TidFoodSearchEnterManually
-                , onPress = CreateAdHocLogClicked
-                , submitState = Just Button.Idle
-                , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
-                , trailing = Nothing
-                }
-            ]
+        , Button.textButton env.device
+            env.theme
+            { tone = Button.Ghost
+            , width = Button.FullWidth
+            , label = I18n.t env.language TidFoodSearchEnterManually
+            , onPress = CreateAdHocLogClicked
+            , submitState = Just Button.Idle
+            , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
+            , trailing = Nothing
+            }
         ]
 
 
@@ -1315,73 +1317,10 @@ barcodeScannerStateView env scanner =
             [ Feedback.errorBanner env.theme message ]
 
         ScannerStarting ->
-            [ barcodeScannerPreview env.theme (I18n.t env.language TidFoodSearchStartingCamera) ]
+            [ BarcodeScanner.preview env.theme (I18n.t env.language TidFoodSearchStartingCamera) ]
 
         ScannerActive ->
-            [ barcodeScannerPreview env.theme (I18n.t env.language TidFoodSearchCenterBarcode) ]
-
-
-barcodeScannerPreview : Theme -> String -> Element Msg
-barcodeScannerPreview theme caption =
-    Element.column
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space8
-        , Element.padding DesignTokens.space8
-        , Background.color theme.card
-        , Border.width 1
-        , Border.color theme.divider
-        , Border.rounded DesignTokens.radiusCard
-        ]
-        [ Element.el
-            [ Element.width Element.fill
-            , Element.height (Element.px 380)
-            , Border.rounded DesignTokens.radiusCard
-            , Element.clip
-            , Background.color theme.mediaBackdrop
-            , Element.inFront (barcodeScannerGuide theme)
-            ]
-            (Element.html barcodeScannerVideo)
-        , Typography.mutedCaptionParagraph theme caption
-        ]
-
-
-barcodeScannerGuide : Theme -> Element Msg
-barcodeScannerGuide theme =
-    Element.el
-        [ Element.width Element.fill
-        , Element.height Element.fill
-        , Element.paddingXY DesignTokens.space16 0
-        ]
-        (Element.el
-            [ Element.centerY
-            , Element.width Element.fill
-            , Element.height (Element.px 96)
-            , Border.rounded DesignTokens.radiusControl
-            , Border.color theme.accent
-            , Border.widthEach { top = 2, right = 0, bottom = 2, left = 0 }
-            ]
-            Element.none
-        )
-
-
-barcodeScannerVideo : Html Msg
-barcodeScannerVideo =
-    Html.video
-        [ Html.Attributes.id barcodeScannerVideoId
-        , Html.Attributes.attribute "autoplay" ""
-        , Html.Attributes.attribute "playsinline" ""
-        , Html.Attributes.attribute "muted" ""
-        , Html.Attributes.style "display" "block"
-        , Html.Attributes.style "width" "100%"
-        , Html.Attributes.style "height" "100%"
-        , Html.Attributes.style "object-fit" "contain"
-        ]
-        []
-
-
-barcodeScannerVideoId : String
-barcodeScannerVideoId =
-    "calco-barcode-scanner-video"
+            [ BarcodeScanner.preview env.theme (I18n.t env.language TidFoodSearchCenterBarcode) ]
 
 
 scopeControl : Env -> SearchScope -> Element Msg

@@ -51,8 +51,3 @@ public struct DiaryMutationDelivery: Equatable, Sendable {
         logs = []
     }
 }
-
-public enum AssistantDraftPurpose: String, Codable, Equatable, Sendable {
-    case customFood = "custom_food"
-    case adHocLog = "ad_hoc_log"
-}

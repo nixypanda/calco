@@ -11,10 +11,10 @@ use crate::assistant::app::{
     FoodImageLimits, FoodImageSanitizer, FoodPhotoMimeType, ImageError, SanitizedFoodPhoto,
 };
 
-pub const MAX_FOOD_PHOTOS: usize = 4;
+pub const MAX_FOOD_PHOTOS: usize = 8;
 pub const MAX_FOOD_PHOTO_BYTES: usize = 15 * 1024 * 1024;
 pub const MAX_FOOD_PHOTO_TOTAL_BYTES: usize = 40 * 1024 * 1024;
-pub const MAX_FOOD_PHOTO_DIMENSION: u32 = 2_048;
+pub const MAX_FOOD_PHOTO_DIMENSION: u32 = 1_600;
 pub const MAX_FOOD_PHOTO_PIXELS: u64 = 50_000_000;
 const MAX_DECODE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_CONCURRENT_DECODES: usize = 1;

@@ -121,7 +121,7 @@ Implementation details live in [backend.md](backend.md) and
 - [x] Add image support to the food assistant so that users can provide food or
       nutrition-label photos as context when drafting a custom food. Image input
       must remain review-before-write and must not create catalog data by itself.
-- [ ] When a barcode is absent from both the local catalog and OFF, let the user
+- [x] When a barcode is absent from both the local catalog and OFF, let the user
       photograph the product's nutrition table. Use the image to prepare a
       custom-food draft, require the user to review and correct the extracted
       values, and create the food in the database only after explicit

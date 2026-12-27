@@ -89,6 +89,9 @@ type alias NutrientListResponse =
     { items : List NutrientItem }
 
 
+{-| `expectedUpdatedAt` makes an update fail with a 409 when the food changed
+after it was read.
+-}
 type alias CreateFoodRequest =
     { name : String
     , brand : Maybe String
@@ -97,6 +100,9 @@ type alias CreateFoodRequest =
     , defaultUnit : Maybe String
     , nutrients : List CreateFoodNutrientRequest
     , servings : List CreateFoodServingRequest
+    , sourceUrl : Maybe String
+    , barcode : Maybe String
+    , expectedUpdatedAt : Maybe String
     }
 
 
@@ -247,14 +253,24 @@ categorySuggestionPath request =
 createFoodRequestEncoder : CreateFoodRequest -> Encode.Value
 createFoodRequestEncoder request =
     Encode.object
-        [ ( "name", Encode.string request.name )
-        , ( "brand", Json.maybe Encode.string request.brand )
-        , ( "categories", Encode.list Encode.string request.categories )
-        , ( "default_quantity", Json.maybe Encode.string request.defaultQuantity )
-        , ( "default_unit", Json.maybe Encode.string request.defaultUnit )
-        , ( "nutrients", Encode.list nutrientRequestEncoder request.nutrients )
-        , ( "servings", Encode.list servingRequestEncoder request.servings )
-        ]
+        ([ ( "name", Encode.string request.name )
+         , ( "brand", Json.maybe Encode.string request.brand )
+         , ( "categories", Encode.list Encode.string request.categories )
+         , ( "default_quantity", Json.maybe Encode.string request.defaultQuantity )
+         , ( "default_unit", Json.maybe Encode.string request.defaultUnit )
+         , ( "nutrients", Encode.list nutrientRequestEncoder request.nutrients )
+         , ( "servings", Encode.list servingRequestEncoder request.servings )
+         , ( "source_url", Json.maybe Encode.string request.sourceUrl )
+         , ( "barcode", Json.maybe Encode.string request.barcode )
+         ]
+            ++ (case request.expectedUpdatedAt of
+                    Just updatedAt ->
+                        [ ( "expected_updated_at", Encode.string updatedAt ) ]
+
+                    Nothing ->
+                        []
+               )
+        )
 
 
 nutrientRequestEncoder : CreateFoodNutrientRequest -> Encode.Value
@@ -301,6 +317,7 @@ productDetailDecoder =
         |> Json.andMap (Decode.field "nutrients" (Decode.list nutrientEntryDecoder))
         |> Json.andMap (Decode.field "servings" (Decode.list servingEntryDecoder))
         |> Json.andMap (Decode.field "allowed_units" (Decode.list unitItemDecoder))
+        |> Json.andMap (Decode.field "source_url" (Decode.nullable Decode.string))
 
 
 barcodeLookupResponseDecoder : Decoder BarcodeLookupResponse

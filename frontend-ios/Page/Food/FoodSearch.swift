@@ -52,10 +52,8 @@ public struct FoodSearch {
         case queryChanged(String)
         case searchSubmitted
         case scopeChanged(SearchScopeOption)
-        case updateContext(date: LocalDiaryDate, mealSlot: MealSlot?)
         case appeared
         case categorySuggestionSelected(CategorySuggestion)
-        case adHocCreateWithAITapped
         case adHocEnterManuallyTapped
         case scanTapped
         case scannerCloseRequested
@@ -86,8 +84,9 @@ public struct FoodSearch {
             quantity: NutritionQuantity?,
             generation: UInt64,
         )
-        case createAdHocWithAI(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
-        case enterAdHocManually(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
+        case enterAdHocManually(
+            date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64, barcode: String? = nil,
+        )
         case sessionExpired(generation: UInt64)
     }
 
@@ -109,17 +108,11 @@ public struct FoodSearch {
             case let .scopeChanged(scope):
                 scopeChanged(&state, scope: scope)
 
-            case let .updateContext(date, mealSlot):
-                updateContext(&state, date: date, mealSlot: mealSlot)
-
             case .appeared:
                 appeared(&state)
 
             case let .categorySuggestionSelected(suggestion):
                 categorySuggestionSelected(&state, suggestion: suggestion)
-
-            case .adHocCreateWithAITapped:
-                adHocCreateWithAITapped(&state)
 
             case .adHocEnterManuallyTapped:
                 adHocEnterManuallyTapped(&state)
@@ -219,52 +212,6 @@ public struct FoodSearch {
                     &state,
                     child: \.history,
                     action: .loadRecents,
-                    reducer: historyReducer,
-                    map: { .history($0) },
-                ),
-            )
-        }
-
-        return .merge(effects)
-    }
-
-    private func updateContext(
-        _ state: inout State,
-        date: LocalDiaryDate,
-        mealSlot: MealSlot?,
-    ) -> Effect<Action> {
-        guard state.originDate != date || state.originMealSlot != mealSlot else {
-            return .none
-        }
-
-        var effects: [Effect<Action>] = [Self.stopBarcodeWork(&state)]
-        state.isScannerPresented = false
-        state.pendingScannerRoute = nil
-
-        effects.append(
-            run(
-                &state,
-                child: \.catalog,
-                action: .updateContext(date: date, mealSlot: mealSlot),
-                reducer: catalogReducer,
-                map: { .catalog($0) },
-            ),
-        )
-        effects.append(
-            run(
-                &state,
-                child: \.history,
-                action: .contextChanged(date: date, mealSlot: mealSlot),
-                reducer: historyReducer,
-                map: { .history($0) },
-            ),
-        )
-        if state.catalog.scope.showsRecents {
-            effects.append(
-                run(
-                    &state,
-                    child: \.history,
-                    action: .refreshRecents,
                     reducer: historyReducer,
                     map: { .history($0) },
                 ),
@@ -544,24 +491,12 @@ public struct FoodSearch {
                 shortcuts: [],
                 lookupNote: lookup.lookup.note,
             )
-        case .createWithAI:
-            guard case .notFound = state.barcode.lookup else { return nil }
-            return .createAdHocWithAI(date: date, mealSlot: slot, generation: generation)
         case .enterManually:
-            guard case .notFound = state.barcode.lookup else { return nil }
-            return .enterAdHocManually(date: date, mealSlot: slot, generation: generation)
+            guard case let .notFound(barcode) = state.barcode.lookup else { return nil }
+            return .enterAdHocManually(date: date, mealSlot: slot, generation: generation, barcode: barcode)
         default:
             return nil
         }
-    }
-
-    private func adHocCreateWithAITapped(_ state: inout State) -> Effect<Action> {
-        guard !state.isScannerPresented else { return .none }
-        return .send(.delegate(.createAdHocWithAI(
-            date: state.originDate,
-            mealSlot: state.originMealSlot,
-            generation: state.sessionGeneration,
-        )))
     }
 
     private func adHocEnterManuallyTapped(_ state: inout State) -> Effect<Action> {
@@ -588,22 +523,17 @@ public extension FoodSearch {
     struct Content: View {
         private let store: StoreOf<FoodSearch>
         @Environment(\.scenePhase) private var scenePhase
-        @Environment(\.openURL) private var openURL
-        @SwiftUI.State private var showsInlineScopes: Bool
+        @SwiftUI.State private var showsInlineScopes = false
         @SwiftUI.State private var inlineSearchIsFocused = false
         @SwiftUI.State private var scannerSearchIsFocused = false
-        private let keepsScopesVisible: Bool
         private let onStopBarcode: ((UUID) -> Void)?
         private let scopes = SearchScopeOption.allCases
 
         public init(
             store: StoreOf<FoodSearch>,
-            keepsScopesVisible: Bool = false,
             onStopBarcode: ((UUID) -> Void)? = nil,
         ) {
             self.store = store
-            self.keepsScopesVisible = keepsScopesVisible
-            _showsInlineScopes = SwiftUI.State(initialValue: keepsScopesVisible)
             self.onStopBarcode = onStopBarcode
         }
 
@@ -673,31 +603,9 @@ public extension FoodSearch {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Menu {
-                            Section {
-                                Button {
-                                    dismissSearchKeyboard()
-                                    store.send(.adHocEnterManuallyTapped)
-                                } label: {
-                                    Label(
-                                        String(localized: "foodCreation.manually"),
-                                        systemImage: "square.and.pencil",
-                                    )
-                                }
-                                .accessibilityIdentifier("search.adHoc.enterManually")
-                                Button {
-                                    dismissSearchKeyboard()
-                                    store.send(.adHocCreateWithAITapped)
-                                } label: {
-                                    Label(
-                                        String(localized: "foodCreation.usingAI"),
-                                        systemImage: "sparkles",
-                                    )
-                                }
-                                .accessibilityIdentifier("search.adHoc.createWithAI")
-                            } header: {
-                                Text(String(localized: "foodCreation.customFoodLogTitle"))
-                            }
+                        Button {
+                            dismissSearchKeyboard()
+                            store.send(.adHocEnterManuallyTapped)
                         } label: {
                             Image(systemName: "plus")
                         }
@@ -1219,7 +1127,7 @@ public extension FoodSearch {
         private var barcodeContent: some View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 barcodeControls
-                cameraContent
+                BarcodeCameraSection(camera: barcodeChild.camera) { store.send(.barcode($0)) }
                 barcodeLookupContent
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1265,52 +1173,6 @@ public extension FoodSearch {
         }
 
         @ViewBuilder
-        private var cameraContent: some View {
-            switch barcodeChild.camera {
-            case .idle:
-                EmptyView()
-            case .preparing:
-                HStack(spacing: Spacing.s) {
-                    ProgressView()
-                    Text("barcode.camera.starting")
-                }
-            case let .active(id):
-                BarcodeCameraView(
-                    hint: String(localized: "barcode.camera.guide"),
-                    accessibilityLabel: String(localized: "barcode.camera.preview"),
-                    onDetected: { store.send(.barcode(.detected($0, sessionID: id))) },
-                    onFailure: { store.send(.barcode(.cameraFailed($0, sessionID: id))) },
-                )
-                .framedPreview
-                .id(id)
-            case let .failed(problem):
-                Notice(message: cameraMessage(problem), tone: .info, messageIdentifier: "search.barcode.cameraMessage")
-                if problem == .denied {
-                    actionButton(
-                        String(localized: "barcode.camera.openSettings"),
-                        systemImage: "gearshape",
-                        identifier: "search.barcode.openSettings",
-                    ) {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-        }
-
-        private func cameraMessage(_ problem: BarcodeScan.CameraProblem) -> String {
-            switch problem {
-            case .unsupported: String(localized: "barcode.camera.unsupported")
-            case .unavailable, .scanner(.becameUnavailable): String(localized: "barcode.camera.unavailable")
-            case .denied: String(localized: "barcode.camera.denied")
-            case .restricted: String(localized: "barcode.camera.restricted")
-            case .scanner(.couldNotStart): String(localized: "barcode.camera.failed")
-            }
-        }
-
-        @ViewBuilder
         private var barcodeLookupContent: some View {
             switch barcodeChild.lookup {
             case .idle:
@@ -1334,15 +1196,6 @@ public extension FoodSearch {
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     Text("barcode.notFound.adHoc.title").font(.subheadline.weight(.semibold))
                     Text("barcode.notFound.adHoc.description").foregroundStyle(.secondary)
-                    actionButton(
-                        String(localized: "library.createWithAI"),
-                        systemImage: "sparkles",
-                        identifier: "search.barcode.createWithAI",
-                    ) {
-                        dismissSearchKeyboard()
-                        store.send(.barcode(.createWithAI))
-                    }
-                    .buttonStyle(.bordered)
                     actionButton(
                         String(localized: "barcode.notFound.enterManually"),
                         systemImage: "square.and.pencil",

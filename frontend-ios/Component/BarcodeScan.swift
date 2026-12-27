@@ -51,17 +51,21 @@ public struct BarcodeScan: Sendable {
         public fileprivate(set) var lookup: Lookup
         public fileprivate(set) var camera: Camera
         public let sessionGeneration: UInt64
+        /// Hands over the number instead of looking it up.
+        let onlyCaptures: Bool
 
         public init(
             barcodeInput: String = "",
             lookup: Lookup = .idle,
             camera: Camera = .idle,
             sessionGeneration: UInt64,
+            onlyCaptures: Bool = false,
         ) {
             self.barcodeInput = barcodeInput
             self.lookup = lookup
             self.camera = camera
             self.sessionGeneration = sessionGeneration
+            self.onlyCaptures = onlyCaptures
         }
 
         public var isBusy: Bool {
@@ -118,7 +122,7 @@ public struct BarcodeScan: Sendable {
         case scanner(BarcodeCameraFailure)
     }
 
-    public enum Action: Sendable {
+    public enum Action: Equatable, Sendable {
         case barcodeChanged(String)
         case lookupSubmitted
         case lookupResponse(requestID: UUID, barcode: String, Result<BarcodeLookup, BarcodeServiceError>)
@@ -130,12 +134,12 @@ public struct BarcodeScan: Sendable {
         case disappeared
         case backgrounded
         case contextChanged
-        case createWithAI
         case enterManually
         case delegate(Delegate)
     }
 
     public enum Delegate: Equatable, Sendable {
+        case captured(String)
         case sessionExpired(reason: SessionUnavailableReason, generation: UInt64)
     }
 
@@ -233,7 +237,7 @@ public struct BarcodeScan: Sendable {
             }
             return .none
 
-        case .createWithAI, .enterManually, .delegate:
+        case .enterManually, .delegate:
             return .none
         }
     }
@@ -265,6 +269,9 @@ public struct BarcodeScan: Sendable {
         case let .failure(error):
             state.lookup = .invalid(error)
             return .none
+
+        case let .success(barcode) where state.onlyCaptures:
+            return .send(.delegate(.captured(barcode)))
 
         case let .success(barcode):
             let requestID = uuid()

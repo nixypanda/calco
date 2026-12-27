@@ -79,7 +79,8 @@ tests =
                                     { barcode = "111"
                                     , notFound = True
                                     , finalOut =
-                                        FoodSearch.Navigate (AdHocLogCreate (Just day) (Just Lunch))
+                                        FoodSearch.Navigate
+                                            (AdHocLogCreate (Just day) (Just Lunch) (Just "111"))
                                     }
                         )
         , test "a failed text search shows only the error, and Retry searches again" <|
@@ -572,6 +573,7 @@ barcodeFood =
     , nutrients = []
     , servings = []
     , allowedUnits = []
+    , sourceUrl = Nothing
     }
 
 

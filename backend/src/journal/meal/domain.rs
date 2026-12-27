@@ -364,6 +364,7 @@ mod tests {
             id: ProductId(product_id),
             origin: ProductOrigin::Custom {
                 user_id: Uuid::nil(),
+                barcode: None,
             },
             visibility: ProductVisibility::Global,
             name: ProductName::new("Test Food").unwrap(),
@@ -379,6 +380,7 @@ mod tests {
                 confidence: None,
             }],
             servings: vec![],
+            source_url: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

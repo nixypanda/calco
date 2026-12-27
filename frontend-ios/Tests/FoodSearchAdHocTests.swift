@@ -42,26 +42,6 @@ final class FoodSearchAdHocTests {
         return makeStore(state: state)
     }
 
-    @Test func adHocCreateWithAITappedEmitsOriginContextInEveryTextScope() async {
-        for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
-            let store = makeStore(
-                scope: scope, date: otherDate, mealSlot: .lunch, generation: 99,
-            )
-            let before = store.state
-            await store.send(.adHocCreateWithAITapped)
-            await store.receive { action in
-                guard case let .delegate(.createAdHocWithAI(
-                    capturedDate, capturedSlot, capturedGeneration,
-                )) = action else { return false }
-                return capturedDate == self.otherDate
-                    && capturedSlot == .lunch
-                    && capturedGeneration == 99
-            }
-            #expect(store.state == before)
-            await store.finish()
-        }
-    }
-
     @Test func adHocEnterManuallyTappedEmitsOriginContextInEveryTextScope() async {
         for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
             let store = makeStore(
@@ -71,7 +51,7 @@ final class FoodSearchAdHocTests {
             await store.send(.adHocEnterManuallyTapped)
             await store.receive { action in
                 guard case let .delegate(.enterAdHocManually(
-                    capturedDate, capturedSlot, capturedGeneration,
+                    capturedDate, capturedSlot, capturedGeneration, _,
                 )) = action else { return false }
                 return capturedDate == self.otherDate
                     && capturedSlot == .lunch
@@ -88,7 +68,7 @@ final class FoodSearchAdHocTests {
         await nilSlotStore.send(.adHocEnterManuallyTapped)
         await nilSlotStore.receive { action in
             guard case let .delegate(.enterAdHocManually(
-                capturedDate, capturedSlot, capturedGeneration,
+                capturedDate, capturedSlot, capturedGeneration, _,
             )) = action else { return false }
             return capturedDate == self.otherDate
                 && capturedSlot == nil
@@ -110,7 +90,6 @@ final class FoodSearchAdHocTests {
         let initial = state
         let store = makeStore(state: state)
 
-        await store.send(.adHocCreateWithAITapped)
         await store.send(.adHocEnterManuallyTapped)
         #expect(store.state == initial)
         #expect(store.state.barcode.lookup == .notFound(barcode: code))
@@ -121,12 +100,10 @@ final class FoodSearchAdHocTests {
         let code = "0012345"
         for (action, route) in [
             (
-                BarcodeScan.Action.createWithAI,
-                FoodSearch.Delegate.createAdHocWithAI(date: otherDate, mealSlot: .lunch, generation: 99),
-            ),
-            (
                 BarcodeScan.Action.enterManually,
-                FoodSearch.Delegate.enterAdHocManually(date: otherDate, mealSlot: .lunch, generation: 99),
+                FoodSearch.Delegate.enterAdHocManually(
+                    date: otherDate, mealSlot: .lunch, generation: 99, barcode: code,
+                ),
             ),
         ] {
             var state = FoodSearch.State(date: otherDate, mealSlot: .lunch, generation: 99)
@@ -160,7 +137,6 @@ final class FoodSearchAdHocTests {
             sessionGeneration: 99,
         )
         let inFlight = makeStore(state: state)
-        await inFlight.send(.barcode(.createWithAI))
         await inFlight.send(.barcode(.enterManually))
         await inFlight.finish()
 
@@ -171,7 +147,6 @@ final class FoodSearchAdHocTests {
             sessionGeneration: 99,
         )
         let dismissed = makeStore(state: state)
-        await dismissed.send(.barcode(.createWithAI))
         await dismissed.send(.barcode(.enterManually))
         await dismissed.finish()
     }

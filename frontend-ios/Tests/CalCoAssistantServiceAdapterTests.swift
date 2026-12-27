@@ -86,10 +86,6 @@ final class CalCoAssistantServiceAdapterTests {
         )
     }
 
-    private func makeConversation() throws -> AssistantConversation {
-        try AssistantConversation(turns: [.init(role: .user, text: "hi")])
-    }
-
     private func bodyData(from request: URLRequest) -> Data? {
         if let body = request.httpBody {
             return body
@@ -199,148 +195,42 @@ final class CalCoAssistantServiceAdapterTests {
         #expect(CalCoAssistantServiceAdapter.map(.encoding("x")) == .invalidResponse)
     }
 
-    @Test func requestDraftSendsPhotosExactBodyAndDecodesDraft() async throws {
+    @Test func chatSendsTheRequestAndItsPhotosTogether() async throws {
         let recorded = LockIsolated<[URLRequest]>([])
         AssistantAdapterURLProtocol.setHandler { request in
             recorded.withValue { $0.append(request) }
             return .init(
-                statusCode: 200,
                 headers: ["Content-Type": "application/json"],
-                body: Data(
-                    """
-                    {
-                      "assistant_message": "Review before saving.",
-                      "status": "draft_ready",
-                      "draft": {
-                        "name": "Oats",
-                        "categories": [],
-                        "nutrients": [
-                          {"code": "ENERGY_KCAL", "amount_per_100g": "380"},
-                          {"code": "PROTEIN_G", "amount_per_100g": "10"},
-                          {"code": "CARBS_G", "amount_per_100g": "60"},
-                          {"code": "FAT_G", "amount_per_100g": "8"}
-                        ],
-                        "servings": []
-                      },
-                      "warnings": []
-                    }
-                    """.utf8,
-                ),
+                body: Data(#"{"message": "Hello", "card": null, "web_searches": []}"#.utf8),
             )
         }
-        let adapter = CalCoAssistantServiceAdapter(client: makeClient())
-        let conversation = try makeConversation()
-        let firstPhoto = AssistantPhoto(
-            id: UUID(0),
-            jpegData: Data([0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9]),
-            thumbnail: Data([0xFF, 0xD8, 0xD1, 0xD9]),
-        )
-        let secondPhoto = AssistantPhoto(
-            id: UUID(1),
-            jpegData: Data([0xFF, 0xD8, 0x03, 0x04, 0xFF, 0xD9]),
-            thumbnail: Data([0xFF, 0xD8, 0xD2, 0xD9]),
-        )
-
-        let turn = try await adapter.requestDraft(
-            purpose: .customFood,
-            conversation: conversation,
-            photos: [firstPhoto, secondPhoto],
-        )
-
-        let requests = recorded.value
-        #expect(requests.count == 1)
-        let request = try #require(requests.first)
-        #expect(request.httpMethod == "POST")
-        #expect(request.url?.path == "/api/ai/custom-food/draft")
-        let contentType = try #require(request.value(forHTTPHeaderField: "Content-Type"))
-        let prefix = "multipart/form-data; boundary="
-        #expect(contentType.hasPrefix(prefix))
-        let boundary = String(contentType.dropFirst(prefix.count))
-        #expect(!boundary.isEmpty)
-        let requestBody = try #require(bodyData(from: request))
-        let expectedBody = try AssistantMultipartBody(
-            conversation: conversation,
-            purpose: .customFood,
-            photos: [firstPhoto, secondPhoto],
-            boundary: boundary,
-        ).data
-        #expect(requestBody == expectedBody)
-        #expect(requestBody.range(of: firstPhoto.thumbnail) == nil)
-        #expect(requestBody.range(of: secondPhoto.thumbnail) == nil)
-        #expect(
-            turn ==
-                .draftReady(
-                    assistantMessage: "Review before saving.",
-                    draft: AssistantFoodDraftPayload(
-                        name: "Oats",
-                        categories: [],
-                        nutrients: [
-                            AssistantDraftNutrient(code: "ENERGY_KCAL", amountPer100g: "380"),
-                            AssistantDraftNutrient(code: "PROTEIN_G", amountPer100g: "10"),
-                            AssistantDraftNutrient(code: "CARBS_G", amountPer100g: "60"),
-                            AssistantDraftNutrient(code: "FAT_G", amountPer100g: "8"),
-                        ],
-                        servings: [],
-                    ),
-                    suggestedLog: nil,
-                    warnings: [],
-                ),
-        )
-    }
-
-    @Test func requestDraftMapsPhotoTooLargeResponseToPhotosRejected() async throws {
-        let conversation = try makeConversation()
         let photo = AssistantPhoto(
-            id: UUID(0),
-            jpegData: Data([0xFF, 0xD8, 0x01, 0xFF, 0xD9]),
-            thumbnail: Data([0xFF, 0xD8, 0xD1, 0xD9]),
+            id: UUID(0), jpegData: Data([0xFF, 0xD8, 0x01, 0xD9]), thumbnail: Data([0xAB, 0xCD]),
         )
-        AssistantAdapterURLProtocol.setHandler { _ in
-            .init(
-                statusCode: 413,
-                headers: ["Content-Type": "application/json"],
-                body: Data(
-                    #"{"error":{"code":"photos_too_large","message":"Photos together are too large after processing"}}"#
-                        .utf8,
-                ),
-            )
-        }
-        let adapter = CalCoAssistantServiceAdapter(client: makeClient())
-        do {
-            _ = try await adapter.requestDraft(
-                purpose: .customFood,
-                conversation: conversation,
-                photos: [photo],
-            )
-            Issue.record("Expected photosRejected")
-        } catch {
-            #expect(
-                error as? AssistantServiceError ==
-                    .photosRejected("Photos together are too large after processing"),
-            )
-        }
+        let chat = try ChatRequest(
+            conversationID: UUID(1),
+            conversation: AssistantConversation(turns: [
+                .init(role: .user, text: "", photos: 1, barcode: "8901063010031"),
+            ]),
+            today: LocalDiaryDate(year: 2026, month: 12, day: 27),
+            localTime: "09:30",
+            country: nil,
+            card: nil,
+            photos: [photo],
+        )
 
-        AssistantAdapterURLProtocol.setHandler { _ in
-            .init(
-                statusCode: 400,
-                headers: ["Content-Type": "application/json"],
-                body: Data(
-                    #"{"error":{"code":"invalid_conversation","message":"Conversation is invalid"}}"#.utf8,
-                ),
-            )
-        }
-        do {
-            _ = try await adapter.requestDraft(
-                purpose: .customFood,
-                conversation: conversation,
-                photos: [photo],
-            )
-            Issue.record("Expected invalidInput")
-        } catch {
-            #expect(
-                error as? AssistantServiceError ==
-                    .invalidInput("Conversation is invalid"),
-            )
-        }
+        let reply = try await CalCoAssistantServiceAdapter(client: makeClient()).chat(chat)
+
+        #expect(reply == ChatReply(message: "Hello"))
+        let request = try #require(recorded.value.first)
+        #expect(request.url?.path == "/api/ai/chat")
+        let contentType = try #require(request.value(forHTTPHeaderField: "Content-Type"))
+        #expect(contentType.hasPrefix("multipart/form-data; boundary="))
+        let body = try #require(bodyData(from: request))
+        #expect(body.range(of: photo.jpegData) != nil)
+        #expect(body.range(of: photo.thumbnail) == nil)
+        let json = try #require(String(bytes: body, encoding: .isoLatin1))
+        #expect(json.contains(#""barcode":"8901063010031""#))
+        #expect(json.contains(#""photos":1"#))
     }
 }

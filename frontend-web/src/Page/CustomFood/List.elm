@@ -72,8 +72,7 @@ isBusy model =
 type Msg
     = FoodsLoaded (Result Client.ApiError Foods.CustomFoodListResponse)
     | OpenFoodClicked String
-    | CreateWithAiClicked
-    | CreateManuallyClicked
+    | CreateClicked
     | BackClicked
     | RetryClicked
 
@@ -92,10 +91,7 @@ update msg model =
         OpenFoodClicked id ->
             ( model, Cmd.none, Navigate (CustomFoodShow id) )
 
-        CreateWithAiClicked ->
-            ( model, Cmd.none, Navigate CustomFoodCreateWithAi )
-
-        CreateManuallyClicked ->
+        CreateClicked ->
             ( model, Cmd.none, Navigate CustomFoodCreate )
 
         BackClicked ->
@@ -180,28 +176,16 @@ bodyView env model =
 
 createActions : Env -> Element Msg
 createActions env =
-    Button.wrappingRow
-        [ Button.textButton env.device
-            env.theme
-            { tone = Button.Primary
-            , width = Button.FullWidth
-            , label = I18n.t env.language TidTitleCreateWithAi
-            , onPress = CreateWithAiClicked
-            , submitState = Just Button.Idle
-            , submittingLabel = Just (I18n.t env.language TidTitleCreateWithAi)
-            , trailing = Nothing
-            }
-        , Button.textButton env.device
-            env.theme
-            { tone = Button.Ghost
-            , width = Button.FullWidth
-            , label = I18n.t env.language TidCustomFoodEnterManually
-            , onPress = CreateManuallyClicked
-            , submitState = Just Button.Idle
-            , submittingLabel = Just (I18n.t env.language TidCustomFoodEnterManually)
-            , trailing = Nothing
-            }
-        ]
+    Button.textButton env.device
+        env.theme
+        { tone = Button.Primary
+        , width = Button.FullWidth
+        , label = I18n.t env.language TidTitleCreateFood
+        , onPress = CreateClicked
+        , submitState = Nothing
+        , submittingLabel = Nothing
+        , trailing = Nothing
+        }
 
 
 foodRow : Env -> ProductDetail -> Element Msg

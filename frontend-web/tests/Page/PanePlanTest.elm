@@ -56,8 +56,8 @@ tests =
                         , FoodShow "food-1" (Just date) (Just MealSlot.Lunch) Nothing
                         , FoodSearch (Just date) (Just MealSlot.Lunch)
                         , FoodLogEntry "log-1" (Just date) Nothing
-                        , AdHocLogCreate (Just date) (Just MealSlot.Lunch)
-                        , AiLogCreate (Just date) (Just MealSlot.Lunch)
+                        , AdHocLogCreate (Just date) (Just MealSlot.Lunch) Nothing
+                        , AiChat
                         , CustomFoodShow "food-1"
                         , MealShow "meal-1"
                         , AdminDashboard
@@ -71,7 +71,6 @@ tests =
                         , SettingsApiKeyCreate
                         , CustomFoodList
                         , CustomFoodCreate
-                        , CustomFoodCreateWithAi
                         , CustomFoodEdit "food-1"
                         , MealList
                         , MealCreate

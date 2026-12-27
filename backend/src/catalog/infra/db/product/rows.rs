@@ -19,6 +19,8 @@ pub(super) struct ProductRow {
     pub(super) brand: Option<String>,
     pub(super) default_quantity: Option<Amount>,
     pub(super) default_unit: Option<String>,
+    pub(super) source_url: Option<String>,
+    pub(super) custom_barcode: Option<String>,
     pub(super) created_at: DbTimestamp,
     pub(super) updated_at: DbTimestamp,
 }
@@ -146,7 +148,10 @@ pub(super) fn product_row_to_product(
                     "custom product row contains external identity fields".into(),
                 ));
             }
-            ProductOrigin::Custom { user_id }
+            ProductOrigin::Custom {
+                user_id,
+                barcode: row.custom_barcode.map(Barcode),
+            }
         }
         _ => {
             let source = row
@@ -186,6 +191,7 @@ pub(super) fn product_row_to_product(
         default_unit: row.default_unit.map(UnitCode),
         nutrients,
         servings,
+        source_url: row.source_url.as_deref().map(SourceUrl::new).transpose()?,
         created_at: row.created_at.into(),
         updated_at: row.updated_at.into(),
     })

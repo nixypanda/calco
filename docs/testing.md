@@ -24,7 +24,7 @@ tests/suites/product_lifecycle.rs   custom-food CRUD + search + auth required
 tests/suites/ad_hoc_log_lifecycle.rs
                                     ad-hoc (non-catalog) food logs
 tests/suites/api_key_lifecycle.rs   personal API key management + bearer auth
-tests/suites/assistant_http.rs      food-assistant HTTP boundary
+tests/suites/chat_http.rs           AI chat turns, cards, photos and edits
 tests/suites/nutrition_details_lifecycle.rs
                                     per-day nutrient details
 tests/suites/search_lifecycle.rs    search hydration, category filters, scopes,
@@ -83,7 +83,7 @@ Only these wire types get a roundtrip:
 | `Data.DiaryPrefs.DiaryPrefs` | `decoder (encoder prefs) == Ok prefs` |
 
 Request encoders get a property only for an optional or purpose-encoded branch:
-create log, update log, API-key create, ad-hoc log, assistant conversation.
+create log, update log, API-key create, ad-hoc log, chat request.
 `Lib.JsonTest` tests the generic `maybe`/`andMap` combinators, not a wire type.
 
 Helpers in `tests/Support/`: `Fuzz` (generators), `Fixtures` (dates, API errors,
@@ -103,8 +103,7 @@ Outside properties, roundtrips and stories, only:
    ID; IDs are an implementation detail, not user-visible output.
 5. Intentional decoder leniency/strictness:
    - unknown meal slot decodes to `Nothing`;
-   - unknown API-key scope decodes to `UnknownScope`;
-   - food-assistant extra-key rejection.
+   - unknown API-key scope decodes to `UnknownScope`.
 6. `Ui.CategoryTag` overflow render.
 
 ### Mutation sanity checks

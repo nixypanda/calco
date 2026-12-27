@@ -13,21 +13,11 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
         }
     }
 
-    func requestDraft(
-        purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation,
-        photos: [AssistantPhoto],
-    ) async throws -> AssistantDraftTurn {
+    func chat(_ request: ChatRequest) async throws -> ChatReply {
         do {
-            return try await client.requestAssistantDraft(
-                purpose: purpose,
-                conversation: conversation,
-                photos: photos,
-            )
+            return try await client.requestAssistantChat(request)
         } catch let error as CalCoAPIError {
             throw Self.map(error)
-        } catch is AssistantDraftResponseError {
-            throw AssistantServiceError.invalidResponse
         } catch {
             throw AssistantServiceError.networkUnavailable
         }
@@ -53,6 +43,10 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
                 } else {
                     .invalidInput(payload.message)
                 }
+            case 502 where payload.code == "chat_incomplete":
+                .incomplete
+            case 504 where payload.code == "chat_timed_out":
+                .timedOut
             case 502:
                 .providerUnavailable
             case 503 where payload.code == "assistant_disabled":

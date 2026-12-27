@@ -91,10 +91,10 @@ resolveKnownSession session adminExists route =
             FoodLogEntry _ _ _ ->
                 Render route
 
-            AdHocLogCreate _ _ ->
+            AdHocLogCreate _ _ _ ->
                 Render route
 
-            AiLogCreate _ _ ->
+            AiChat ->
                 Render route
 
             FoodSearch _ _ ->
@@ -107,9 +107,6 @@ resolveKnownSession session adminExists route =
                 Render route
 
             CustomFoodCreate ->
-                Render route
-
-            CustomFoodCreateWithAi ->
                 Render route
 
             CustomFoodEdit _ ->

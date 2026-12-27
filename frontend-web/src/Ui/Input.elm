@@ -5,6 +5,7 @@ module Ui.Input exposing
     , checkbox
     , completionDropdown
     , completionRow
+    , composer
     , decimalInputWithSuffix
     , disabledInput
     , fieldLabel
@@ -230,6 +231,41 @@ searchInput theme config =
             , label = labelElement
             }
         )
+
+
+{-| A chat message field: one line that grows with the text, with its label shown
+as the placeholder.
+-}
+composer : Theme -> InputConfig msg -> List (Element.Attribute msg) -> Element msg
+composer theme config extraAttrs =
+    fieldWrapper
+        (Input.multiline
+            ([ Border.rounded radiusControl
+             , Background.color theme.card
+             , Element.width Element.fill
+             , Element.height (Element.shrink |> Element.maximum composerMaximumHeight)
+             , Element.paddingXY space12 space12
+             , uiClass "ui-motion"
+             , testId "field-control"
+             ]
+                ++ inputBorder theme
+                ++ extraAttrs
+            )
+            { onChange = config.onChange
+            , text = config.value
+            , placeholder =
+                Just (Input.placeholder [ Font.color theme.muted ] (Element.text config.label))
+            , label = Input.labelHidden config.label
+            , spellcheck = True
+            }
+        )
+
+
+{-| About six lines; longer messages scroll inside the field.
+-}
+composerMaximumHeight : Int
+composerMaximumHeight =
+    160
 
 
 passwordInput : Theme -> InputConfig msg -> Element msg

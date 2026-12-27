@@ -4,11 +4,15 @@ import Api.Client as Client
 import Api.Foods exposing (ProductDetail, UnitItem)
 import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
+import Element
 import Expect
+import Html.Attributes
 import Page.CustomFood.Show as CustomFoodShow
 import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 
 
 tests : Test
@@ -24,6 +28,30 @@ tests =
                                 |> Expect.equal
                                     (CustomFoodShow.Navigate (CustomFoodEdit "food-1"))
                         )
+        , test "values copied from a web page link to it, but only over https" <|
+            \_ ->
+                let
+                    shown : String -> Query.Single CustomFoodShow.Msg
+                    shown url =
+                        loadedModel { food | sourceUrl = Just url }
+                            |> CustomFoodShow.view ErrorState.viewEnv
+                            |> Element.layout []
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ ->
+                        shown "https://www.example.com/apple"
+                            |> Query.has
+                                [ Selector.text "Found online · example.com"
+                                , Selector.attribute
+                                    (Html.Attributes.href "https://www.example.com/apple")
+                                ]
+                    , \_ ->
+                        shown "javascript:alert(1)"
+                            |> Query.hasNot
+                                [ Selector.attribute (Html.Attributes.href "javascript:alert(1)") ]
+                    ]
+                    ()
         , test "a user deletes a food" <|
             \_ ->
                 loadedFood
@@ -106,6 +134,16 @@ loadedFood =
         |> step (CustomFoodShow.UnitsLoaded (Ok { items = [ gram ] }))
 
 
+loadedModel : ProductDetail -> CustomFoodShow.Model
+loadedModel loaded =
+    CustomFoodShow.init "food-1"
+        |> Tuple.first
+        |> Story.runSteps (Story.modelFromUpdate CustomFoodShow.update)
+            [ CustomFoodShow.FoodLoaded "food-1" (Ok loaded)
+            , CustomFoodShow.UnitsLoaded (Ok { items = [ gram ] })
+            ]
+
+
 failedModel : Client.ApiError -> CustomFoodShow.Model
 failedModel error =
     CustomFoodShow.init "food-1"
@@ -132,6 +170,7 @@ food =
     , nutrients = []
     , servings = []
     , allowedUnits = []
+    , sourceUrl = Nothing
     }
 
 

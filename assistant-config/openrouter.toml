@@ -1,4 +1,4 @@
-# Local AI food-assistant configuration for OpenRouter's free-model router.
+# Local AI chat configuration for OpenRouter's free-model router.
 # Replace the contents of openrouter-api-key with your OpenRouter API key.
 
 [assistant]

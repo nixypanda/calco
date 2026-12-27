@@ -72,6 +72,13 @@ let
       // lib.optionalAttrs (cfg.assistant.authentication.apiKeyFile != null) {
         api_key_file = cfg.assistant.authentication.apiKeyFile;
       };
+    }
+    // lib.optionalAttrs (cfg.assistant.search.apiKeyFile != null) {
+      search = {
+        provider = "tavily";
+        api_key_file = cfg.assistant.search.apiKeyFile;
+        daily_limit = cfg.assistant.search.dailyLimit;
+      };
     };
   };
 
@@ -210,6 +217,23 @@ in
             rather than a Nix path, so a secret is never copied into the Nix
             store.
           '';
+        };
+      };
+
+      search = {
+        apiKeyFile = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = ''
+            Runtime path to a Tavily API-key file. Setting it turns on web food
+            lookup. This is a string so the secret stays out of the Nix store.
+          '';
+        };
+
+        dailyLimit = mkOption {
+          type = types.ints.positive;
+          default = 30;
+          description = "Web searches allowed per day across all users.";
         };
       };
     };

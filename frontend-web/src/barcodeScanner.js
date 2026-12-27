@@ -11,6 +11,7 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
     let barcodeReader = null;
     let barcodeControls = null;
     let barcodeScanActive = false;
+    let latestScan = 0;
     let barcodeCandidate = null;
     let barcodeCandidateCount = 0;
     let barcodeCandidateSeenAt = 0;
@@ -20,7 +21,16 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
         barcodeScanActive = true;
         resetBarcodeCandidate();
 
+        // Opening the camera can take seconds, for example while the browser asks for
+        // permission. A scan stopped or replaced meanwhile must close its own camera.
+        latestScan += 1;
+        const scan = latestScan;
+        const isCurrent = () => barcodeScanActive && scan === latestScan;
+
         const videoElement = await waitForBarcodeVideoElement();
+        if (!isCurrent()) {
+            return;
+        }
         if (!videoElement) {
             barcodeScanActive = false;
             sendEvent({
@@ -42,6 +52,10 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
         try {
             const { BrowserMultiFormatOneDReader } = await import("@zxing/browser");
             const { BarcodeFormat, DecodeHintType } = await import("@zxing/library");
+
+            if (!isCurrent()) {
+                return;
+            }
 
             const hints = new Map();
             hints.set(DecodeHintType.POSSIBLE_FORMATS, [
@@ -71,7 +85,7 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
                 constraints,
                 videoElement,
                 (result) => {
-                    if (!barcodeScanActive || !result) {
+                    if (!isCurrent() || !result) {
                         return;
                     }
 
@@ -94,7 +108,7 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
                 },
             );
 
-            if (!barcodeScanActive) {
+            if (!isCurrent()) {
                 controls.stop();
                 return;
             }
@@ -102,6 +116,9 @@ export function createBarcodeScanner({ videoElementId, onEvent }) {
             barcodeControls = controls;
             sendEvent({ event: "started" });
         } catch (error) {
+            if (!isCurrent()) {
+                return;
+            }
             stop({ silent: true });
             sendEvent({
                 event: "failed",

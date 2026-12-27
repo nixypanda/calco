@@ -6,6 +6,8 @@ pub enum CatalogError {
     NotFound(String),
     #[error("forbidden: {0}")]
     Forbidden(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
     #[error("validation: {0}")]
     Validation(String),
     #[error("database: {0}")]

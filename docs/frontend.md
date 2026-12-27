@@ -47,9 +47,8 @@ Routes, from `frontend-web/src/Data/Route.elm`:
 /settings/api-keys/new
 /logs/new/ad-hoc
 /logs/new/ad-hoc?date=YYYY-MM-DD&meal_slot=:slot
-/logs/new/ai
-/logs/new/ai?date=YYYY-MM-DD&meal_slot=:slot
 /logs/:id
+/ai
 /search
 /search?date=YYYY-MM-DD
 /search?meal_slot=:slot
@@ -58,7 +57,6 @@ Routes, from `frontend-web/src/Data/Route.elm`:
 /foods/:id?meal_slot=:slot
 /foods/custom
 /foods/custom/new
-/foods/custom/new/ai
 /foods/custom/:id
 /foods/custom/:id/edit
 /meals
@@ -71,21 +69,25 @@ Routes, from `frontend-web/src/Data/Route.elm`:
 
 ### Navigation Destinations
 
-Phones use a four-item bottom navigation; screens 600px and wider use the top
-bar with Diary, Search and Library links, and Settings in the profile menu. The
+Phones use a bottom navigation with Diary, Library and Settings tabs, then the
+AI item set apart behind a hairline. Screens 600px and wider use the top bar with
+Diary and Library links, the AI item on the right, and Settings in the profile
+menu. The AI item shows Ringo's face from the static brand image. Search is not a
+destination: Diary has a floating search button that opens it for the day on
+screen. The
 selected destination comes from `Data.Route.primaryRoute`, not from a URL
 prefix:
 
 | Destination | Routes that select it |
 | --- | --- |
-| Diary | `/home`, `/calendar`, `/details`, `/logs/:id`, `/settings/goals`, `/settings/diary` |
-| Search | `/search`, `/foods/:id`, `/logs/new/ad-hoc`, `/logs/new/ai` |
-| Library | `/library`, `/foods/custom` and its create/show/edit/AI routes, `/meals` and its create/show/edit routes |
+| Diary | `/home`, `/calendar`, `/details`, `/logs/:id`, `/settings/goals`, `/settings/diary`, `/search`, `/foods/:id`, `/logs/new/ad-hoc` |
+| AI | `/ai` |
+| Library | `/library`, `/foods/custom` and its create/show/edit routes, `/meals` and its create/show/edit routes |
 | Settings | `/settings`, `/settings/api-keys`, `/settings/api-keys/new` |
 
 Goals and diary preferences stay under Diary even though their paths start with
 `/settings`. The saved-food and saved-meal screens stay under Library, while the
-`/foods/:id` catalog detail and `/logs/new/...` entry routes stay under Search.
+`/foods/:id` catalog detail and `/logs/new/...` entry routes stay under Diary.
 Admins get the same destinations plus Admin (`/admin` and its user routes). On
 Phone, which has no Admin tab, they open it from the Settings page, and the
 Settings tab stays current there.
@@ -108,7 +110,8 @@ own loading body overrides the neutral skeleton with `withSkeleton`.
 ## Runtime Shape
 
 `src/index.js` starts Elm and owns the ports: local date and timezone, theme and
-language, page reload, camera scanning (`barcodeScanner.js`) and clipboard copy.
+language, page reload, camera scanning (`barcodeScanner.js`), shrinking
+photos (`photoShrinker.js`) and clipboard copy.
 
 Theme and language load from `localStorage` through flags and are saved through
 the `persistThemeMode` and `persistLanguage` ports. If storage is missing or
@@ -151,8 +154,8 @@ It provides:
 - meal-slot grouped logs.
 - add-food actions per meal slot.
 - recent-item quick add and latest-slot repeat actions.
-- a Phone bottom navigation with Diary, Search, Library, and Settings
-  destinations; screens 600px and wider use the top bar instead.
+- a floating search button at the bottom right that stays in reach while the day
+  scrolls.
 
 Users can inspect previous days with the diary date selector. The selected
 date is a ghost button with a calendar icon that opens the calendar at that
@@ -237,7 +240,10 @@ while a catalog miss is fetched from Open Food Facts, persisted, and then
 opened. The food detail page displays the API-provided import note for a newly
 fetched product. Barcode lookup responses decode to
 `Api.Foods.BarcodeLookupMeta`. If neither source has the barcode, the existing
-not-found state offers custom-food creation. A `404` gets a barcode-specific
+not-found state offers the one-off log form and passes the barcode in its URL.
+That form then starts with saving the food turned on, because only a saved food
+keeps a barcode. Leaving a page that uses the camera stops it: `Main` compares
+`Page.usesCamera` before and after a route change. A `404` gets a barcode-specific
 not-found message; other failures retain the API error message in the error
 banner, while the custom-food action remains available.
 
@@ -259,6 +265,40 @@ logging. It supports viewing, editing quantity/unit/meal slot/notes,
 and deleting a log.
 
 Changing the logged time or swapping the item is out of scope.
+
+### AI Chat
+
+`Page.AssistantChat` (`/ai`) turns a message into a card of proposed foods and
+logs; [Backend](backend.md) has the contract. The server saves nothing from a
+chat: the user saves the card, and the page calls the normal food and log
+endpoints.
+
+- The chat model lives in `Page.Model`, not in its pane, so the conversation, an
+  unsaved card and a save in progress survive a visit to another page. Reloading
+  the page or signing out clears them.
+- Rows save one at a time, foods first. Once a food is saved, its logs use the
+  saved food; a log is never sent while its new food is unsaved.
+- After a timeout, a lost connection or a server error, a row may have been saved.
+  **Save all** skips such a row; only its own Retry sends it again.
+- Every request and save carries a ticket, and an answer with an old ticket is
+  ignored. The card can't change while a reply or a save is on its way.
+- After a save the chat adds a "Saved: ..." note and sends it as the user's words,
+  so the model never learns to claim that it saved something.
+- `Component.ChatRowEditor` edits a row in place of the card, because
+  `Ui.Feedback.modalOverlay` can't scroll a long form.
+- Model and web text is shown as plain text. Only `https` source pages become
+  links (`Data.Food.sourcePage`). A food saved with one shows **Found online** on
+  its page, and editing the food keeps it.
+- `Component.ChatAttachments` holds the photos and barcode for the next message, up
+  to 4 photos a message and 8 a chat. The browser shrinks photos first
+  (`photoShrinker.js`). Sent photos stay in memory until **New chat**, because every
+  request carries all of them; `Main` revokes a preview once no page shows it.
+- A message the server refuses (bad photo, too large) comes back to the composer,
+  before anything typed since. Left in the chat, it would make every later request fail too.
+- An edit of a saved food lists only what changes, and saving it sends the version
+  the chat read. A `409` asks the user to ask again.
+- The `requestChatCtx`/`chatCtxReceived` ports supply the date, local time, time
+  zone, country and a fresh conversation id when a message is sent.
 
 ### Meals
 
