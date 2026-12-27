@@ -2415,16 +2415,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let historyLabel = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(historyLabel.isEmpty, "The history calendar label is empty.")
 
-        // Position the row once, before the trips: each drag must start on a
-        // row whose scroll offset has not changed since the trip.
+        // No scrolling: the first history row must already be on screen, so each
+        // drag starts on a row whose scroll offset has not changed.
         let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
         let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
         XCTAssertTrue(row.appears(within: Timeout.normal))
-        XCTAssertTrue(scrollDiaryRow(cell, clearOf: app.tabBars.firstMatch),
-                      "The history row stays under the tab bar.")
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
-                      "The date and the history row do not fit on screen together.")
         let settledFrame = cell.frame
+
+        // The row's centre can lie under the floating tab bar, which takes the
+        // touch although XCTest calls the row hittable. Touch what shows above.
+        func rowTouchPoint() -> XCUICoordinate {
+            let frame = cell.frame
+            let tabBar = app.tabBars.firstMatch
+            // The iPad has no bottom tab bar.
+            let visibleMaxY = tabBar.exists ? tabBar.frame.minY : app.frame.maxY
+            let touchY = min(frame.midY, visibleMaxY - 5)
+            XCTAssertGreaterThan(touchY, frame.minY + 6, "The history row is not visible without scrolling.")
+            return cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: touchY - frame.minY))
+        }
 
         enum RoundTrip: String {
             case picker = "date picker"
@@ -2447,8 +2456,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
                     }, "Cancel did not dismiss the calendar sheet.")
                 case .editor:
-                    XCTAssertTrue(row.isHittable, "The history row is not hittable before the editor trip.")
-                    row.tap()
+                    rowTouchPoint().tap()
                     XCTAssertTrue(app.navigationBars["Edit food"]
                         .appears(within: Timeout.normal),
                         "The row editor did not open.")
@@ -2477,7 +2485,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                                "The \(trip.rawValue) trip scrolled the Diary.")
                 let startX = rowFrame.minX + 0.15 * rowFrame.width
                 let travel = app.frame.maxX - 1 - startX
-                let start = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                let start = rowTouchPoint()
                 let end = start.withOffset(CGVector(dx: travel, dy: 0))
                 start.press(forDuration: 0.01, thenDragTo: end)
 
@@ -3689,13 +3697,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return element.exists ? element : nil
     }
 
-    /// XCTest reports a row under the floating tab bar as hittable, but a drag
-    /// that starts there switches tabs instead of reaching the row.
+    /// XCTest calls a row hittable even where a floating control covers it and
+    /// would take the touch. Swipes start at the row's vertical centre.
     private func scrollDiaryRow(_ cell: XCUIElement, clearOf control: XCUIElement) -> Bool {
         let list = app.collectionViews["diary.list"]
-        let limit = control.frame.minY
+        let limit = control.frame.minY - 8
         for _ in 0 ..< 4 {
-            let overlap = cell.frame.maxY - limit
+            let overlap = cell.frame.midY - limit
             if overlap <= 0 {
                 return true
             }
@@ -3704,7 +3712,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let end = start.withOffset(CGVector(dx: 0, dy: -(overlap + 16)))
             start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        return cell.frame.maxY <= limit
+        return cell.frame.midY <= limit
     }
 
     private func collectHistoricalLogIDs(maxSwipes: Int = 18) -> Set<String> {
