@@ -79,6 +79,15 @@ pub struct AssistantProviderConfig {
     pub model: AssistantModel,
     pub supports_images: bool,
     pub authentication: AssistantAuth,
+    /// Web lookup is off when absent.
+    pub search: Option<SearchConfig>,
+}
+
+/// Web search settings. Tavily is the only provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchConfig {
+    pub api_key_file: PathBuf,
+    pub daily_limit: u32,
 }
 
 /// A non-empty, trimmed provider model identifier.

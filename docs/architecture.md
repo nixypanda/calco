@@ -70,6 +70,13 @@ Photos are validated, re-encoded to drop metadata, and sent with the latest
 turn only. Telemetry holds user id, latency, outcome and token counts, never
 prompts, answers or credentials.
 
+Web lookup treats pages as hostile. The backend never opens a result's URL: the
+search provider returns the text. Each page goes to its own model call, which has
+no tools, chat history or diary data, so one page can't affect another. Code then
+checks that every number is quoted from that page, in the column it claims, and
+is possible for food. A page that lies consistently still passes, so matches
+carry their source and warnings and are only saved by the user.
+
 **`mcp`** isn't a context. `backend/src/mcp/` is transport: the server, bearer
 gate, scope helpers and HTTP mount. The tools sit beside the REST handlers
 (`catalog/api/mcp.rs`, `journal/food_log/api/mcp.rs`) and reach the same modules

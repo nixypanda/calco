@@ -1,3 +1,5 @@
+pub mod food_lookup;
+
 use std::collections::{HashMap, HashSet};
 
 use crate::shared::amount::Amount;

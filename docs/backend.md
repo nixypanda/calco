@@ -385,7 +385,8 @@ POST /ai/custom-food/draft
 ```
 
 `GET /ai/food-assistant/status` returns whether drafting is enabled and reports
-`supports_images` from the configured provider capability.
+`supports_images` from the configured provider capability. `supports_lookup` is
+true when web search is configured too.
 
 `POST /ai/custom-food/draft` accepts `multipart/form-data` with exactly one
 non-file `conversation` field and, when `supports_images` is true, up to four
@@ -405,6 +406,27 @@ The route does not create or update catalog data. Clients explicitly submit an
 accepted draft through `POST /api/foods/custom`. Per-user throttling and the
 global in-flight limit return `429` with `Retry-After`; disabled AI returns
 `503`, and provider failures are mapped to opaque `502` responses.
+
+`POST /ai/food-lookup` accepts JSON: a `name`, an optional `brand` (each up to
+100 characters) and an optional `country` from a fixed list of ISO codes that
+favours local pages. Nothing else about the user reaches the search provider,
+and `search_text` in the response is exactly what was sent. The response has up
+to three `matches`. Each holds a `draft` in the custom-food draft shape and named
+after the request, the page's own `matched_name`, its `source_url`, the quotes
+that back each number, and `warnings`:
+
+| Warning | Meaning |
+| --- | --- |
+| `name_differs` | the page's product name lacks a word from the request |
+| `ambiguous_column` | a quoted row has several numbers and no usable header |
+| `energy_mismatch` | the calories don't fit the protein, carbs and fat |
+| `converted_from_serving` | the page only had per-serving values |
+| `sources_disagree` | matches differ by more than 20% in calories |
+
+An empty list means no page had numbers that passed the checks. Lookup saves
+nothing; clients submit a match through `POST /api/foods/custom` with its
+`source_url`. It shares the drafting limits and also returns `429` with
+`lookup_limit_reached` when the instance's daily searches are used up.
 
 ### MCP
 
