@@ -5,6 +5,8 @@ import Foundation
 public extension CalCoAPIClient {
     static let assistantStatusTimeout: TimeInterval = 15
     static let assistantDraftTimeout: TimeInterval = 120
+    /// Longer than the server's own 90 second limit, so its error arrives first.
+    static let assistantChatTimeout: TimeInterval = 120
 
     func fetchAssistantStatus() async throws -> AssistantStatus {
         let request = try makeRequest(
@@ -13,6 +15,16 @@ public extension CalCoAPIClient {
             timeout: Self.assistantStatusTimeout,
         )
         return try await send(request, as: AssistantStatus.self)
+    }
+
+    func requestAssistantChat(_ chat: ChatRequest) async throws -> ChatReply {
+        let request = try makeRequest(
+            method: .post,
+            path: ["api", "ai", "chat"],
+            body: encodeBody(chat),
+            timeout: Self.assistantChatTimeout,
+        )
+        return try await send(request, as: ChatReply.self)
     }
 
     func requestAssistantDraft(

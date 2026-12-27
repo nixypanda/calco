@@ -34,7 +34,7 @@
 11. [x] Owner picked (a), with one change: Search is a round magnifying-glass button with no text, floating at the bottom right of the Diary above the tab bar.
 
 ## Apps, after the pick
-12. [ ] iOS: chat and change card, reusing parts of `FoodAssistant.swift`. Rows can be edited, removed and retried one by one.
+12. [x] iOS: chat and change card, reusing parts of `FoodAssistant.swift`. Rows can be edited, removed and retried one by one.
 13. [ ] Web: the same, reusing parts of `FoodAssistant.elm`, with English and Hindi text.
 14. [ ] Both: keep `source_url` when a food is edited, and show a "found online" label.
 

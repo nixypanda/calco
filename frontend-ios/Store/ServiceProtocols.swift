@@ -7,6 +7,7 @@ public protocol AssistantServicing: Sendable {
         conversation: AssistantConversation,
         photos: [AssistantPhoto],
     ) async throws -> AssistantDraftTurn
+    func chat(_ request: ChatRequest) async throws -> ChatReply
 }
 
 public protocol BarcodeServicing: Sendable {

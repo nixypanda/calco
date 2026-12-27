@@ -289,6 +289,7 @@ public struct CustomFoodFormValues: Equatable, Sendable {
     public var defaultUnit: String = ""
     public var servings: [CustomFoodServingInput] = []
     public var nutrientEditor: NutrientEditorState
+    public var sourceURL: String?
     public static func parseCategories(_ text: String) -> [String] {
         var seen = Set<String>()
         var values: [String] = []
@@ -369,6 +370,7 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                     )
                 },
                 servings: servingWrites,
+                sourceURL: sourceURL,
             ),
         )
     }

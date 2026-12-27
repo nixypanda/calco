@@ -52,7 +52,6 @@ public struct FoodSearch {
         case queryChanged(String)
         case searchSubmitted
         case scopeChanged(SearchScopeOption)
-        case updateContext(date: LocalDiaryDate, mealSlot: MealSlot?)
         case appeared
         case categorySuggestionSelected(CategorySuggestion)
         case adHocCreateWithAITapped
@@ -108,9 +107,6 @@ public struct FoodSearch {
 
             case let .scopeChanged(scope):
                 scopeChanged(&state, scope: scope)
-
-            case let .updateContext(date, mealSlot):
-                updateContext(&state, date: date, mealSlot: mealSlot)
 
             case .appeared:
                 appeared(&state)
@@ -219,52 +215,6 @@ public struct FoodSearch {
                     &state,
                     child: \.history,
                     action: .loadRecents,
-                    reducer: historyReducer,
-                    map: { .history($0) },
-                ),
-            )
-        }
-
-        return .merge(effects)
-    }
-
-    private func updateContext(
-        _ state: inout State,
-        date: LocalDiaryDate,
-        mealSlot: MealSlot?,
-    ) -> Effect<Action> {
-        guard state.originDate != date || state.originMealSlot != mealSlot else {
-            return .none
-        }
-
-        var effects: [Effect<Action>] = [Self.stopBarcodeWork(&state)]
-        state.isScannerPresented = false
-        state.pendingScannerRoute = nil
-
-        effects.append(
-            run(
-                &state,
-                child: \.catalog,
-                action: .updateContext(date: date, mealSlot: mealSlot),
-                reducer: catalogReducer,
-                map: { .catalog($0) },
-            ),
-        )
-        effects.append(
-            run(
-                &state,
-                child: \.history,
-                action: .contextChanged(date: date, mealSlot: mealSlot),
-                reducer: historyReducer,
-                map: { .history($0) },
-            ),
-        )
-        if state.catalog.scope.showsRecents {
-            effects.append(
-                run(
-                    &state,
-                    child: \.history,
-                    action: .refreshRecents,
                     reducer: historyReducer,
                     map: { .history($0) },
                 ),
@@ -589,21 +539,17 @@ public extension FoodSearch {
         private let store: StoreOf<FoodSearch>
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.openURL) private var openURL
-        @SwiftUI.State private var showsInlineScopes: Bool
+        @SwiftUI.State private var showsInlineScopes = false
         @SwiftUI.State private var inlineSearchIsFocused = false
         @SwiftUI.State private var scannerSearchIsFocused = false
-        private let keepsScopesVisible: Bool
         private let onStopBarcode: ((UUID) -> Void)?
         private let scopes = SearchScopeOption.allCases
 
         public init(
             store: StoreOf<FoodSearch>,
-            keepsScopesVisible: Bool = false,
             onStopBarcode: ((UUID) -> Void)? = nil,
         ) {
             self.store = store
-            self.keepsScopesVisible = keepsScopesVisible
-            _showsInlineScopes = SwiftUI.State(initialValue: keepsScopesVisible)
             self.onStopBarcode = onStopBarcode
         }
 
