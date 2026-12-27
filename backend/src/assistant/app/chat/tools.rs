@@ -38,29 +38,36 @@ const MAX_MESSAGE_CHARS: usize = 1_000;
 const MAX_DAYS_FROM_TODAY: i64 = 366;
 const SERVING_UNIT: &str = "serving";
 
+// Unknown fields are refused so a misplaced row comes back as an error instead
+// of silently missing from the card.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SearchFoodsArgs {
     /// Food or saved meal name, such as "roti".
     query: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct GetFoodArgs {
     food_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ListLogsArgs {
     date: NaiveDate,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ListRecentItemsArgs {
     /// Limit to one meal.
     meal_slot: Option<MealSlotArg>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct FindFoodOnlineArgs {
     /// Product name only, without amounts or personal details.
     name: String,
@@ -90,19 +97,19 @@ impl From<MealSlotArg> for MealSlot {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ProposeChangesArgs {
     /// Short message shown above the card.
     message: String,
-    /// Foods to add to the catalog.
-    #[serde(default)]
+    /// Foods to add to the catalog, or an empty list.
     new_foods: Vec<NewFoodArg>,
-    /// Diary rows to add.
-    #[serde(default)]
+    /// Every diary row to add, or an empty list. A new food is only logged if it has a row here.
     logs: Vec<LogArg>,
 }
 
 /// Give either `use_id`, or `name`, `per_100g` and `numbers_from`.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct NewFoodArg {
     /// An ID you choose, such as "bar". Logs use it as `new_food_id`.
     id: String,
@@ -126,6 +133,7 @@ enum NumbersFromArg {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct NutritionArg {
     kcal: Amount,
     protein_g: Amount,
@@ -136,6 +144,7 @@ struct NutritionArg {
 
 /// Give exactly one of `food_id`, `meal_id`, `new_food_id` and `one_off`.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct LogArg {
     /// Existing food.
     food_id: Option<Uuid>,
@@ -148,12 +157,14 @@ struct LogArg {
     quantity: Amount,
     /// "g", or a unit the food allows. A new food allows "g", and "serving" if it has serving grams.
     unit: String,
-    meal_slot: Option<MealSlotArg>,
+    /// The meal they named, or the likeliest one for the time of day.
+    meal_slot: MealSlotArg,
     /// Defaults to today.
     log_date: Option<NaiveDate>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct OneOffArg {
     name: String,
     brand: Option<String>,
@@ -535,7 +546,7 @@ impl<'a> TurnTools<'a> {
         };
         Ok(ProposedLog {
             log_date,
-            meal_slot: log.meal_slot.map(Into::into),
+            meal_slot: Some(log.meal_slot.into()),
             item,
             name: preview.name,
             brand: preview.brand,
