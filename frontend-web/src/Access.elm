@@ -97,6 +97,9 @@ resolveKnownSession session adminExists route =
             AiLogCreate _ _ ->
                 Render route
 
+            AiChat ->
+                Render route
+
             FoodSearch _ _ ->
                 Render route
 

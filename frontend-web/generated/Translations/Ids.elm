@@ -136,6 +136,46 @@ type TranslationId
     | TidCalendarMonthOctober
     | TidCalendarMonthSeptember
     | TidCalendarMonthYear String String
+    | TidChatDone
+    | TidChatEditEntry
+    | TidChatEditFood
+    | TidChatEditHint
+    | TidChatErrorInvalidAmount String
+    | TidChatErrorInvalidFood
+    | TidChatEstimate
+    | TidChatFoundOnline String
+    | TidChatFromYourMessage
+    | TidChatIncomplete
+    | TidChatIntroBody
+    | TidChatIntroTitle
+    | TidChatMaybeSaved String
+    | TidChatNew
+    | TidChatNewConfirmBody
+    | TidChatNewConfirmTitle
+    | TidChatNewFood
+    | TidChatNotSaved String
+    | TidChatOpenPage
+    | TidChatPer100g
+    | TidChatPromptFirst
+    | TidChatPromptNext
+    | TidChatRemoveFromCard
+    | TidChatSaveAll
+    | TidChatSaveFoodFirst
+    | TidChatSaveRest
+    | TidChatSaved
+    | TidChatSavedCount String String
+    | TidChatSavedNote String
+    | TidChatSearchedWeb String
+    | TidChatTotal
+    | TidChatUnavailableBody
+    | TidChatUnavailableTitle
+    | TidChatWarningAmbiguousColumn
+    | TidChatWarningBasisAssumed
+    | TidChatWarningConvertedFromServing
+    | TidChatWarningEnergyMismatch
+    | TidChatWarningNameDiffers
+    | TidChatWarningSourcesDisagree
+    | TidChatWorking
     | TidCommonCancel
     | TidCommonClose
     | TidCommonCreated
@@ -394,6 +434,7 @@ type TranslationId
     | TidMealUnknownFood
     | TidMealUpdate
     | TidNavAdmin
+    | TidNavAi
     | TidNavApiKeys
     | TidNavBack
     | TidNavDiary
@@ -510,6 +551,7 @@ type TranslationId
     | TidSetupTitle
     | TidTitleAddToMealSlot String
     | TidTitleAdmin
+    | TidTitleAi
     | TidTitleApiKeys
     | TidTitleCalendar
     | TidTitleCreateFood

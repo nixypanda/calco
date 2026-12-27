@@ -43,7 +43,9 @@ precisePreviewDisplaysTwoDecimals =
             let
                 ( enabledModel, _, _ ) =
                     Assistant.update
-                        (Assistant.StatusLoaded (Ok { enabled = True, supportsImages = False }))
+                        (Assistant.StatusLoaded
+                            (Ok { enabled = True, supportsImages = False, supportsChat = False })
+                        )
                         (Tuple.first Assistant.init)
 
                 ( model, _, _ ) =

@@ -17,6 +17,7 @@ module Page exposing
     , bootPaneKeys
     , bootShell
     , bootstrapView
+    , chatCtxReceived
     , clearStore
     , dismissTransient
     , init
@@ -38,6 +39,7 @@ module Page exposing
 
 import Api.Admin
 import Api.ApiKeys
+import Api.AssistantChat
 import Api.Auth
 import Api.Client
 import Api.DiaryPrefs
@@ -49,6 +51,7 @@ import Api.Meals
 import Api.NutritionDetails
 import Component.FoodAssistant as FoodAssistantUi
 import Component.Meal.Form as MealForm
+import Data.AssistantChat exposing (ChatCtx)
 import Data.Auth as Auth exposing (Session)
 import Data.BarcodeScan exposing (ScannerEvent)
 import Data.DiaryPrefs
@@ -63,6 +66,7 @@ import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
+import Page.AssistantChat as AssistantChat
 import Page.CustomFood.Create as CustomFoodCreate
 import Page.CustomFood.Edit as CustomFoodEdit
 import Page.CustomFood.List as CustomFoodList
@@ -111,8 +115,13 @@ import Ui.Workspace as Workspace
 -- MODEL
 
 
+{-| The chat lives here and not in its pane, because a pane is dropped when the
+user goes to another page, and a chat with an unsaved card must still be there on
+return. `AssistantChatPane` only marks where it shows.
+-}
 type alias Model =
     { panes : List Pane
+    , chat : AssistantChat.Model
     , waitingForToday : Bool
     , store : Store
     , nextApiKeysGeneration : Int
@@ -139,6 +148,7 @@ type Pane
     | FoodLogDetailPane String FoodLogEntry.Model
     | CreateAdHocLogPane CreateAdHocLog.Model
     | CreateWithAiLogPane CreateWithAiLog.Model
+    | AssistantChatPane
     | CustomFoodListPane CustomFoodList.Model
     | CustomFoodCreatePane CustomFoodCreate.Model
     | CustomFoodEditPane String CustomFoodEdit.Model
@@ -186,6 +196,7 @@ type OutMsg
     | Navigate Route
     | SessionExpired
     | RequestLocalCtx
+    | RequestChatCtx
     | RequestBarcodeScanStart
     | RequestBarcodeScanStop
     | RevokePhotoPreviewUrls (List String)
@@ -212,7 +223,9 @@ no page-level pending state, so they report `False`.
 -}
 isBusy : Model -> Bool
 isBusy model =
-    model.waitingForToday || List.any paneIsBusy model.panes
+    model.waitingForToday
+        || List.any paneIsBusy model.panes
+        || (List.member assistantChatKey (paneKeys model) && AssistantChat.isBusy model.chat)
 
 
 paneIsBusy : Pane -> Bool
@@ -276,6 +289,7 @@ paneIsBusy pane =
 loading : Model
 loading =
     { panes = []
+    , chat = AssistantChat.init
     , waitingForToday = True
     , store = Store.empty
     , nextApiKeysGeneration = 0
@@ -286,6 +300,7 @@ clearStore : Model -> Model
 clearStore model =
     { model
         | panes = []
+        , chat = AssistantChat.reset model.chat
         , waitingForToday = True
         , store = Store.reset model.store
     }
@@ -434,6 +449,9 @@ paneKey pane =
         CreateWithAiLogPane _ ->
             "create-ai-log"
 
+        AssistantChatPane ->
+            assistantChatKey
+
         CustomFoodListPane _ ->
             "custom-food-list"
 
@@ -465,6 +483,11 @@ paneKey pane =
             "placeholder:unmigrated"
 
 
+assistantChatKey : String
+assistantChatKey =
+    "assistant-chat"
+
+
 diaryPaneKey : DiaryPaneId -> String
 diaryPaneKey paneId =
     "diary:" ++ LocalDate.format paneId.date ++ ":" ++ Maybe.withDefault "none" paneId.calendarMonth
@@ -484,6 +507,7 @@ init : InitCtx -> ( Model, Cmd Msg, OutMsg )
 init context =
     initPreserving context
         { panes = []
+        , chat = AssistantChat.init
         , waitingForToday = False
         , store = Store.empty
         , nextApiKeysGeneration = 0
@@ -506,7 +530,7 @@ initPreserving context current =
 
         Just desiredPanes ->
             finishReconcile context
-                current.store
+                current
                 generation
                 (reconcile
                     paneKey
@@ -568,12 +592,23 @@ initDesiredPane generation (DesiredPane _ initialize) =
 
 finishReconcile :
     InitCtx
-    -> Store
+    -> Model
     -> Int
     -> ReconcileResult Pane ( Cmd Msg, OutMsg )
     -> ( Model, Cmd Msg, OutMsg )
-finishReconcile context store generation result =
+finishReconcile context current generation result =
     let
+        store : Store
+        store =
+            current.store
+
+        ( chat, chatCmd ) =
+            if List.member assistantChatKey result.initializedKeys then
+                enterChat current.chat
+
+            else
+                ( current.chat, Cmd.none )
+
         ( retargetedPanes, retargetCmd ) =
             retargetSearchForRoute context.route result.panes
 
@@ -589,12 +624,18 @@ finishReconcile context store generation result =
             ensureDateData hydratedPanes nextStore
     in
     ( { panes = hydratedPanes
+      , chat = chat
       , waitingForToday = False
       , store = finalStore
       , nextApiKeysGeneration = generation
       }
     , Cmd.batch
-        [ result.effects |> List.map Tuple.first |> Cmd.batch, retargetCmd, sharedCmd, dateCmd ]
+        [ result.effects |> List.map Tuple.first |> Cmd.batch
+        , retargetCmd
+        , sharedCmd
+        , dateCmd
+        , chatCmd
+        ]
     , result.effects |> List.map Tuple.second |> List.foldl preferOutMsg NoOutMsg
     )
 
@@ -1024,6 +1065,9 @@ needsSessionData pane =
         CreateWithAiLogPane _ ->
             True
 
+        AssistantChatPane ->
+            False
+
         CustomFoodListPane _ ->
             True
 
@@ -1201,6 +1245,9 @@ panePlanForRoute context existing =
 
         AiLogCreate dateParam mealSlot ->
             [ readyPlan (createWithAiLogDesired context dateParam mealSlot) ]
+
+        AiChat ->
+            [ readyPlan (simpleDesired assistantChatKey AssistantChatPane) ]
 
         CustomFoodCreate ->
             [ readyPlan (customFoodCreatePaneDesired context CustomFoodCreate.init) ]
@@ -1881,6 +1928,7 @@ type Msg
     | GotFoodLogDetailMsg FoodLogEntry.Msg
     | GotCreateAdHocLogMsg CreateAdHocLog.Msg
     | GotCreateWithAiLogMsg CreateWithAiLog.Msg
+    | GotAssistantChatMsg AssistantChat.Msg
     | GotCustomFoodCreateMsg CustomFoodCreate.Msg
     | GotCustomFoodEditMsg CustomFoodEdit.Msg
     | GotCustomFoodShowMsg CustomFoodShow.Msg
@@ -2002,8 +2050,59 @@ updateSharedMessage msg model =
         LatestSlotsStoreLoaded token date result ->
             Just (settleDate latestSlotsResource token date result model)
 
+        GotAssistantChatMsg chatMsg ->
+            Just (updateChat chatMsg model)
+
         _ ->
             Nothing
+
+
+{-| Replies and saves land here even while another page is open.
+-}
+updateChat : AssistantChat.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
+updateChat msg model =
+    let
+        ( chat, chatCmd, chatOutMsg ) =
+            AssistantChat.update msg model.chat
+
+        ( outCmd, outMsg ) =
+            applyAssistantChatOutMsg chatOutMsg
+
+        mutation : Mutation
+        mutation =
+            case msg of
+                AssistantChat.LogSaved _ (Ok log) ->
+                    RefreshDiaryAndCalendar log.logDate
+
+                _ ->
+                    NoMutation
+
+        ( panes, store, refreshCmd ) =
+            applyMutation mutation model.panes model.store
+    in
+    ( { model | chat = chat, panes = panes, store = store }
+    , Cmd.batch [ Cmd.map GotAssistantChatMsg chatCmd, outCmd, refreshCmd ]
+    , outMsg
+    )
+
+
+enterChat : AssistantChat.Model -> ( AssistantChat.Model, Cmd Msg )
+enterChat model =
+    let
+        ( chat, chatCmd, chatOutMsg ) =
+            AssistantChat.update AssistantChat.Entered model
+    in
+    ( chat
+    , Cmd.batch
+        [ Cmd.map GotAssistantChatMsg chatCmd
+        , Tuple.first (applyAssistantChatOutMsg chatOutMsg)
+        ]
+    )
+
+
+chatCtxReceived : ChatCtx -> Model -> ( Model, Cmd Msg, OutMsg )
+chatCtxReceived ctx model =
+    updateChat (AssistantChat.CtxReceived ctx) model
 
 
 settleShared :
@@ -3416,6 +3515,50 @@ applyCreateWithAiLogOutMsg _ outMsg =
             ( Cmd.none, SessionExpired )
 
 
+applyAssistantChatOutMsg : AssistantChat.OutMsg -> ( Cmd Msg, OutMsg )
+applyAssistantChatOutMsg outMsg =
+    case outMsg of
+        AssistantChat.NoOp ->
+            ( Cmd.none, NoOutMsg )
+
+        AssistantChat.RequestStatus ->
+            ( Api.FoodAssistant.getStatus (GotAssistantChatMsg << AssistantChat.StatusLoaded)
+            , NoOutMsg
+            )
+
+        AssistantChat.RequestChatCtx ->
+            ( Cmd.none, RequestChatCtx )
+
+        AssistantChat.RequestReply ticket request ->
+            ( Api.AssistantChat.requestReply request
+                (GotAssistantChatMsg << AssistantChat.ReplyReceived ticket)
+            , NoOutMsg
+            )
+
+        AssistantChat.CancelReply ->
+            ( Api.AssistantChat.cancelReply, NoOutMsg )
+
+        AssistantChat.RequestCreateFood ticket request ->
+            ( Api.Foods.createCustomFood request
+                (GotAssistantChatMsg << AssistantChat.FoodSaved ticket)
+            , NoOutMsg
+            )
+
+        AssistantChat.RequestProductLog ticket request ->
+            ( Api.Logs.createLog request (GotAssistantChatMsg << AssistantChat.LogSaved ticket)
+            , NoOutMsg
+            )
+
+        AssistantChat.RequestAdHocLog ticket request ->
+            ( Api.Logs.createAdHocLog request
+                (GotAssistantChatMsg << AssistantChat.LogSaved ticket)
+            , NoOutMsg
+            )
+
+        AssistantChat.SessionExpired ->
+            ( Cmd.none, SessionExpired )
+
+
 applyFoodLogDetailOutMsg : InitCtx -> FoodLogEntry.OutMsg -> ( Cmd Msg, OutMsg )
 applyFoodLogDetailOutMsg context outMsg =
     case outMsg of
@@ -3874,19 +4017,20 @@ paneViews env session model =
             List.length model.panes
     in
     List.indexedMap
-        (paneView env session (selectedDiaryDate model.panes) paneCount)
+        (paneView env session model.chat (selectedDiaryDate model.panes) paneCount)
         model.panes
 
 
 paneView :
     Env
     -> Session
+    -> AssistantChat.Model
     -> Maybe LocalDate
     -> Int
     -> Int
     -> Pane
     -> ( String, Workspace.PaneRole, Element Msg )
-paneView env session selectedDate paneCount index pane =
+paneView env session chat selectedDate paneCount index pane =
     ( paneKey pane
     , paneRole paneCount index pane
     , case pane of
@@ -3948,6 +4092,9 @@ paneView env session selectedDate paneCount index pane =
 
         CreateWithAiLogPane sub ->
             Element.map GotCreateWithAiLogMsg (CreateWithAiLog.view env sub)
+
+        AssistantChatPane ->
+            Element.map GotAssistantChatMsg (AssistantChat.view env chat)
 
         CustomFoodListPane sub ->
             Element.map GotCustomFoodsMsg (CustomFoodList.contentView env sub)
@@ -4024,11 +4171,11 @@ singlePaneRole pane =
 
 modalView : Env -> Model -> Maybe (Element Msg)
 modalView env model =
-    model.panes |> List.filterMap (paneModalView env) |> List.head
+    model.panes |> List.filterMap (paneModalView env model.chat) |> List.head
 
 
-paneModalView : Env -> Pane -> Maybe (Element Msg)
-paneModalView env pane =
+paneModalView : Env -> AssistantChat.Model -> Pane -> Maybe (Element Msg)
+paneModalView env chat pane =
     case pane of
         FoodLogDetailPane _ sub ->
             FoodLogEntry.modalView env sub |> Maybe.map (Element.map GotFoodLogDetailMsg)
@@ -4041,6 +4188,9 @@ paneModalView env pane =
 
         CreateWithAiLogPane sub ->
             CreateWithAiLog.modalView env sub |> Maybe.map (Element.map GotCreateWithAiLogMsg)
+
+        AssistantChatPane ->
+            AssistantChat.modalView env chat |> Maybe.map (Element.map GotAssistantChatMsg)
 
         MealDetailPane _ sub ->
             MealShow.modalView env sub |> Maybe.map (Element.map GotMealDetailMsg)

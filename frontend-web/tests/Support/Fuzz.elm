@@ -7,7 +7,6 @@ module Support.Fuzz exposing
     , invalidCanonicalDateStrings
     , localDate
     , maybeMealSlot
-    , mealSlot
     , mealSlotList
     , monthBoundaryCases
     , monthPeriod
@@ -296,6 +295,7 @@ route =
         , Fuzz.map3 FoodLogEntry segment maybeLocalDate maybePeriod
         , Fuzz.map2 AdHocLogCreate maybeLocalDate maybeMealSlot
         , Fuzz.map2 AiLogCreate maybeLocalDate maybeMealSlot
+        , Fuzz.constant AiChat
         , Fuzz.map2 FoodSearch maybeLocalDate maybeMealSlot
         , Fuzz.map4 FoodShow segment maybeLocalDate maybeMealSlot maybeSegment
         , Fuzz.constant CustomFoodList

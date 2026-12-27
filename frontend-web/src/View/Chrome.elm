@@ -201,7 +201,6 @@ desktopBar env session route themeMenu onProfile onNavigate profile =
     Element.row (barAttrs env)
         [ brandLink env onNavigate
         , navLinks env session route onNavigate
-        , Element.el [ Element.width Element.fill ] Element.none
         , appThemeMenuCluster env themeMenu
         , profileCluster env onProfile profile
         ]
@@ -220,16 +219,18 @@ phoneBar env route =
 navLinks : Env -> Session -> Route -> (Route -> msg) -> Element msg
 navLinks env session route onNavigate =
     Element.row
-        [ Region.navigation
+        [ Element.width Element.fill
+        , Region.navigation
         , UiCommon.testId "app-nav"
         ]
-        (List.map (navLink env route onNavigate) (navDestinations session))
+        (List.map (navLink env route onNavigate) (navDestinations session)
+            ++ [ Element.el [ Element.alignRight ] (aiNavLink env route onNavigate) ]
+        )
 
 
 navDestinations : Session -> List Destination
 navDestinations session =
     [ { route = DiaryDay Nothing Nothing, label = TidNavDiary, navTarget = "diary" }
-    , { route = FoodSearch Nothing Nothing, label = TidNavSearch, navTarget = "search" }
     , { route = Library, label = TidNavLibrary, navTarget = "library" }
     ]
         ++ (if Auth.isAdmin session then
@@ -240,8 +241,45 @@ navDestinations session =
            )
 
 
+{-| The AI can do what the other pages do, so it stands apart from them and
+wears Ringo's face.
+-}
+aiNavLink : Env -> Route -> (Route -> msg) -> Element msg
+aiNavLink env route onNavigate =
+    navButton env
+        route
+        onNavigate
+        { route = AiChat, label = TidNavAi, navTarget = "ai" }
+        (Element.row [ Element.spacing DesignTokens.space8 ]
+            [ ringoFace 26, Element.text (I18n.t env.language TidNavAi) ]
+        )
+
+
+{-| The face is the static brand image, not `Ui.Ringo`, whose drawing may appear
+only once on a screen.
+-}
+ringoFace : Int -> Element msg
+ringoFace size =
+    Element.image
+        [ Element.width (Element.px size)
+        , Element.height (Element.px size)
+        , Element.centerX
+        , Element.centerY
+        ]
+        { src = "/favicon.svg", description = "" }
+
+
 navLink : Env -> Route -> (Route -> msg) -> Destination -> Element msg
 navLink env route onNavigate destination =
+    navButton env
+        route
+        onNavigate
+        destination
+        (Element.text (I18n.t env.language destination.label))
+
+
+navButton : Env -> Route -> (Route -> msg) -> Destination -> Element msg -> Element msg
+navButton env route onNavigate destination label =
     let
         selected : Bool
         selected =
@@ -279,9 +317,7 @@ navLink env route onNavigate destination =
                     []
                )
         )
-        { onPress = Just (onNavigate destination.route)
-        , label = Element.text (I18n.t env.language destination.label)
-        }
+        { onPress = Just (onNavigate destination.route), label = label }
 
 
 {-| Signed-out screens keep the compact trigger; the app bars use the 44px
@@ -619,14 +655,6 @@ bottomNavBar env route onNavigate =
         , tabButton env
             route
             onNavigate
-            { label = I18n.t env.language TidNavSearch
-            , target = FoodSearch Nothing Nothing
-            , navTarget = "search"
-            , icon = Icon.Search
-            }
-        , tabButton env
-            route
-            onNavigate
             { label = I18n.t env.language TidNavLibrary
             , target = Library
             , navTarget = "library"
@@ -640,7 +668,51 @@ bottomNavBar env route onNavigate =
             , navTarget = "settings"
             , icon = Icon.Gear
             }
+        , aiTab env route onNavigate
         ]
+
+
+{-| Set apart from the page tabs by a hairline, and drawn as a round face.
+-}
+aiTab : Env -> Route -> (Route -> msg) -> Element msg
+aiTab env route onNavigate =
+    let
+        active : Bool
+        active =
+            bottomNavRoute route == AiChat
+    in
+    Element.el
+        [ Element.height Element.fill
+        , Element.paddingXY DesignTokens.space16 0
+        , Border.widthEach { top = 0, right = 0, bottom = 0, left = 1 }
+        , Border.color env.theme.divider
+        ]
+        (Input.button
+            ([ Element.centerY
+             , Element.width (Element.px DesignTokens.minimumTargetSize)
+             , Element.height (Element.px DesignTokens.minimumTargetSize)
+             , Border.rounded DesignTokens.radiusPill
+             , Region.description (I18n.t env.language TidNavAi)
+             , UiCommon.dataAttribute "data-nav-target" "ai"
+             ]
+                ++ (if active then
+                        Background.color env.theme.accentSoft
+                            :: UiCommon.testId "bottom-nav-pill"
+                            :: currentTabAttrs
+
+                    else
+                        []
+                   )
+            )
+            { onPress = Just (onNavigate AiChat), label = ringoFace 36 }
+        )
+
+
+currentTabAttrs : List (Element.Attribute msg)
+currentTabAttrs =
+    [ Element.htmlAttribute (Html.Attributes.id "app-bottom-nav-current")
+    , Element.htmlAttribute (Html.Attributes.attribute "aria-current" "page")
+    ]
 
 
 tabButton :
@@ -742,9 +814,7 @@ bottomNavTab theme config =
          , UiCommon.dataAttribute "data-nav-target" config.navTarget
          ]
             ++ (if config.active then
-                    [ Element.htmlAttribute (Html.Attributes.id "app-bottom-nav-current")
-                    , Element.htmlAttribute (Html.Attributes.attribute "aria-current" "page")
-                    ]
+                    currentTabAttrs
 
                 else
                     []
@@ -965,6 +1035,9 @@ pageName env route =
 
         AiLogCreate _ _ ->
             I18n.t env.language TidTitleLogWithAi
+
+        AiChat ->
+            I18n.t env.language TidTitleAi
 
         CustomFoodCreate ->
             I18n.t env.language TidTitleCreateFood

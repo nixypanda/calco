@@ -100,6 +100,12 @@ tests =
                                     ]
                                 |> Query.count (Expect.equal 0)
                         )
+        , test "the floating search opens a search for the day on screen" <|
+            \_ ->
+                Day.update Day.SearchClicked preciseModel
+                    |> (\( _, _, outMsg ) -> outMsg)
+                    |> Expect.equal
+                        (Day.Navigate (FoodSearch (Just preciseModel.currentDate) Nothing))
         , test "a user adds food to lunch" <|
             \_ ->
                 loaded
