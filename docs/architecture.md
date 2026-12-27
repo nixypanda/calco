@@ -62,12 +62,12 @@ port for barcode misses, implemented by `OpenFoodFactsClient`.
 row errors, and nothing reaches the catalog until it's committed. It's run by
 the CLI in `tools/importers/data-sources`; see [imports.md](imports.md).
 
-**`assistant`** drafts custom foods and never saves them. It takes a bounded
-conversation and optional photos, and returns one question or a full draft that
-the user reviews and submits through the normal API. Requests are
-authenticated, size-bounded, rate-limited per user and capped process-wide.
-Photos are validated, re-encoded to drop metadata, and sent with the latest
-turn only. Telemetry holds user id, latency, outcome and token counts, never
+**`assistant`** proposes foods and logs in a chat and never saves them. The client
+sends a bounded conversation, its photos and the unsaved card with every request,
+and saves accepted rows through the normal API. Requests are authenticated,
+size-bounded, rate-limited per user and capped process-wide. Photos are validated
+and re-encoded to drop metadata, and every photo in the chat goes with each
+request. Telemetry holds user id, latency, outcome and token counts, never
 prompts, answers or credentials.
 
 Web lookup treats pages as hostile. The backend never opens a result's URL: the
@@ -75,7 +75,7 @@ search provider returns the text. Each page goes to its own model call, which ha
 no tools, chat history or diary data, so one page can't affect another. Code then
 checks that every number is quoted from that page, in the column it claims, and
 is possible for food. A page that lies consistently still passes, so matches
-carry carry their source and warnings and are only saved by the user.
+carry their source and warnings and are only saved by the user.
 
 Chat runs its own tool loop in `assistant/app/chat`. Its tools read foods and the
 session user's diary, look foods up on the web and propose changes; none of them

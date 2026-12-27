@@ -126,6 +126,13 @@ you point your own reverse proxy at both.
       locations."/".tryFiles = "$uri $uri/ /index.html";
       # No trailing slash: it would strip `/api/` and 404 every call.
       locations."/api/".proxyPass = "http://127.0.0.1:${toString calco.port}";
+
+      # A chat request carries all its photos, and a reply can take 150 seconds.
+      # nginx would otherwise refuse 1 MiB bodies and give up after 60 seconds.
+      locations."= /api/ai/chat" = {
+        proxyPass = "http://127.0.0.1:${toString calco.port}";
+        extraConfig = "client_max_body_size 42m; proxy_read_timeout 180s;";
+      };
     };
   };
 }

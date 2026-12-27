@@ -158,7 +158,7 @@ The `generated/` directory is a second Elm source directory and is excluded from
 `elm-format` and `elm-review`; `src`/`tests` stay formatted normal Elm.
 Assistant output language is handled
 separately in the backend system prompt
-(`backend/src/assistant/infra/food_draft/prompt.rs`), not by this pipeline.
+(`backend/src/assistant/app/chat/mod.rs`), not by this pipeline.
 
 ## Imports
 

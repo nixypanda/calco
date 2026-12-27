@@ -14,7 +14,7 @@ backend/src/
                # infra/{open_food_facts.rs, db/}, api/{http,mcp,shared}.rs
   journal/     # api/http.rs, plus meal/, food_log/, goals/, guidance/, diary_prefs/
   import/      # domain.rs, app.rs, infra/db.rs, api/http.rs
-  assistant/   # domain.rs, app/, infra/{admission,catalog,images,food_draft/,llm/}, api/
+  assistant/   # domain.rs, app/, infra/{admission,catalog,diary,images,llm/}, api/
   mcp/         # transport only
 ```
 
@@ -208,9 +208,16 @@ GET    /nutrients/{code}
 GET    /units
 ```
 
-Food detail includes nutrients and servings. `source_url` is the web page a custom food's numbers came from: optional, `http(s)` only, and cleared when a `PUT` leaves it out. A barcode lookup can save an Open Food Facts product even with a `read` key.
+Food detail includes nutrients and servings. `source_url` is the web page a custom food's numbers came from: optional, `http(s)` only, and cleared when a `PUT` leaves it out. A custom food's `barcode` works the same way: 4 to 24 digits, or cleared when left out. A barcode lookup can save an Open Food Facts product even with a `read` key.
+
+`PUT /foods/custom/{id}` takes an optional `expected_updated_at`, the exact
+`updated_at` string of the version the change was made from. If the food has
+changed since, it returns `409 conflict` and changes nothing.
 
 `GET /foods/barcode/{barcode}` trims the path value and uses local-first lookup.
+The caller's own food comes first, the last updated one if several share the
+barcode, then the catalog. Another user's custom food is never returned. The 12-
+and 13-digit forms of a code are the same barcode.
 Locally cached values are returned without an external request. Only an
 uncached barcode is validated as 4 to 24 ASCII digits and sent to the Open Food
 Facts v3 product API. The response has the same top-level food-detail fields as
@@ -243,7 +250,8 @@ Barcode-specific failures use the normal error envelope:
 
 - `400 validation`: an uncached barcode is not 4 to 24 digits.
 - `404 not_found`: neither the local catalog nor OFF contains the barcode.
-- `502 external_invalid_response`: OFF returned malformed or unusable data.
+- `502 external_invalid_response`: OFF returned malformed or unusable data,
+  or a product with a different code.
 - `503 external_unavailable`: the OFF request timed out or returned another
   unsuccessful status.
 
@@ -380,39 +388,22 @@ GET  /imports/{id}/errors
 Browser session only:
 
 ```text
-GET  /ai/food-assistant/status
-POST /ai/custom-food/draft
+GET  /ai/status
+POST /ai/chat
+POST /ai/food-lookup
 ```
 
-`GET /ai/food-assistant/status` returns whether drafting is enabled and reports
-`supports_images` from the configured provider capability. `supports_lookup` is
-true when web search is configured too, and `supports_chat` when
-`POST /ai/chat` is available.
-
-`POST /ai/custom-food/draft` accepts `multipart/form-data` with exactly one
-non-file `conversation` field and, when `supports_images` is true, up to four
-`photos` file fields. Its JSON value is `{ "turns": [...] }`, with a non-empty
-array of at most 20 `{ role, text }` turns. Roles are `user` or `assistant`, and
-each trimmed text value is limited to 4,000 characters. Photos may be JPEG, PNG,
-or WebP; each is limited to 5 MiB, their combined raw and normalized size to
-12 MiB, and decoded input to 12 megapixels. Accepted photos are downscaled to a
-maximum 2,048-pixel edge, re-encoded to remove metadata, and attached to the
-latest user turn. The aggregate multipart body is limited to 13 MiB. Unknown
-or duplicate conversation fields and photos for a text-only provider are
-rejected. The response is either
-`needs_clarification` with an assistant message or `draft_ready` with a complete
-reviewable custom-food draft and warnings.
-
-The route does not create or update catalog data. Clients explicitly submit an
-accepted draft through `POST /api/foods/custom`. Per-user throttling and the
-global in-flight limit return `429` with `Retry-After`; disabled AI returns
-`503`, and provider failures are mapped to opaque `502` responses.
+`GET /ai/status` returns `enabled`, `supports_images` from the configured
+provider, and `supports_lookup`, true when web search is configured too. The AI
+routes share a per-user rate limit and a global in-flight limit, which return
+`429` with `Retry-After`. Disabled AI returns `503`, and provider failures are
+mapped to opaque `502` responses.
 
 `POST /ai/food-lookup` accepts JSON: a `name`, an optional `brand` (each up to
 100 characters) and an optional `country` from a fixed list of ISO codes that
 favours local pages. Nothing else about the user reaches the search provider,
 and `search_text` in the response is exactly what was sent. The response has up
-to three `matches`. Each holds a `draft` in the custom-food draft shape and named
+to three `matches`. Each holds a `draft` in the custom-food shape and named
 after the request, the page's own `matched_name`, its `source_url`, the quotes
 that back each number, and `warnings`:
 
@@ -424,42 +415,60 @@ that back each number, and `warnings`:
 | `converted_from_serving` | the page only had per-serving values |
 | `basis_assumed` | the page never says what its amounts are per; they are taken as per 100 g because no single serving would hold that much |
 | `sources_disagree` | pages differ by more than 15% in calories, protein, carbs or fat |
+| `found_by_barcode` | chat only: found from a barcode, so the page names the product |
 
 Matches that other pages back up come first, then those with fewer warnings.
 
 An empty list means no page had numbers that passed the checks. Lookup saves
 nothing; clients submit a match through `POST /api/foods/custom` with its
-`source_url`. It shares the drafting limits and also returns `429` with
+`source_url`. It also returns `429` with
 `lookup_limit_reached` when the instance's daily searches are used up.
 
 `POST /ai/chat` runs one chat turn and saves nothing. The client keeps the
-conversation and sends it each time:
+conversation, the photos and the card, and sends them each time as
+`multipart/form-data`: one JSON field called `request`, then a `photos` file for
+every photo in the chat, oldest first.
 
-| Field | Meaning |
+| `request` field | Meaning |
 | --- | --- |
 | `conversation_id` | random UUID, the same for every turn of a conversation |
-| `turns` | at most 20 `{ role, text }` turns, the last from the user |
+| `turns` | at most 20 `{ role, text, photos, barcode }` turns, the last from the user |
 | `today`, `local_time` | the user's date and optional `HH:MM` time |
 | `country` | optional, as for lookup |
 | `card` | the unsaved card on screen with the user's edits, if any |
 
+A turn's `photos` is how many photos came with it, and `barcode` is a scanned
+number. A user turn needs text, a photo or a barcode. Up to 8 JPEG, PNG or WebP
+photos fit in a chat, each up to 15 MiB and 50 megapixels, 40 MiB together. They
+are downscaled to a 1,600-pixel edge and re-encoded to remove metadata. Bad photos
+return `400` with a `photo_*`, `photos_not_supported` or `too_many_photos` code,
+and an oversized body returns `413 payload_too_large`.
+
 The response has a `message`, a `card` and `web_searches`, the exact texts sent
 to the search provider. A null `card` leaves the one on screen alone; any other
-value replaces it. A card has up to 5 `foods` and 20 `logs`:
+value replaces it. A card has up to 10 `foods` and 20 `logs`:
 
-- A food has an `id`, a `draft` in the custom-food draft shape and a `source`
-  whose `kind` is `web`, `user` or `estimate`. A `web` source has the same
-  fields as a lookup match. Send `source` back unchanged.
-- A log has the fields of `POST /api/logs` or `POST /api/logs/ad-hoc`, with
-  nutrient totals for the portion. Its `item.type` is `product`, `meal`,
-  `new_food` or `one_off`.
+- A food has an `id`, a `draft` with every field of a custom food, `assumptions`
+  to show the user, and a `source` whose `kind` is `web`, `photo`, `user`,
+  `estimate`, `saved` or `copy`. A `web` source has the same fields as a lookup
+  match. Send `source` back unchanged. `changed_codes` lists nutrients that no
+  longer come from the source; add a code when the user edits its value.
+- A food with `edits` changes a saved custom food. `edits.before` is that food as
+  the chat read it. If it changes elsewhere, the next turn moves the card's edits
+  onto the new version. Foods the user doesn't own can only be copied.
+- A log has an `id`, `assumptions` and the fields of `POST /api/logs` or
+  `POST /api/logs/ad-hoc`, with every nutrient total for the portion. Its
+  `item.type` is `product`, `meal`, `new_food` or `one_off`.
 
-Each row was checked the way saving it would check it. Clients save foods first,
-with the source's `source_url`, then swap each `new_food` item for the saved
-product. `one_off` rows go to `POST /api/logs/ad-hoc`. A turn is limited to 8
-model steps, 3 web searches and 90 seconds, so clients should wait longer than
-that. It returns `504` with `chat_timed_out` or `502` with `chat_incomplete`
-when it runs out.
+The model sends only the fields it changes, and the server merges them, so it
+can't drop a nutrient it didn't mention. Each row was checked the way saving it
+would check it. Clients save foods first, with the source's `source_url`: new ones
+through `POST /api/foods/custom`, edits through `PUT` with `edits.updated_at` as
+`expected_updated_at`. Then they swap each `new_food` item for the saved product.
+`one_off` rows go to `POST /api/logs/ad-hoc`. A turn is limited to 8 model steps,
+3 web searches and 150 seconds, so clients should wait longer than that. It
+returns `504` with `chat_timed_out` or `502` with `chat_incomplete` when it runs
+out.
 
 ### MCP
 

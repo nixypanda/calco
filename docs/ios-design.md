@@ -82,10 +82,10 @@ The four roles are shared. In CalCo:
 
 - Library and Settings use `SidebarSplit`; Diary uses `TwoPane`, with both panes
   on `paper`. AI is one centred column.
-- Library "Manually" and "Using AI" custom-food creation are pages on one
-  Library navigation path — pushed on iPhone, in the detail pane on iPad —
-  and saving a custom food (create or edit) opens its detail. Choosing
-  another food or creation entry over unsaved work asks before replacing it.
+- Custom-food creation is a page on the Library navigation path — pushed on
+  iPhone, in the detail pane on iPad — and saving a custom food (create or edit)
+  opens its detail. Choosing another food or creation over unsaved work asks
+  before replacing it.
 - In Diary two-pane layout the day sits beside a context pane only when one
   is open: idle, the day fills the screen at its maximum width, and
   Nutrition (the toolbar button), Add food and the log editor open in a right
@@ -97,12 +97,13 @@ The four roles are shared. In CalCo:
 - Barcode scanning opens from the scan button in the search field as a
   sheet. The sheet has a manual barcode field and opens the camera when it
   appears; a hit is routed only after the sheet finishes dismissing.
+  Logging a barcode nothing matched by hand starts with saving the food turned
+  on, and the barcode is saved with it.
 - Search mixes foods and meals in All and History; meal rows carry a Meal
   pill. My Foods and My Meals list everything when the query is empty. There
   is no separate Meals button in Search: meals open from their results.
 - Logging from search closes it and returns to the day. Ad-hoc logging from
   search is a sheet.
-- A Library "Using AI" draft survives tab and segment switches.
 
 ## Diary and fast logging
 
@@ -149,17 +150,23 @@ The four roles are shared. In CalCo:
   the affected action and preserve the entered quantity and notes. Retry is an
   explicit user action; it reuses the same idempotency key so it cannot create
   a duplicate. There is no offline queue or automatic replay.
-- Assistant suggestions are drafts. Give review and confirmation their own
-  clear states; don't write from a preview. Title custom-food draft review
-  "Review custom food". Keep the assistant composer above the keyboard.
+- AI suggestions are drafts; don't write from a preview.
   Never display or capture API-key secrets outside the intended one-time display.
 
 ## AI chat
 
+- This is the only place with AI. Search and Library offer manual entry only.
 - The AI only fills a card. Nothing is written until Save, and web text and
   model text are shown as plain text, never as links or Markdown.
 - Rows open an editor. Changing a new food updates the entries that use it, and
   removing it keeps those entries as one-offs.
+- The plus button adds photos (up to 4 a message, 8 a chat) or a barcode. Photos stay
+  in the chat until New chat. A barcode nothing matches goes as its number, and the
+  reply then offers the photo buttons.
+- A row shows calories, protein, carbs and fat; its chevron opens every nutrient.
+  Assumptions are always visible.
+- Editing a saved food shows only old and new values, and says that past entries
+  keep theirs. A food that isn't the user's becomes their own copy.
 - Saving goes row by row, foods first, so one failure leaves the rest saved.
   Each failed row has its own Retry. A row whose result is unknown says so, and
   Save skips it, because the server can't detect a repeat.

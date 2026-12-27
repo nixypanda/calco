@@ -26,7 +26,7 @@ centred. Widths: `ContentWidth`, `ResponsiveWidth` (fills on phone only),
 
 | Component | Why |
 | --- | --- |
-| Take photo (`Page/CustomFood/Assistant.elm`) | needs a hidden file input inside a `label` to open the camera |
+| Choose photos (`Component/ChatAttachments.elm`) | needs a hidden file input inside a `label`; phones offer the camera from it |
 | Macro mode toggle (`Page/Diary/Day.elm`) | an unstyled text tap target on purpose |
 | Log row (`Page/Diary/Day.elm`) | multi-element label |
 | Scope segments (`Page/Food/Search.elm`) | a toggle group |
