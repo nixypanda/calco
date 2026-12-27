@@ -1,6 +1,6 @@
 # Move all CalCo AI features into the chat
 
-**Status:** built on `feat/ai-mode`. The full native iOS UI suite has not been run on it.
+**Status:** built on `feat/ai-mode`. The full iPhone UI suite passes except two diary day-swipe tests that already failed before this work.
 
 **Goal:** the AI chat does everything the old AI forms did, plus barcodes. Nothing goes into your diary or custom foods until you tap Save.
 **Not changing:** search, its scanner, recents, Log latest, and the manual forms.
