@@ -3298,7 +3298,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard found else { return false }
         // Another overlay can cover the List's default hit point while every
         // summary label remains visible. A collection view's hit point is not readiness.
-        guard revealDiaryTopControl(Identifier.calories) else { return false }
+        // The toolbar is briefly not hittable while an editor closes, so retry.
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            self.revealDiaryTopControl(Identifier.calories)
+        }) else { return false }
         return CalCoE2E.waitUntil(timeout: Timeout.long) {
             guard let summary = self.readCalorieSummary() else { return false }
             return summary.logged == logged
@@ -3638,7 +3641,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func dismissSearchKeyboardIfNeeded(contentMarker: String) throws {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists else { return }
+        // With a hardware keyboard attached to the simulator, the software
+        // keyboard exists but is parked below the screen.
+        func isKeyboardOnScreen() -> Bool {
+            keyboard.exists && keyboard.frame.intersects(app.frame)
+        }
+        guard isKeyboardOnScreen() else { return }
 
         let hide = keyboard.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
@@ -3667,7 +3675,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
 
-        guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: { !keyboard.exists }) else {
+        guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: { !isKeyboardOnScreen() }) else {
             throw HarnessError(description: "Native Search keyboard did not dismiss.\n\(app.debugDescription)")
         }
     }
@@ -6232,18 +6240,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("library.detail.edit")
         XCTAssertTrue(app.textFields["library.editor.name"]
             .appears(within: Timeout.long), "The edit editor did not open.")
-        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
+        // An iPad pane has no parent to go back to, so its exit is Cancel.
+        let usesCancel = app.frame.width >= 700
+        let dirtyExit = usesCancel ? "library.editor.cancel" : "library.editor.back"
+        XCTAssertEqual(app.buttons["library.editor.cancel"].exists, usesCancel)
         XCTAssertFalse(app.buttons["library.editor.back"].exists)
-        try tapSemanticBack(labels: ["CRUD QA Food", "Back"])
+        if usesCancel {
+            try tapFanoutButton("library.editor.cancel")
+        } else {
+            try tapSemanticBack(labels: ["CRUD QA Food", "Back"])
+        }
         XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.normal))
         try tapFanoutButton("library.detail.edit")
         XCTAssertTrue(name.appears(within: Timeout.long))
         XCTAssertTrue(replaceFieldText(name, with: "Discarded CRUD edit"))
-        try tapFanoutButton("library.editor.back")
+        try tapFanoutButton(dirtyExit)
         try settleFoodEditorDiscard(confirm: false)
         XCTAssertEqual(name.value as? String, "Discarded CRUD edit")
         XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
-        try tapFanoutButton("library.editor.back")
+        try tapFanoutButton(dirtyExit)
         try settleFoodEditorDiscard(confirm: true)
         XCTAssertTrue(app.buttons["library.detail.edit"].appears(within: Timeout.normal))
         XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
@@ -6254,7 +6269,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tapTab("Library"))
         XCTAssertTrue(name.appears(within: Timeout.normal))
         XCTAssertEqual(name.value as? String, "CRUD QA Food")
-        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
+        XCTAssertEqual(app.buttons["library.editor.cancel"].exists, usesCancel)
         let editName = app.textFields["library.editor.name"]
         XCTAssertTrue(clearFieldText(editName),
                       "The food name could not be cleared before editing.")
@@ -7446,12 +7461,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    /// Beside a context pane the day's centre is left of this; alone it is
+    /// centred on screen. The date button itself is leading-aligned in the row.
+    private func isDiaryDayFullWidth() -> Bool {
+        app.descendants(matching: .any)["diary.dateNavigation"].firstMatch.frame.midX > 450
+    }
+
     private func rotateToTwoPaneLandscape() throws {
         try XCTSkipUnless(app.frame.width >= 700, "Two panes require an iPad.")
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeRight
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { self.app.frame.width >= 1060 },
-                      "The iPad did not rotate to landscape. frame=\(app.frame)")
+        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
+                      "The iPad did not rotate to landscape. frame=\(app.frame) "
+                          + "A simulator that has run for long can stop rotating: restart it.")
     }
 
     func testDiaryLandscapeShowsContextBesideDayOnIPad() throws {
@@ -7464,12 +7485,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let calendar = app.descendants(matching: .any)[Identifier.calendar].firstMatch
         let nutritionDetails = app.descendants(matching: .any)["nutrition.details"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            calendar.exists && calendar.isHittable && calendar.frame.midX > 450
+            calendar.exists && calendar.isHittable && self.isDiaryDayFullWidth()
         }, "Landscape idle did not give the day the full width.\n\(app.debugDescription)")
         XCTAssertFalse(nutritionDetails.exists, "Nutrition must not be open until it is asked for.")
         XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable in the two-pane layout.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             nutritionDetails.exists && nutritionDetails.isHittable && calendar.isHittable
+                && !self.isDiaryDayFullWidth()
         }, "Nutrition did not open beside the day.\n\(app.debugDescription)")
 
         // Add food opens Search in the right pane while the day stays put.
@@ -7511,7 +7533,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .any)["search.screen"].firstMatch.exists
-                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+                && self.isDiaryDayFullWidth()
         }, "Changing day did not close Add food and return the day to full width.")
 
         // A seeded historical row opens the editor in the right pane. A
@@ -7584,7 +7606,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .textField)["diary.editor.amount"].firstMatch.exists
-                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+                && self.isDiaryDayFullWidth()
         }, "Saving did not return the day to full width.")
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) {
