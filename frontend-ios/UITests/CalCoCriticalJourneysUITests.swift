@@ -1735,6 +1735,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
         guard clearFieldText(field) else { return false }
         field.typeText(value)
+        // A loaded simulator shows typed characters late.
+        _ = CalCoE2E.waitUntil(timeout: Timeout.short) { field.value as? String == value }
         let observed = field.value as? String ?? ""
         guard observed == value else {
             XCTFail("Select-all replacement failed for \(field.identifier): "
@@ -3058,10 +3060,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertDiarySearchDismissed(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.isDiaryScreenReturned()
-                && !self.searchField().exists
+            // Existence first: XCTest fails outright when asked whether a field
+            // that is animating away is hittable.
+            !self.searchField().exists
                 && !self.app.segmentedControls["scopeBar"].exists
                 && !self.app.keyboards.firstMatch.exists
+                && self.isDiaryScreenReturned()
         }, "Add food search or keyboard remained after returning to Diary.", file: file, line: line)
     }
 
@@ -3687,19 +3691,33 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         maxSwipes: Int = 14,
     ) -> XCUIElement? {
         let element = app.descendants(matching: .any)[identifier]
-        if element.exists, element.isHittable {
+        let isDiary = marker == Identifier.calories || marker == "diary.list"
+        // XCTest calls a Diary row hittable even where the floating tab bar
+        // covers it and would take the tap.
+        func isReachable() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            let tabBar = app.tabBars.firstMatch
+            guard isDiary, tabBar.exists else { return true }
+            return element.frame.midY < tabBar.frame.minY
+        }
+        if isReachable() {
             return element
         }
         guard let container = scrollContainer(marker: marker) else {
             return element.exists ? element : nil
         }
-        for _ in 0 ..< maxSwipes {
-            switch direction {
-            case .upward: container.swipeUp()
-            case .down: container.swipeDown()
-            }
-            if element.exists, element.isHittable {
-                return element
+        // A fling can pass the element without stopping on it, so sweep back
+        // before giving up.
+        let opposite: ScrollDirection = direction == .upward ? .down : .upward
+        for (sweep, swipes) in [(direction, maxSwipes), (opposite, maxSwipes)] {
+            for _ in 0 ..< swipes {
+                switch sweep {
+                case .upward: container.swipeUp(velocity: sweep == direction ? .default : .slow)
+                case .down: container.swipeDown(velocity: sweep == direction ? .default : .slow)
+                }
+                if isReachable() {
+                    return element
+                }
             }
         }
         return element.exists ? element : nil
@@ -6924,8 +6942,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let keyboardLookup = app.buttons["search.barcode.keyboardLookup"]
         XCTAssertTrue(keyboardLookup.appears(within: Timeout.normal),
                       "Barcode keyboard Look up is missing.")
+        // A tap is lost while the button still moves in with the keyboard.
+        var lastFrame = CGRect.null
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-            keyboardLookup.isHittable && keyboardLookup.isEnabled
+            let frame = keyboardLookup.frame
+            let isSettled = frame == lastFrame
+            lastFrame = frame
+            if !isSettled {
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            return isSettled && keyboardLookup.isHittable && keyboardLookup.isEnabled
         }), "Barcode keyboard Look up is not actionable.")
         if captureKeyboardVisual {
             captureVisual("add-food-barcode-keyboard")
