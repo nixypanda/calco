@@ -304,7 +304,7 @@ mkdir -p /root/calco-restore
 "$ZSTD" -dc /var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst > /root/calco-restore/calco.db
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA integrity_check;'   # ok
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA foreign_key_check;' # empty
-"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations ORDER BY version;' # 1|1 and 2|1
+"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations ORDER BY version;' # 1|1, 2|1 and 3|1
 ```
 
 The module creates the backup directory via tmpfiles; if restoring outside

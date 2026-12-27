@@ -234,3 +234,51 @@ async fn product_endpoints_require_auth(pool: DbPool) {
     let (status, _h, _b) = common::send(&router, req).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test]
+async fn custom_food_source_url_is_stored_replaced_and_validated(pool: DbPool) {
+    let router = app(pool).await;
+    let admin = bootstrap_admin(&router).await;
+    let user = create_user_session(&router, &admin, "source_url_owner", "testpassword").await;
+    let food = |source_url: Value| {
+        json!({
+            "name": "Protein Bar",
+            "nutrients": [
+                { "code": "ENERGY_KCAL", "amount_per_100g": "400" },
+                { "code": "PROTEIN_G", "amount_per_100g": "30" },
+                { "code": "CARBS_G", "amount_per_100g": "40" },
+                { "code": "FAT_G", "amount_per_100g": "12" }
+            ],
+            "servings": [],
+            "source_url": source_url
+        })
+    };
+
+    let created: Value = post_json(
+        &router,
+        "/api/foods/custom",
+        &user,
+        &food(json!("https://example.com/bar")),
+        StatusCode::CREATED,
+    )
+    .await;
+    let uri = format!("/api/foods/{}", created["id"].as_str().unwrap());
+    let stored: Value = get_json(&router, &uri, &user).await;
+    assert_eq!(stored["source_url"], "https://example.com/bar");
+
+    let custom_uri = format!("/api/foods/custom/{}", created["id"].as_str().unwrap());
+    let req = common::json_request(
+        Method::PUT,
+        &custom_uri,
+        Some(&user),
+        &food(json!("javascript:alert(1)")),
+    );
+    let (status, _, _) = common::send(&router, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let req = common::json_request(Method::PUT, &custom_uri, Some(&user), &food(Value::Null));
+    let (status, _, bytes) = common::send(&router, req).await;
+    common::assert_status(status, StatusCode::OK, &bytes);
+    let stored: Value = get_json(&router, &uri, &user).await;
+    assert_eq!(stored["source_url"], Value::Null);
+}

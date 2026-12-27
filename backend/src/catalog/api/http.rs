@@ -92,6 +92,8 @@ pub struct CreateCustomFoodRequest {
     pub nutrients: Vec<CreateProductNutrientDto>,
     /// Named servings defined in grams.
     pub servings: Vec<CreateProductServingDto>,
+    /// Optional web page the numbers were copied from.
+    pub source_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -360,7 +362,8 @@ pub(crate) fn custom_food_request_to_input(
         .categories(req.categories)
         .optional_default_portion(req.default_quantity, req.default_unit)?
         .nutrients(product_nutrient_dtos_to_inputs(req.nutrients))
-        .servings(product_serving_dtos_to_inputs(req.servings)))
+        .servings(product_serving_dtos_to_inputs(req.servings))
+        .source_url(req.source_url))
 }
 
 fn product_nutrient_dtos_to_inputs(
