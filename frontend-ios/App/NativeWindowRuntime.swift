@@ -70,9 +70,9 @@ final class NativeWindowRuntime: ObservableObject {
             AppRoot()
         } withDependencies: {
             $0.sessionClient = SessionClient.live(authority: sessionAuthority)
-            $0.assistantClient = FoodAssistant.Client.live(
-                service: CalCoAssistantServiceAdapter(client: sessionAuthority.client),
-            )
+            let assistantService = CalCoAssistantServiceAdapter(client: sessionAuthority.client)
+            $0.assistantClient = FoodAssistant.Client.live(service: assistantService)
+            $0.assistantChatClient = AssistantChat.Client.live(service: assistantService)
 
             $0.nutritionDetailsClient = NutritionDetails.Client.live(
                 service: CalCoNutritionDetailsServiceAdapter(client: sessionAuthority.client),

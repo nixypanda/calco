@@ -254,12 +254,12 @@ final class WidgetSummaryTriggerTests {
         return store
     }
 
-    @Test func windowSearchAndLibraryTodayMutationsForwardToExactlyOneRefresh() async {
+    @Test func windowAssistantAndLibraryTodayMutationsForwardToExactlyOneRefresh() async {
         do {
             let recorder = WidgetTestSupport.recorder()
             let store = makeWindowStore(recorder: recorder)
 
-            await store.send(.searchTab(.delegate(.diaryMutated(delivery(logs: [todayDate])))))
+            await store.send(.assistantTab(.delegate(.diaryMutated(delivery(logs: [todayDate])))))
             await store.finish()
 
             #expect(recorder.events.value == [.refresh(todayDate, generation)])
@@ -276,11 +276,11 @@ final class WidgetSummaryTriggerTests {
     }
 
     @Test func windowHistoryMutationsDoNotRefresh() async {
-        for useSearchTab in [true, false] {
+        for useAssistantTab in [true, false] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeWindowStore(recorder: recorder)
-            let action: WindowRoot.Action = useSearchTab
-                ? .searchTab(.delegate(.diaryMutated(delivery(logs: [historyDate]))))
+            let action: WindowRoot.Action = useAssistantTab
+                ? .assistantTab(.delegate(.diaryMutated(delivery(logs: [historyDate]))))
                 : .libraryTab(.delegate(.diaryMutated(delivery(logs: [historyDate]))))
 
             await store.send(action)

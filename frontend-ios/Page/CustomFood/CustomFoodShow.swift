@@ -353,6 +353,17 @@ public extension CustomFoodShow {
                 }
                 .listRowBackground(FamilyPalette.card)
             }
+            if let url = FoodSourceLink.url(food.sourceURL), let host = FoodSourceLink.host(url) {
+                Section {
+                    Link(destination: url) {
+                        LabeledContent(String(localized: "library.detail.foundOnline")) {
+                            Text(verbatim: host)
+                        }
+                    }
+                    .accessibilityIdentifier("library.detail.foundOnline")
+                }
+                .listRowBackground(FamilyPalette.card)
+            }
             if !food.categories.isEmpty {
                 Section {
                     Text(food.categories.joined(separator: ", "))

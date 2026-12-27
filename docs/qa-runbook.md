@@ -98,10 +98,10 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
   until Nutrition (toolbar button), Add Food or a log editor opens. Open Nutrition, Add Food and a log editor and confirm each appears in the right pane;
   change day and confirm Add Food and a clean log editor close.
 - Library: choose one food, then another, and confirm each detail loads.
-- Search: focus the field and confirm the tab menu stays visible, the
-  scopes do not move, and the Meals button beside the field is reachable.
-- Landscape Search: check results beside the log form. Select another food
-  and confirm it replaces the open form.
+- Diary search button: confirm it sits at the bottom right, opens Search for
+  the day on screen, and that focusing the field shows the scopes.
+- AI: send a message, edit a row on the card, save, and confirm the entries
+  appear in the Diary.
 - Rotate with an editor open: in portrait it stays a page with Back; in
   landscape it shows in the pane with Cancel. Entered values remain.
 - Start a Library "Using AI" draft on iPad, switch to another tab and

@@ -62,6 +62,7 @@ final class FoodEditorTests {
                 $0.categoriesText = loadedFood.categories.joined(separator: ", ")
                 $0.defaultQuantity = loadedFood.defaultQuantity ?? ""
                 $0.defaultUnit = loadedFood.defaultUnit ?? ""
+                $0.sourceURL = loadedFood.sourceURL
                 $0.servings = loadedFood.servings.enumerated().map {
                     .init(
                         id: UUID($0.offset + servingStart).uuidString.lowercased(),
@@ -344,7 +345,7 @@ final class FoodEditorTests {
         #expect(request.servings.map(\.gramsPerUnit) == [grams])
     }
 
-    @Test func loadedServingAndNutrientPreserveSixDecimalsOnUntouchedSave() async throws {
+    @Test func untouchedSaveKeepsSixDecimalsAndTheSourcePage() async throws {
         let preciseFood = CustomFood(
             id: "food-1", name: "Oats", defaultQuantity: "1.234567", defaultUnit: "oz",
             nutrients: [
@@ -354,6 +355,7 @@ final class FoodEditorTests {
                 CustomFoodNutrient(code: "FAT_G", amountPer100g: "2", unit: "g"),
             ],
             servings: [.init(unit: "oz", gramsPerUnit: "28.349523")],
+            sourceURL: "https://foods.example/oats",
         )
         let store = makeStore(food: preciseFood)
         let requests = LockIsolated<[CustomFoodWriteRequest]>([])
@@ -376,6 +378,7 @@ final class FoodEditorTests {
         #expect(request.defaultQuantity == Decimal(string: "1.234567", locale: locale))
         let nutrients = Dictionary(uniqueKeysWithValues: request.nutrients.map { ($0.code, $0.amountPer100g) })
         #expect(nutrients["PROTEIN_G"] == Decimal(string: "12.345678", locale: locale))
+        #expect(request.sourceURL == "https://foods.example/oats")
     }
 
     @Test func defaultQuantityTypingPreservesRawSixDecimals() async throws {

@@ -29,7 +29,6 @@ UI_TYPES_BY_FILE = {
     "MacroBar": ["MacroBarStyle"],
     "AdaptiveWidth": ["adaptiveContentWidth", "centeredContentWidth"],
     "Sidebar": ["SidebarSplit", "sidebarListStyle", "sidebarSelection"],
-    "TwoPane": ["TwoPane"],
     "Numerals": ["numeral", "HeroNumeral", "SecondaryNumeral"],
     "Ringo": ["RingoView"],
 }

@@ -3786,12 +3786,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let visibleScrollFrame = scroll.frame.intersection(app.frame)
             let visibleKeyboardFrame = keyboard.frame.intersection(app.frame)
             let bottom = min(visibleScrollFrame.maxY, visibleKeyboardFrame.minY)
-            if !visibleScrollFrame.isEmpty, bottom - visibleScrollFrame.minY > 50 {
+            // The page scrolls under its bars, where a drag would miss the list.
+            let scopeBar = app.segmentedControls["scopeBar"]
+            let top = max(visibleScrollFrame.minY, scopeBar.exists ? scopeBar.frame.maxY : 0)
+            if !visibleScrollFrame.isEmpty, bottom - top > 50 {
                 let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
                 let horizontalPosition = visibleScrollFrame.midX - app.frame.minX
                 let start = origin.withOffset(CGVector(
                     dx: horizontalPosition,
-                    dy: visibleScrollFrame.minY + 20 - app.frame.minY,
+                    dy: top + 20 - app.frame.minY,
                 ))
                 let end = origin.withOffset(CGVector(
                     dx: horizontalPosition,
@@ -4070,7 +4073,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             frames.append(tabBar.frame)
         }
         for identifier in ["app.tab.settings", Identifier.diaryTab,
-                           "app.tab.library", "app.tab.search"]
+                           "app.tab.library", "app.tab.assistant"]
         {
             frames.append(contentsOf: canonicalTabElements(identifier).map(\.frame))
         }
@@ -6883,12 +6886,51 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, 0, "The report journey wrote a log.")
     }
 
-    func testSearchRecentAndCatalogLoggingStayOnSearch() throws {
+    func testAssistantChatCardSavesFoodsAndLogs() throws {
+        try resetFixture(assistantEnabled: true)
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertTrue(app.buttons["diary.search"].isHittable(within: Timeout.long))
+        captureVisual("diary-search-button")
+
+        XCTAssertTrue(tapTab("AI"), "The AI tab is not reachable.")
+        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
+        XCTAssertTrue(composer.isHittable(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-empty")
+        composer.tap()
+        composer.typeText("two rotis for lunch, and add my protein bar")
+        captureVisual("chat-typing")
+        app.buttons["chat.send"].tap()
+
+        let save = app.buttons["chat.card.save"]
+        XCTAssertTrue(save.appears(within: Timeout.long), app.debugDescription)
+        captureVisual("chat-card")
+        XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates, "The card saved a food by itself.")
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts, "The card saved a log by itself.")
+
+        app.descendants(matching: .any)["chat.log.0"].firstMatch.tap()
+        let amount = app.textFields["chat.editor.amount"]
+        XCTAssertTrue(amount.appears(within: Timeout.normal), app.debugDescription)
+        XCTAssertTrue(replaceFieldText(amount, with: "3"))
+        captureVisual("chat-editor")
+        app.buttons["chat.editor.done"].tap()
+
+        XCTAssertTrue(save.isHittable(within: Timeout.long), app.debugDescription)
+        save.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !save.exists }, app.debugDescription)
+        captureVisual("chat-saved")
+        let final = try mockCounts()
+        XCTAssertEqual(final.foodCreates, baseline.foodCreates + 1)
+        XCTAssertEqual(final.logAttempts, baseline.logAttempts + 2)
+        XCTAssertEqual(final.logs.suffix(2).map(\.amount), ["3", "1"])
+    }
+
+    func testSearchRecentLogsToTheDayAndCatalogCancelStaysOnSearch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
 
         let field = searchField()
         XCTAssertTrue(field.appears(within: Timeout.normal),
@@ -6916,11 +6958,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             !self.app.keyboards.firstMatch.exists && recent.exists && recent.isHittable
         }, "Initial recents must be reachable outside the native search presentation.")
         let created = try logRecentAppleUsing50gShortcut(date: "Today")
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
-            "The Search keyboard returned after the recent portion sheet closed.",
-        )
-        XCTAssertTrue(searchField().exists, "Successful logging left the Search tab.")
+        XCTAssertTrue(app.buttons["diary.search"].isHittable(within: Timeout.normal),
+                      "Logging from search did not return to the day.")
         XCTAssertFalse(app.descendants(matching: .any)["foodLog.sheet"].exists)
         XCTAssertEqual(created.date, baseline.today, "Search-root recent logging changed its captured date.")
         XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
@@ -6930,6 +6969,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
         XCTAssertEqual(afterRecent.logCount, baseline.logCount + 1)
 
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable after logging.")
         _ = try focusSearchField()
         try selectSearchScope("History")
         let historyField = try focusSearchField()
@@ -7085,7 +7125,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(Set(current.logs.map(\.id)), Set(baseline.logs.map(\.id)))
             XCTAssertEqual(current.foodCreates, baseline.foodCreates)
         }
-        XCTAssertTrue(tapTab("Search"))
+        XCTAssertTrue(openSearch())
         try openScanner()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.barcodeField().placeholderValue == "Enter barcode"
@@ -7208,7 +7248,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
         XCTAssertEqual(baseline.logAttempts, 0)
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
         XCTAssertTrue(searchField().appears(within: Timeout.normal))
         XCTAssertFalse(
             app.descendants(matching: .any)["search.adHoc"].exists,
@@ -7370,7 +7410,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
         XCTAssertEqual(baseline.logAttempts, 0)
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
         XCTAssertTrue(searchField().appears(within: Timeout.normal))
         XCTAssertFalse(
             app.descendants(matching: .any)["search.adHoc"].exists,
@@ -7541,7 +7581,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try XCTSkipUnless(app.frame.width >= 700, "Requires regular width.")
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
 
         // Recents keep the direct sheet quick-log.
         let created = try logRecentAppleUsing50gShortcut(date: "Today")
@@ -7549,9 +7589,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let afterRecent = try fixtureState()
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
 
-        // In portrait catalog taps open the log sheet directly from the
-        // single Search column; landscape shows two panes instead (covered
-        // by testSearchLandscapeLogsBesideResultsOnIPad).
+        // Logging returns to the day, so search again.
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable after logging.")
         let field = try focusSearchField()
         field.typeText("apple")
         let result = app.buttons["search.result.qa-apple"]
@@ -7576,103 +7615,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == self.baselineLogAttempts(afterRecent) + 1
         }, "The catalog Log action did not settle at exactly one more POST.")
-    }
-
-    func testSearchLandscapeLogsBesideResultsOnIPad() throws {
-        try resetFixture()
-        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
-        try rotateToTwoPaneLandscape()
-        let baseline = try fixtureState()
-        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
-
-        // Landscape Search starts with results beside the empty detail pane.
-        let emptyPane = app.descendants(matching: .any)["search.detail.empty"].firstMatch
-        XCTAssertTrue(emptyPane.appears(within: Timeout.long),
-                      "Landscape Search did not show the empty detail pane.\n\(app.debugDescription)")
-
-        let field = try focusSearchField()
-        field.typeText("native")
-        try submitNativeSearch()
-        let apple = app.buttons["search.result.qa-apple"].firstMatch
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
-                      "The Native QA Apple catalog result is not reachable beside the detail pane.")
-        apple.tap()
-
-        let form = app.descendants(matching: .any)["foodLog.sheet"].firstMatch
-        let amount = app.textFields["foodDetail.amount.field"].firstMatch
-        // The section's identifier replaces the child's, so the first header text is the food name.
-        let name = app.staticTexts["foodDetail.header"].firstMatch
-        XCTAssertTrue(amount.appears(within: Timeout.long),
-                      "Tapping the apple result did not open the log form in the detail pane.\n\(app.debugDescription)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Apple")
-        }, "The log form did not show the apple.\n\(app.debugDescription)")
-        XCTAssertTrue(form.exists, "The log form container foodLog.sheet is missing.\n\(app.debugDescription)")
-        XCTAssertTrue(apple.exists && apple.isHittable,
-                      "The apple result must stay reachable beside the form. "
-                          + "exists=\(apple.exists) hittable=\(apple.isHittable)\n\(app.debugDescription)")
-
-        // Selecting another result replaces the open form instead of writing.
-        let pear = app.buttons["search.result.qa-pear"].firstMatch
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { pear.exists && pear.isHittable },
-                      "The Native QA Pear catalog result is not reachable beside the open form.")
-        pear.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Pear")
-                && amount.exists
-        }, "Tapping the pear result did not replace the form with the pear food.\n\(app.debugDescription)")
-        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
-                       "Replacing the open form with another result wrote a log.")
-        XCTAssertEqual(try fixtureState().logCount, baseline.logCount,
-                       "Replacing the open form created a log row.")
-
-        XCTAssertTrue(replaceFieldText(amount, with: "50"), "The 50 amount was not retained.")
-        try tapFanoutButton("logForm.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "The amount keyboard did not dismiss before rotating.")
-
-        // Portrait keeps the same form, typed amount included, as a sheet.
-        XCTAssertTrue(rotateIPad(to: .portrait) { $0 < 1060 },
-                      "The iPad did not rotate to portrait. frame=\(app.frame)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && amount.value as? String == "50"
-        }, "Rotating to portrait did not keep the typed 50 amount in the sheet.\n\(app.debugDescription)")
-        XCTAssertEqual(amount.value as? String, "50", "The portrait sheet lost the typed amount.")
-
-        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
-                      "The iPad did not rotate back to landscape. frame=\(app.frame)")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && amount.isHittable && amount.value as? String == "50"
-        }, "Rotating back did not return the 50-amount form to the detail pane.\n\(app.debugDescription)")
-
-        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            emptyPane.exists && !form.exists
-        }, "Logging beside the results did not return to the empty detail pane.")
-        XCTAssertEqual(searchField().value as? String, "native", "Logging changed the Search query.")
-        XCTAssertTrue(waitForFixtureState {
-            $0.logPostAttempts == baseline.logPostAttempts + 1
-                && $0.logCount == baseline.logCount + 1
-        }, "The beside-results Log did not settle at exactly one more POST and row.")
-        let afterLog = try fixtureState()
-        XCTAssertEqual(afterLog.logPostAttempts, baseline.logPostAttempts + 1,
-                       "Logging beside the results did not grow log POSTs by exactly 1.")
-        // The replacement form (edited to 50) was submitted, not the default 100 of the apple form.
-        let knownIDs = Set(baseline.logs.map(\.id))
-        let newLogs = afterLog.logs.filter { !knownIDs.contains($0.id) }
-        XCTAssertEqual(newLogs.map(\.amount), ["50"],
-                       "The logged row is not the replacement form's 50 amount: \(newLogs)")
-
-        // Selection is not stuck: the apple form opens again.
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
-                      "The apple result is not reachable after logging.")
-        apple.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            form.exists && amount.exists && name.exists
-                && name.label.localizedCaseInsensitiveContains("Native QA Apple")
-        }, "Tapping the apple again did not reopen its log form.\n\(app.debugDescription)")
     }
 
     private func baselineLogAttempts(_ state: FixtureState) -> Int {
@@ -8618,7 +8560,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func tapTab(_ label: String) -> Bool {
         let typedIdentifier: String? = switch label {
         case "Diary": Identifier.diaryTab
-        case "Search": "app.tab.search"
+        case "AI": "app.tab.assistant"
         case "Library": "app.tab.library"
         case "Settings": "app.tab.settings"
         default: nil
@@ -8660,10 +8602,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
+    /// Food search has no tab: a floating button on the Diary opens it.
+    private func openSearch() -> Bool {
+        guard tapTab("Diary") else { return false }
+        let search = app.buttons["diary.search"]
+        guard search.isHittable(within: Timeout.long) else { return false }
+        search.tap()
+        return searchField().appears(within: Timeout.normal)
+    }
+
     private func tabLabel(for identifier: String) -> String? {
         switch identifier {
         case "app.tab.diary": "Diary"
-        case "app.tab.search": "Search"
+        case "app.tab.assistant": "AI"
         case "app.tab.library": "Library"
         case "app.tab.settings": "Settings"
         default: nil

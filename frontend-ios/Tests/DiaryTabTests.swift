@@ -1697,6 +1697,17 @@ final class DiaryTabTests {
         )
     }
 
+    @Test func searchButtonOpensFoodSearchForTheDayWithNoMealChosen() async {
+        let store = makeStore()
+        await store.send(.searchTapped) {
+            $0.path[id: 0] = .addFood(FoodSearch.State(
+                date: $0.diary.selectedDate,
+                mealSlot: nil,
+                generation: self.generation,
+            ))
+        }
+    }
+
     /// Plan B.3 #10: dismissing the sheet clears the pending feedback gate so
     /// the next sheet can open; no feedback delegate is emitted.
     @Test func addFoodLogDismissesSheetClearsPendingFeedbackAndAllowsNextSheet() async {
