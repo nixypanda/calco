@@ -23,7 +23,7 @@
 3. [x] Add search config: provider, key file, daily limit, NixOS options, and lookup and chat flags on `/ai/food-assistant/status`.
 4. [x] Migration: optional `source_url` on foods, carried through the food API and MCP.
 5. [x] `POST /ai/food-lookup` with name, brand and country: Tavily adapter, extractor, checks, up to 3 matches.
-6. [ ] Private trial script, outside the repo: about 50 known foods. Stop and talk if under 60% are usable, or over 5% are more than 20% wrong with no warning.
+6. [x] Private trial script, outside the repo: about 50 known foods. Stop and talk if under 60% are usable, or over 5% are more than 20% wrong with no warning. Results stay private.
 7. [x] Tool calling in the model client: malformed arguments, parallel calls, cut-off replies, reasoning passed back, limited retries.
 8. [x] `POST /ai/chat`: tools `search_foods`, `get_food`, `list_logs`, `list_recent_items`, `find_food_online`, and `propose_changes`, which ends the turn with one list. A log row can refer to a new food in that list.
 9. [x] Tests for hostile pages, wrong-column labels, limits and ownership, using fake providers. Update the API, architecture and deployment docs.
@@ -31,7 +31,7 @@
 ## Designs, then the owner's decision
 10. [x] Local HTML mockups for iOS and web: (a) a distinct AI tab, with Search moved to a Diary action button; (b) the AI tab with the Search tab kept; (c) an AI button on the Diary. Each shows chat, the change card, a partly failed save, and dark mode.
     In `co-design/reference/mocks/calco-ai.html`.
-11. [ ] **Stop here until the owner picks one.**
+11. [x] Owner picked (a), with one change: Search is a round magnifying-glass button with no text, floating at the bottom right of the Diary above the tab bar.
 
 ## Apps, after the pick
 12. [ ] iOS: chat and change card, reusing parts of `FoodAssistant.swift`. Rows can be edited, removed and retried one by one.
@@ -39,7 +39,7 @@
 14. [ ] Both: keep `source_url` when a food is edited, and show a "found online" label.
 
 ## Needed from the owner
-- A Tavily key file for step 6, and 20-30 foods that were hard to find. Other backend steps can go ahead without them.
+- Nothing now. The Tavily key is in place, and trial foods come from published labels. Keep all trials well under 100 search credits; replay saved pages to tune.
 
 ## Not in this version
 Editing or deleting logs by chat, saved chat history, streamed replies, StretchCo.

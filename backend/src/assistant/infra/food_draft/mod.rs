@@ -66,6 +66,7 @@ impl FoodDraftModel for FoodDraftLlmAdapter {
                     schema: schema::build(request.purpose, vocabulary),
                 },
                 max_output_tokens: MAX_OUTPUT_TOKENS,
+                skip_reasoning: false,
             })
             .await
             .map_err(map_chat_error)?;
