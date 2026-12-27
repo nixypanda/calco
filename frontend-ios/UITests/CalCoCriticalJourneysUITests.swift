@@ -6916,6 +6916,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         app.buttons["chat.editor.done"].tap()
 
         XCTAssertTrue(save.isHittable(within: Timeout.long), app.debugDescription)
+        // XCTest calls a button under the composer hittable, but the composer gets the tap.
+        if save.frame.maxY > composer.frame.minY {
+            app.scrollViews["chat.screen"].swipeUp()
+        }
+        XCTAssertLessThanOrEqual(save.frame.maxY, composer.frame.minY, "Save stays under the composer.")
         save.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !save.exists }, app.debugDescription)
         captureVisual("chat-saved")

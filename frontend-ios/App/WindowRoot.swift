@@ -210,6 +210,16 @@ public extension WindowRoot {
             self.store = store
         }
 
+        /// iOS 26 sets only the search tab apart from the others. iOS 27 draws
+        /// that one inside the bar and has a role of its own for this.
+        private static var setApartRole: TabRole {
+            if #available(iOS 27, *) {
+                .prominent
+            } else {
+                .search
+            }
+        }
+
         public var body: some View {
             GeometryReader { geometry in
                 TabView(selection: Binding(
@@ -235,8 +245,7 @@ public extension WindowRoot {
                     }
                     .accessibilityIdentifier("app.tab.settings")
 
-                    // The search role is what sets a tab apart from the others.
-                    Tab(value: .assistant, role: .search) {
+                    Tab(value: .assistant, role: Self.setApartRole) {
                         AssistantChat.Content(store: store.scope(state: \.assistantTab, action: \.assistantTab))
                     } label: {
                         Label {
