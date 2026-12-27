@@ -2,11 +2,6 @@ import Foundation
 
 public protocol AssistantServicing: Sendable {
     func assistantStatus() async throws -> AssistantStatus
-    func requestDraft(
-        purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation,
-        photos: [AssistantPhoto],
-    ) async throws -> AssistantDraftTurn
     func chat(_ request: ChatRequest) async throws -> ChatReply
 }
 
@@ -44,16 +39,4 @@ public enum APIKeyRevokeState: Equatable, Sendable {
     case idle
     case revoking
     case failed(String)
-}
-
-public struct AssistantTranscriptMessage: Identifiable, Equatable, Sendable {
-    public let id: Int
-    public let role: AssistantConversationRole
-    public let text: String
-
-    public init(id: Int, role: AssistantConversationRole, text: String) {
-        self.id = id
-        self.role = role
-        self.text = text
-    }
 }

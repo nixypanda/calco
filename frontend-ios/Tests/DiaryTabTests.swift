@@ -1966,17 +1966,10 @@ final class DiaryTabTests {
         let context = LibraryLogContext(date: date, mealSlot: .breakfast)
         for (action, entry, route) in [
             (
-                BarcodeScan.Action.createWithAI,
-                FoodCreationEntry.assistant(purpose: .adHocLog),
-                FoodSearch.Delegate.createAdHocWithAI(
-                    date: date, mealSlot: .breakfast, generation: generation,
-                ),
-            ),
-            (
                 BarcodeScan.Action.enterManually,
                 FoodCreationEntry.adHocLog,
                 FoodSearch.Delegate.enterAdHocManually(
-                    date: date, mealSlot: .breakfast, generation: generation,
+                    date: date, mealSlot: .breakfast, generation: generation, barcode: "0012345",
                 ),
             ),
         ] {
@@ -1987,7 +1980,7 @@ final class DiaryTabTests {
             let store = TestStore(initialState: state) { DiaryTab() } withDependencies: { $0.uuid = .incrementing }
             let sheet = CustomFoodCreate.State(
                 entry: entry, accountID: accountID, generation: generation,
-                today: today, logContext: context, presentationID: UUID(0),
+                today: today, logContext: context, presentationID: UUID(0), barcode: "0012345",
             )
 
             await store.send(.path(.element(id: pathID, action: .addFood(.barcode(action))))) {
@@ -2019,10 +2012,10 @@ final class DiaryTabTests {
         let context = LibraryLogContext(date: date, mealSlot: .breakfast)
         let manual = CustomFoodCreate.State(
             entry: .adHocLog, accountID: accountID, generation: generation,
-            today: today, logContext: context, presentationID: UUID(0),
+            today: today, logContext: context, presentationID: UUID(0), barcode: "0012345",
         )
         let manualRoute = FoodSearch.Delegate.enterAdHocManually(
-            date: date, mealSlot: .breakfast, generation: generation,
+            date: date, mealSlot: .breakfast, generation: generation, barcode: "0012345",
         )
         await store.send(.path(.element(id: pathID, action: .addFood(.barcode(.enterManually))))) {
             $0.path[id: pathID, case: \.addFood]?.isScannerPresented = false
@@ -2055,7 +2048,7 @@ final class DiaryTabTests {
         // portion-feedback delegate.
         let creation = CustomFoodCreate.State(
             entry: .adHocLog, accountID: accountID, generation: generation, today: today,
-            logContext: context, presentationID: UUID(1),
+            logContext: context, presentationID: UUID(1), barcode: "0012345",
         )
         await store.send(.path(.element(id: pathID, action: .addFood(.delegate(manualRoute))))) {
             $0.sheet = .foodCreation(creation)
@@ -2945,7 +2938,7 @@ final class DiaryTabTests {
         await store.send(.path(.element(id: pathID, action: .addFood(.adHocEnterManuallyTapped))))
         await store.receive { action in
             guard case let .path(.element(id, action: .addFood(.delegate(.enterAdHocManually(
-                capturedDate, slot, capturedGeneration,
+                capturedDate, slot, capturedGeneration, _,
             ))))) = action else { return false }
             return id == pathID && capturedDate == self.date
                 && slot == .breakfast && capturedGeneration == self.generation
@@ -2968,103 +2961,7 @@ final class DiaryTabTests {
         #expect(adHoc.mode == .logOnly)
         await store.send(.sheet(.dismiss)) { $0.sheet = nil }
 
-        await store.send(.path(.element(id: pathID, action: .addFood(.adHocCreateWithAITapped))))
-        await store.receive { action in
-            guard case let .path(.element(id, action: .addFood(.delegate(.createAdHocWithAI(
-                capturedDate, slot, capturedGeneration,
-            ))))) = action else { return false }
-            return id == pathID && capturedDate == self.date
-                && slot == .breakfast && capturedGeneration == self.generation
-        } assert: {
-            $0.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .assistant(purpose: .adHocLog), accountID: self.accountID,
-                generation: self.generation, today: self.today,
-                logContext: LibraryLogContext(date: self.date, mealSlot: .breakfast),
-                presentationID: UUID(1),
-            ))
-        }
-        #expect(store.state.path[id: pathID, case: \.addFood] == search)
-        guard case let .foodCreation(aiCreation)? = store.state.sheet else {
-            Issue.record("AI ad-hoc entry must open the creation sheet.")
-            return
-        }
-        #expect(aiCreation.entry == .assistant(purpose: .adHocLog))
-        #expect(aiCreation.assistant?.assistant.purpose == .adHocLog)
-        #expect(aiCreation.adHoc == nil)
-        #expect(aiCreation.logContext == LibraryLogContext(date: date, mealSlot: .breakfast))
-        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
         await store.finish()
-    }
-
-    @Test func acceptedAssistantAdHocDraftInAddFoodSheetAllowsSaving() async throws {
-        let reviewed = try AssistantReviewedDraft(
-            purpose: .adHocLog,
-            assistantMessage: "Review",
-            draft: AssistantFoodDraftPayload(
-                name: "Millet",
-                categories: ["Breakfast"],
-                nutrients: [
-                    .init(code: "ENERGY_KCAL", amountPer100g: "350"),
-                    .init(code: "PROTEIN_G", amountPer100g: "10"),
-                    .init(code: "CARBS_G", amountPer100g: "70"),
-                    .init(code: "FAT_G", amountPer100g: "3"),
-                ],
-                servings: [.init(unit: "portion", gramsPerUnit: "100")],
-            ),
-            suggestedLog: AssistantSuggestedLog(
-                amount: "300", unit: "g", totalWeightGrams: "300",
-            ),
-            warnings: [],
-        )
-        let context = LibraryLogContext(date: date, mealSlot: .breakfast)
-        var search = FoodSearch.State(date: date, mealSlot: .breakfast, generation: generation)
-        search.catalog.phase = .idle(query: "", scope: .all, results: [])
-        var creation = CustomFoodCreate.State(
-            entry: .assistant(purpose: .adHocLog),
-            accountID: accountID,
-            generation: generation,
-            today: today,
-            logContext: context,
-            presentationID: UUID(0),
-        )
-        creation.assistant = FoodAssistantCreation.State(
-            assistant: FoodAssistant.State(
-                purpose: .adHocLog,
-                sessionGeneration: generation,
-                draft: .ready(reviewed, accepted: true),
-            ),
-        )
-        var state = DiaryTab.State(sessionGeneration: generation, accountID: accountID, today: today)
-        state.path.append(.addFood(search))
-        let pathID = try #require(state.path.ids.last)
-        state.sheet = .foodCreation(creation)
-        let store = TestStore(initialState: state) {
-            DiaryTab()
-        } withDependencies: {
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.sheet(.presented(.foodCreation(.assistant(.delegate(
-            .acceptedReviewedDraft(purpose: .adHocLog, sessionGeneration: generation, draft: reviewed),
-        )))))) {
-            var expected = creation
-            expected.adHoc = FoodLogCreateAdHoc.State(
-                accountID: self.accountID, generation: self.generation, today: self.today,
-                logContext: LibraryLogContext(date: self.date, mealSlot: .breakfast),
-                presentationID: UUID(0), assistantDraft: reviewed, allowsSavingFood: true,
-            )
-            expected.acceptedDraft = reviewed
-            expected.isReviewPresented = true
-            $0.sheet = .foodCreation(expected)
-        }
-        #expect(store.state.path[id: pathID, case: \.addFood] == search)
-        guard case let .foodCreation(accepted)? = store.state.sheet else {
-            Issue.record("Accepting the AI ad-hoc draft must keep the creation sheet.")
-            return
-        }
-        #expect(accepted.adHoc?.allowsSavingFood == true)
-        #expect(accepted.adHoc?.initialAssistantDraft == reviewed)
-        #expect(accepted.isReviewPresented)
     }
 
     @Test func adHocSearchActionsOnNonLastPathElementDoNothing() async throws {
@@ -3082,27 +2979,16 @@ final class DiaryTabTests {
             $0.uuid = .incrementing
         }
 
-        for action in [FoodSearch.Action.adHocEnterManuallyTapped, .adHocCreateWithAITapped] {
-            await store.send(.path(.element(id: firstID, action: .addFood(action))))
-            await store.receive { received in
-                guard case let .path(.element(id, action: .addFood(.delegate(delegate)))) = received
-                else { return false }
-                switch (action, delegate) {
-                case let (.adHocEnterManuallyTapped, .enterAdHocManually(
-                    capturedDate, slot, capturedGeneration,
-                )),
-                let (.adHocCreateWithAITapped, .createAdHocWithAI(
-                    capturedDate, slot, capturedGeneration,
-                )):
-                    return id == firstID && capturedDate == self.date
-                        && slot == .breakfast && capturedGeneration == self.generation
-                default:
-                    return false
-                }
-            }
-            #expect(store.state.sheet == nil)
-            #expect(store.state.path[id: firstID, case: \.addFood] == first)
+        await store.send(.path(.element(id: firstID, action: .addFood(.adHocEnterManuallyTapped))))
+        await store.receive { received in
+            guard case let .path(.element(id, action: .addFood(.delegate(.enterAdHocManually(
+                capturedDate, slot, capturedGeneration, _,
+            ))))) = received else { return false }
+            return id == firstID && capturedDate == self.date
+                && slot == .breakfast && capturedGeneration == self.generation
         }
+        #expect(store.state.sheet == nil)
+        #expect(store.state.path[id: firstID, case: \.addFood] == first)
         await store.finish()
     }
 }

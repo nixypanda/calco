@@ -141,6 +141,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
     public let allowedUnits: [ProductUnit]
     /// The web page the values came from.
     public let sourceURL: String?
+    public let barcode: String?
 
     public init(
         id: String,
@@ -153,6 +154,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         servings: [CustomFoodServing] = [],
         allowedUnits: [ProductUnit] = [],
         sourceURL: String? = nil,
+        barcode: String? = nil,
     ) {
         self.id = id
         self.name = name
@@ -164,6 +166,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         self.servings = servings
         self.allowedUnits = allowedUnits
         self.sourceURL = sourceURL
+        self.barcode = barcode
     }
 
     public init(product: ProductDetail) {
@@ -178,6 +181,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
             servings: product.servings.map(CustomFoodServing.init),
             allowedUnits: product.allowedUnits,
             sourceURL: product.sourceURL,
+            barcode: product.barcode,
         )
     }
 
@@ -267,6 +271,10 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
     public let servings: [CustomFoodServingWrite]
     /// Leaving this out of an update clears the stored page.
     public let sourceURL: String?
+    /// Leaving this out of an update clears the stored barcode.
+    public let barcode: String?
+    /// Makes an update fail if the food changed after this time. Sent back as received.
+    public let expectedUpdatedAt: String?
 
     public init(
         name: String,
@@ -277,6 +285,8 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         nutrients: [CustomFoodNutrientWrite] = [],
         servings: [CustomFoodServingWrite] = [],
         sourceURL: String? = nil,
+        barcode: String? = nil,
+        expectedUpdatedAt: String? = nil,
     ) {
         self.name = name
         self.brand = brand
@@ -286,6 +296,8 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         self.nutrients = nutrients
         self.servings = servings
         self.sourceURL = sourceURL
+        self.barcode = barcode
+        self.expectedUpdatedAt = expectedUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -297,6 +309,8 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         case nutrients
         case servings
         case sourceURL = "source_url"
+        case barcode
+        case expectedUpdatedAt = "expected_updated_at"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -309,6 +323,8 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         try container.encode(nutrients, forKey: .nutrients)
         try container.encode(servings, forKey: .servings)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(barcode, forKey: .barcode)
+        try container.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
     }
 
     public init(from decoder: Decoder) throws {
@@ -327,5 +343,7 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
             forKey: .servings,
         ) ?? []
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+        barcode = try container.decodeIfPresent(String.self, forKey: .barcode)
+        expectedUpdatedAt = try container.decodeIfPresent(String.self, forKey: .expectedUpdatedAt)
     }
 }

@@ -147,8 +147,14 @@ def make_product(
     }
 
 
-def chat_reply(request: dict[str, Any]) -> dict[str, Any]:
+def chat_reply(request: dict[str, Any], photos: list[dict]) -> dict[str, Any]:
     """One card per conversation; a request that already carries one gets text only."""
+    if request["turns"][-1].get("barcode") and not photos:
+        return {
+            "message": "I can't find that barcode. Send photos of the label instead.",
+            "card": None,
+            "web_searches": [],
+        }
     if request.get("card") is not None:
         return {"message": "Anything else?", "card": None, "web_searches": []}
     today = str(request["today"])
@@ -165,11 +171,13 @@ def chat_reply(request: dict[str, Any]) -> dict[str, Any]:
                         "categories": [],
                         "default_quantity": "1",
                         "default_unit": "bar",
+                        "barcode": None,
                         "nutrients": [
                             {"code": "ENERGY_KCAL", "amount_per_100g": "380"},
                             {"code": "PROTEIN_G", "amount_per_100g": "33.3"},
                             {"code": "CARBS_G", "amount_per_100g": "38"},
                             {"code": "FAT_G", "amount_per_100g": "11"},
+                            {"code": "IRON_MG", "amount_per_100g": "4"},
                         ],
                         "servings": [{"unit": "bar", "grams_per_unit": "60"}],
                     },
@@ -183,10 +191,15 @@ def chat_reply(request: dict[str, Any]) -> dict[str, Any]:
                         "source_url": "https://www.example.com/protein-bar",
                         "warnings": ["sources_disagree"],
                     },
+                    "changed_codes": [],
+                    "assumptions": [],
+                    "edits": None,
                 }
             ],
             "logs": [
                 {
+                    "id": "log_1",
+                    "assumptions": ["One roti weighs about 40 g."],
                     "log_date": today,
                     "meal_slot": "lunch",
                     "item": {"type": "one_off"},
@@ -201,6 +214,8 @@ def chat_reply(request: dict[str, Any]) -> dict[str, Any]:
                     ],
                 },
                 {
+                    "id": "log_2",
+                    "assumptions": [],
                     "log_date": today,
                     "meal_slot": "snack",
                     "item": {"type": "new_food", "food_id": "food_1"},
@@ -803,8 +818,8 @@ class FixtureState:
             self.last_custom_food_create = None
             self.assistant_enabled = body.get("assistant_enabled") is True
             self.assistant_supports_images = body.get("assistant_supports_images") is True
-            self.assistant_draft_request_count = 0
-            self.assistant_last_purpose: str | None = None
+            self.assistant_chat_request_count = 0
+            self.assistant_last_barcode: str | None = None
             self.assistant_photo_parts = 0
             self.assistant_photo_bytes: list[str] = []
             self.meal_create_count = 0
@@ -1096,7 +1111,7 @@ class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict[str, list[str]]:
         return parse_qs(urlparse(self.path).query)
 
-    def _multipart_conversation(self) -> tuple[dict, list[dict]] | None:
+    def _multipart_chat(self) -> tuple[dict, list[dict]] | None:
         content_type = self.headers.get("Content-Type", "")
         if not content_type.lower().startswith("multipart/form-data"):
             return None
@@ -1108,7 +1123,7 @@ class Handler(BaseHTTPRequestHandler):
         if not boundary:
             return None
         raw = self._body()
-        conversation: dict | None = None
+        chat: dict | None = None
         photos: list[dict] = []
         for part in raw.split(("--" + boundary).encode("utf-8")):
             if part.startswith(b"--"):
@@ -1121,9 +1136,9 @@ class Handler(BaseHTTPRequestHandler):
             if data.endswith(b"\r\n"):
                 data = data[:-2]
             header_lines = headers.split(b"\r\n")
-            if b'name="conversation"' in headers:
+            if b'name="request"' in headers:
                 try:
-                    conversation = json.loads(data.strip().decode("utf-8"))
+                    chat = json.loads(data.strip().decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     return None
                 continue
@@ -1147,9 +1162,9 @@ class Handler(BaseHTTPRequestHandler):
                     "data": data,
                 }
             )
-        if conversation is None:
+        if chat is None:
             return None
-        return conversation, photos
+        return chat, photos
 
     def _log_items_search(self) -> None:
         query = self._query()
@@ -1356,8 +1371,8 @@ class Handler(BaseHTTPRequestHandler):
                     "last_custom_food_create": copy.deepcopy(self.state.last_custom_food_create),
                     "assistant_enabled": self.state.assistant_enabled,
                     "assistant_supports_images": self.state.assistant_supports_images,
-                    "assistant_draft_request_count": self.state.assistant_draft_request_count,
-                    "assistant_last_purpose": self.state.assistant_last_purpose,
+                    "assistant_chat_request_count": self.state.assistant_chat_request_count,
+                    "assistant_last_barcode": self.state.assistant_last_barcode,
                     "assistant_photo_parts": self.state.assistant_photo_parts,
                     "assistant_photo_bytes": list(self.state.assistant_photo_bytes),
                     "meal_count": len(self.state.meals),
@@ -1542,13 +1557,13 @@ class Handler(BaseHTTPRequestHandler):
             with self.state.lock:
                 self._send(200, {"enabled_meal_slots": list(self.state.enabled_slots)})
             return
-        if path == "/api/ai/food-assistant/status":
+        if path == "/api/ai/status":
             self._send(
                 200,
                 {
                     "enabled": self.state.assistant_enabled,
                     "supports_images": self.state.assistant_supports_images,
-                    "supports_chat": self.state.assistant_enabled,
+                    "supports_lookup": False,
                 },
             )
             return
@@ -1898,21 +1913,11 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/ai/chat":
-            if not self.state.assistant_enabled:
-                self._error(503, "assistant_disabled", "The assistant is disabled.")
-                return
-            self._send(200, chat_reply(self._json_body()))
-            return
-        if path == "/api/ai/custom-food/draft":
-            parsed = self._multipart_conversation()
+            parsed = self._multipart_chat()
             if parsed is None:
-                self._error(400, "invalid_multipart", "Missing conversation multipart field.")
+                self._error(400, "invalid_multipart", "Missing request multipart field.")
                 return
-            conversation, photos = parsed
-            purpose = str(conversation.get("purpose") or "")
-            if purpose not in {"custom_food", "ad_hoc_log"}:
-                self._error(400, "invalid_purpose", "Unsupported assistant purpose.")
-                return
+            request, photos = parsed
             if not self.state.assistant_enabled:
                 self._error(503, "assistant_disabled", "The assistant is disabled.")
                 return
@@ -1933,11 +1938,11 @@ class Handler(BaseHTTPRequestHandler):
                             "each photo must be uploaded as a file",
                         )
                         return
-                    if accepted_photos >= 4:
+                    if accepted_photos >= 8:
                         self._error(
                             400,
                             "too_many_photos",
-                            "only four photos can be attached",
+                            "only eight photos fit in one chat",
                         )
                         return
                     content_type = photo["content_type"]
@@ -1961,41 +1966,13 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     accepted_photos += 1
             with self.state.lock:
-                self.state.assistant_draft_request_count += 1
-                self.state.assistant_last_purpose = purpose
+                self.state.assistant_chat_request_count += 1
+                self.state.assistant_last_barcode = request["turns"][-1].get("barcode")
                 self.state.assistant_photo_parts = len(photos)
                 self.state.assistant_photo_bytes = [
                     photo["data"].hex() for photo in photos
                 ]
-            draft = {
-                "name": "Native QA AI Oats",
-                "brand": "Native QA",
-                "categories": ["Breakfast"],
-                "default_quantity": "50",
-                "default_unit": "g",
-                "nutrients": [
-                    {"code": "ENERGY_KCAL", "amount_per_100g": "380"},
-                    {"code": "PROTEIN_G", "amount_per_100g": "13.5"},
-                    {"code": "CARBS_G", "amount_per_100g": "60.25"},
-                    {"code": "FAT_G", "amount_per_100g": "7.5"},
-                ],
-                "servings": [{"unit": "bowl", "grams_per_unit": "40"}],
-            }
-            payload = {
-                "assistant_message": "Fixture draft ready for explicit Library review.",
-                "status": "draft_ready",
-                "draft": draft,
-                "warnings": ["Fixture estimate; review before saving."],
-            }
-            if purpose == "ad_hoc_log":
-                payload["suggested_log"] = {
-                    "amount": "1",
-                    "unit": "bowl",
-                    "total_weight_grams": "40",
-                }
-            else:
-                payload["suggested_log"] = None
-            self._send(200, payload)
+            self._send(200, chat_reply(request, photos))
             return
         if path == "/api/logs/last-used":
             with self.state.lock:

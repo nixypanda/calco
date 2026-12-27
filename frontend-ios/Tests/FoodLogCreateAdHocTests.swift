@@ -44,6 +44,7 @@ final class FoodLogCreateAdHocTests {
         portionWeightText: String = "",
         categoriesText: String = "",
         servings: [ServingEditorRow] = [],
+        barcode: String? = nil,
         units: [FoodUnit] = [
             FoodUnit(code: "g", name: "Gram", kind: "mass"),
             FoodUnit(code: "cup", name: "Cup", kind: "serving"),
@@ -61,6 +62,7 @@ final class FoodLogCreateAdHocTests {
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
             presentationID: presentationID,
             allowsSavingFood: allowsSavingFood,
+            barcode: barcode,
         )
         state.loadPhase = .loaded
         state.definitions = definitions
@@ -521,6 +523,22 @@ final class FoodLogCreateAdHocTests {
         #expect(createRequests.value.isEmpty)
         #expect(logSubmissions.value.isEmpty)
         await store.finish()
+    }
+
+    @Test func aScannedBarcodeStartsWithSavingOnAndIsSavedWithTheFood() async {
+        let fresh = FoodLogCreateAdHoc.State(
+            accountID: accountID, generation: generation, today: date,
+            logContext: LibraryLogContext(date: date), barcode: "3017620422003",
+        )
+        #expect(fresh.mode == .saveAndLog)
+
+        let store = makeStore(
+            state: loadedState(mode: .saveAndLog, barcode: "3017620422003"),
+            createRequests: LockIsolated([]), logSubmissions: LockIsolated([]),
+        )
+        store.exhaustivity = .off
+        await store.send(.reviewRequested)
+        #expect(store.state.pendingReview?.customFood?.barcode == "3017620422003")
     }
 
     @Test func reviewSaveAndLogNoSuppliedServingsNonGramUnitDerivesServing() async {
@@ -1563,310 +1581,28 @@ final class FoodLogCreateAdHocTests {
         await store.finish()
     }
 
-    @Test func assistantDraftPrefillsCategoriesAndServingRows() async throws {
-        let draft = try AssistantReviewedDraft(
-            purpose: .adHocLog,
-            assistantMessage: "Review",
-            draft: AssistantFoodDraftPayload(
-                name: "Millet",
-                categories: ["Breakfast", "Grain"],
-                nutrients: [
-                    .init(code: "ENERGY_KCAL", amountPer100g: "350"),
-                    .init(code: "PROTEIN_G", amountPer100g: "10"),
-                    .init(code: "CARBS_G", amountPer100g: "70"),
-                    .init(code: "FAT_G", amountPer100g: "3"),
-                ],
-                servings: [
-                    .init(unit: "portion", gramsPerUnit: "100"),
-                    .init(unit: "cup", gramsPerUnit: "50.5"),
-                ],
-            ),
-            suggestedLog: AssistantSuggestedLog(
-                amount: "300", unit: "g", totalWeightGrams: "300",
-            ),
-            warnings: [],
-        )
-        let state = FoodLogCreateAdHoc.State(
-            accountID: accountID,
-            generation: generation,
-            today: date,
-            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-            presentationID: presentationID,
-            assistantDraft: draft,
-            allowsSavingFood: true,
-        )
-        let context = state.requestContext
-        let createRequests = LockIsolated<[CustomFoodWriteRequest]>([])
-        let logSubmissions = LockIsolated<[[LogSubmissionDraft]]>([])
+    @Test func servingRowGramsMoveThePortionWeight() async {
         let store = makeStore(
-            state: state,
-            createRequests: createRequests,
-            logSubmissions: logSubmissions,
-            makeID: "ai-review",
-        )
-        await store.send(.load) {
-            $0.loadRequestID = UUID(0)
-            $0.loadPhase = .loading
-            $0.formError = nil
-            $0.assistantServingGrams = [:]
-            $0.assistantPortionWeightGrams = nil
-            $0.assistantQuantityNeedsReview = false
-        }
-        await store.receive(.loadCompleted(
-            requestID: UUID(0),
-            context: context,
-            result: .success(.init(definitions: definitions, units: [])),
-        )) {
-            $0.loadRequestID = nil
-            $0.loadPhase = .loaded
-            $0.definitions = self.definitions
-            $0.loadedUnits = [FoodUnit(code: "g", name: "Gram")]
-            $0.units = [
-                FoodUnit(code: "g", name: "Gram"),
-                FoodUnit(code: "portion", name: "Portion", kind: "serving"),
-                FoodUnit(code: "cup", name: "Cup", kind: "serving"),
-            ]
-            $0.name = "Millet"
-            $0.brand = ""
-            $0.amount = "300"
-            $0.unit = "g"
-            $0.portionWeightText = "300"
-            $0.assistantServingGrams = ["portion": 100, "cup": self.dec("50.5")]
-            $0.assistantPortionWeightGrams = 300
-            $0.categoriesText = "breakfast, grain"
-            $0.servings = [
-                ServingEditorRow(
-                    id: UUID(1).uuidString.lowercased(),
-                    unit: "portion",
-                    gramsPerUnit: "100",
-                ),
-                ServingEditorRow(
-                    id: UUID(2).uuidString.lowercased(),
-                    unit: "cup",
-                    gramsPerUnit: "50.5",
-                ),
-            ]
-            $0.isDirty = true
-            $0.nutrientEditor = .init(definitions: self.definitions, initial: [
-                NutrientAmountValue(code: "ENERGY_KCAL", amount: "1050", unit: "kcal"),
-                NutrientAmountValue(code: "PROTEIN_G", amount: "30", unit: "g"),
-                NutrientAmountValue(code: "CARBS_G", amount: "210", unit: "g"),
-                NutrientAmountValue(code: "FAT_G", amount: "9", unit: "g"),
-            ])
-        }
-        #expect(store.state.categoriesText == "breakfast, grain")
-        #expect(store.state.servings.map(\.unit) == ["portion", "cup"])
-        #expect(store.state.servings.map(\.gramsPerUnit) == ["100", "50.5"])
-        #expect(
-            store.state.servings.map(\.id) ==
-                [UUID(1).uuidString.lowercased(), UUID(2).uuidString.lowercased()],
-        )
-        #expect(
-            store.state.assistantServingGrams ==
-                ["portion": 100, "cup": dec("50.5")],
-        )
-
-        await store.send(.modeChanged(.saveAndLog)) {
-            $0.mode = .saveAndLog
-            $0.isDirty = true
-            $0.formError = nil
-        }
-        let expectedCustomFood = CustomFoodWriteRequest(
-            name: "Millet",
-            brand: nil,
-            categories: ["breakfast", "grain"],
-            defaultQuantity: 300,
-            defaultUnit: "g",
-            nutrients: [
-                CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
-                CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
-                CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
-                CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
-            ],
-            servings: [
-                CustomFoodServingWrite(unit: "portion", gramsPerUnit: 100),
-                CustomFoodServingWrite(unit: "cup", gramsPerUnit: dec("50.5")),
-            ],
-        )
-        let expectedReview = expectedReview(
-            id: "ai-review",
-            mode: .saveAndLog,
-            amount: "300",
-            unit: "g",
-            customFood: expectedCustomFood,
-            logIntent: expectedIntent(amount: "300", unit: "g"),
-            draftNutrients: standardDraftNutrients(
-                energy: "1050", protein: "30", carbs: "210", fat: "9",
+            state: loadedState(
+                allowsSavingFood: true,
+                mode: .saveAndLog,
+                unit: "bowl",
+                amount: "2",
+                portionWeightText: "80",
+                servings: [ServingEditorRow(id: "row-1", unit: "bowl", gramsPerUnit: "40")],
+                units: [FoodUnit(code: "g", name: "Gram", kind: "mass")],
             ),
+            createRequests: LockIsolated([]),
+            logSubmissions: LockIsolated([]),
         )
-        await store.send(.reviewRequested) {
-            $0.hasAttemptedReview = true
-            $0.formError = nil
-            $0.pendingReview = expectedReview
-            $0.latestIssuedReview = expectedReview
-            $0.latestIssuedReviewID = "ai-review"
-            $0.latestIssuedReviewContext = context
-            $0.isReviewAlertPresented = true
-            $0.confirmedReviewID = nil
-            $0.cancelledReviewID = nil
-        }
-        #expect(store.state.pendingReview?.customFood == expectedCustomFood)
-        #expect(
-            store.state.pendingReview?.customFood?.servings.map(\.unit) ==
-                ["portion", "cup"],
-        )
-        #expect(store.state.pendingReview?.customFood?.servings.count == 2)
+        store.exhaustivity = .off
+        await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: "50"))
+        #expect(store.state.portionWeightText == "100")
+        #expect(store.state.amount == "2")
         await store.finish()
     }
 
-    @Test func assistantServingRowEditUpdatesPortionWeightAndSaveAndLogReview() async throws {
-        let draft = try AssistantReviewedDraft(
-            purpose: .adHocLog,
-            assistantMessage: "Review",
-            draft: AssistantFoodDraftPayload(
-                name: "Millet",
-                nutrients: [
-                    .init(code: "ENERGY_KCAL", amountPer100g: "100"),
-                    .init(code: "PROTEIN_G", amountPer100g: "4"),
-                    .init(code: "CARBS_G", amountPer100g: "10"),
-                    .init(code: "FAT_G", amountPer100g: "2"),
-                ],
-                servings: [.init(unit: "bowl", gramsPerUnit: "40")],
-            ),
-            suggestedLog: AssistantSuggestedLog(
-                amount: "1", unit: "bowl", totalWeightGrams: "40",
-            ),
-            warnings: [],
-        )
-        let state = FoodLogCreateAdHoc.State(
-            accountID: accountID,
-            generation: generation,
-            today: date,
-            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-            presentationID: presentationID,
-            assistantDraft: draft,
-            allowsSavingFood: true,
-        )
-        let context = state.requestContext
-        let createRequests = LockIsolated<[CustomFoodWriteRequest]>([])
-        let logSubmissions = LockIsolated<[[LogSubmissionDraft]]>([])
-        let store = makeStore(
-            state: state,
-            createRequests: createRequests,
-            logSubmissions: logSubmissions,
-            makeID: "ai-review",
-        )
-        await store.send(.load) {
-            $0.loadRequestID = UUID(0)
-            $0.loadPhase = .loading
-            $0.formError = nil
-            $0.assistantServingGrams = [:]
-            $0.assistantPortionWeightGrams = nil
-            $0.assistantQuantityNeedsReview = false
-        }
-        await store.receive(.loadCompleted(
-            requestID: UUID(0),
-            context: context,
-            result: .success(.init(definitions: definitions, units: [])),
-        )) {
-            $0.loadRequestID = nil
-            $0.loadPhase = .loaded
-            $0.definitions = self.definitions
-            $0.loadedUnits = [FoodUnit(code: "g", name: "Gram")]
-            $0.units = [
-                FoodUnit(code: "g", name: "Gram"),
-                FoodUnit(code: "bowl", name: "Bowl", kind: "serving"),
-            ]
-            $0.name = "Millet"
-            $0.brand = ""
-            $0.amount = "1"
-            $0.unit = "bowl"
-            $0.portionWeightText = "40"
-            $0.assistantServingGrams = ["bowl": 40]
-            $0.assistantPortionWeightGrams = 40
-            $0.categoriesText = ""
-            $0.servings = [
-                ServingEditorRow(
-                    id: UUID(1).uuidString.lowercased(),
-                    unit: "bowl",
-                    gramsPerUnit: "40",
-                ),
-            ]
-            $0.isDirty = true
-            $0.nutrientEditor = .init(definitions: self.definitions, initial: [
-                NutrientAmountValue(code: "ENERGY_KCAL", amount: "40", unit: "kcal"),
-                NutrientAmountValue(code: "PROTEIN_G", amount: "1.6", unit: "g"),
-                NutrientAmountValue(code: "CARBS_G", amount: "4", unit: "g"),
-                NutrientAmountValue(code: "FAT_G", amount: "0.8", unit: "g"),
-            ])
-        }
-
-        await store.send(.modeChanged(.saveAndLog)) {
-            $0.mode = .saveAndLog
-            $0.isDirty = true
-            $0.formError = nil
-        }
-        await store.send(.servingUpdated(
-            id: UUID(1).uuidString.lowercased(), unit: nil, gramsPerUnit: "50",
-        )) {
-            $0.servings[0].gramsPerUnit = "50"
-            $0.portionWeightText = "50"
-            $0.assistantPortionWeightGrams = 50
-            $0.isDirty = true
-            $0.formError = nil
-        }
-        #expect(store.state.portionWeightText == "50")
-        #expect(store.state.amount == "1")
-        #expect(store.state.unit == "bowl")
-
-        let expectedCustomFood = CustomFoodWriteRequest(
-            name: "Millet",
-            brand: nil,
-            categories: [],
-            defaultQuantity: 1,
-            defaultUnit: "bowl",
-            nutrients: [
-                CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 80),
-                CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: dec("3.2")),
-                CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 8),
-                CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: dec("1.6")),
-            ],
-            servings: [CustomFoodServingWrite(unit: "bowl", gramsPerUnit: 50)],
-        )
-        let expectedIntent = SavedFoodLogIntent(
-            date: date, mealSlot: .lunch, amount: "1", unit: "bowl",
-            notes: nil, timeZone: "Asia/Kolkata",
-        )
-        let expected = expectedReview(
-            id: "ai-review",
-            mode: .saveAndLog,
-            amount: "1",
-            unit: "bowl",
-            customFood: expectedCustomFood,
-            logIntent: expectedIntent,
-            draftNutrients: standardDraftNutrients(
-                energy: "40", protein: "1.6", carbs: "4", fat: "0.8",
-            ),
-        )
-        await store.send(.reviewRequested) {
-            $0.hasAttemptedReview = true
-            $0.formError = nil
-            $0.pendingReview = expected
-            $0.latestIssuedReview = expected
-            $0.latestIssuedReviewID = "ai-review"
-            $0.latestIssuedReviewContext = context
-            $0.isReviewAlertPresented = true
-            $0.confirmedReviewID = nil
-            $0.cancelledReviewID = nil
-        }
-        #expect(store.state.pendingReview?.customFood == expectedCustomFood)
-        #expect(store.state.pendingReview?.logIntent == expectedIntent)
-        #expect(createRequests.value.isEmpty)
-        #expect(logSubmissions.value.isEmpty)
-        await store.finish()
-    }
-
-    @Test func assistantServingRowRenameRebuildsUnitsAndFallsBackToGrams() async {
+    @Test func servingRowRenameRebuildsUnitsAndFallsBackToGrams() async {
         var state = loadedState(
             allowsSavingFood: true,
             mode: .saveAndLog,
@@ -1876,8 +1612,6 @@ final class FoodLogCreateAdHocTests {
             servings: [ServingEditorRow(id: "row-1", unit: "bowl", gramsPerUnit: "40")],
             units: [FoodUnit(code: "g", name: "Gram", kind: "mass")],
         )
-        state.assistantServingGrams = ["bowl": 40]
-        state.assistantPortionWeightGrams = 40
         let store = makeStore(
             state: state,
             createRequests: LockIsolated([]),
@@ -1889,7 +1623,6 @@ final class FoodLogCreateAdHocTests {
                 FoodUnit(code: "g", name: "Gram", kind: "mass"),
                 FoodUnit(code: "cup", name: "Cup", kind: "serving"),
             ]
-            $0.assistantServingGrams = [:]
             $0.unit = "g"
             $0.amount = "40"
             $0.isDirty = true
@@ -1899,11 +1632,11 @@ final class FoodLogCreateAdHocTests {
         #expect(!store.state.units.contains(where: { $0.code == "bowl" }))
         #expect(store.state.unit == "g")
         #expect(store.state.amount == "40")
-        #expect(!store.state.assistantQuantityNeedsReview)
+        #expect(!store.state.quantityNeedsReview)
         await store.finish()
     }
 
-    @Test func assistantServingRowRemovalFallsBackToGramsOrRequiresReview() async {
+    @Test func servingRowRemovalFallsBackToGramsOrRequiresReview() async {
         let withWeight = loadedState(
             allowsSavingFood: true,
             mode: .saveAndLog,
@@ -1914,8 +1647,6 @@ final class FoodLogCreateAdHocTests {
             units: [FoodUnit(code: "g", name: "Gram", kind: "mass")],
         )
         var weighted = withWeight
-        weighted.assistantServingGrams = ["bowl": 40]
-        weighted.assistantPortionWeightGrams = 40
         let weightedStore = makeStore(
             state: weighted,
             createRequests: LockIsolated([]),
@@ -1924,7 +1655,6 @@ final class FoodLogCreateAdHocTests {
         await weightedStore.send(.servingRemoved(id: "row-1")) {
             $0.servings = []
             $0.units = [FoodUnit(code: "g", name: "Gram", kind: "mass")]
-            $0.assistantServingGrams = [:]
             $0.unit = "g"
             $0.amount = "40"
             $0.isDirty = true
@@ -1932,12 +1662,11 @@ final class FoodLogCreateAdHocTests {
         }
         #expect(weightedStore.state.unit == "g")
         #expect(weightedStore.state.amount == "40")
-        #expect(!weightedStore.state.assistantQuantityNeedsReview)
+        #expect(!weightedStore.state.quantityNeedsReview)
         await weightedStore.finish()
 
         var withoutWeight = withWeight
         withoutWeight.portionWeightText = ""
-        withoutWeight.assistantServingGrams = ["bowl": 40]
         let conversionError = String(localized: "library.adHoc.error.unitConversion")
         let unweightedStore = makeStore(
             state: withoutWeight,
@@ -1947,15 +1676,19 @@ final class FoodLogCreateAdHocTests {
         await unweightedStore.send(.servingRemoved(id: "row-1")) {
             $0.servings = []
             $0.units = [FoodUnit(code: "g", name: "Gram", kind: "mass")]
-            $0.assistantServingGrams = [:]
             $0.unit = "g"
-            $0.assistantQuantityNeedsReview = true
+            $0.quantityNeedsReview = true
             $0.formError = conversionError
             $0.isDirty = true
         }
         #expect(unweightedStore.state.amount == "1", "Amount stays without a known portion weight.")
-        #expect(unweightedStore.state.assistantQuantityNeedsReview)
+        #expect(unweightedStore.state.quantityNeedsReview)
         #expect(unweightedStore.state.formError == conversionError)
+        await unweightedStore.send(.amountChanged("60")) {
+            $0.amount = "60"
+            $0.quantityNeedsReview = false
+            $0.formError = nil
+        }
         await unweightedStore.finish()
     }
 

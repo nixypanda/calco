@@ -18,6 +18,16 @@ public struct AssistantChat {
         public let id: Int
         public let kind: Kind
         public let text: String
+        public var photos: [AssistantPhoto] = []
+        public var barcode: ChatAttachments.ScannedBarcode?
+    }
+
+    public enum Status: Equatable, Sendable {
+        case idle
+        case loading(requestID: UUID)
+        case enabled(AssistantStatus)
+        case disabled
+        case failed(AssistantServiceError)
     }
 
     public enum Request: Equatable, Sendable {
@@ -52,14 +62,17 @@ public struct AssistantChat {
     }
 
     public struct LogRow: Equatable, Identifiable, Sendable {
-        public let id: Int
         public var log: ChatCardLog
         public var save: RowSave = .pending
+
+        public var id: String {
+            log.id
+        }
     }
 
     public enum RowID: Equatable, Hashable, Sendable {
         case food(String)
-        case log(Int)
+        case log(String)
     }
 
     public struct Card: Equatable, Sendable {
@@ -68,7 +81,30 @@ public struct AssistantChat {
 
         init(_ card: ChatCard) {
             foods = card.foods.map { FoodRow(food: $0) }
-            logs = card.logs.enumerated().map { LogRow(id: $0.offset, log: $0.element) }
+            logs = card.logs.map { LogRow(log: $0) }
+        }
+
+        /// A reply says nothing about a save that may have gone through. Without this, "Save all"
+        /// after the next message could log the same food twice. The name is compared because
+        /// the server can reuse the ID of a removed row.
+        mutating func keepUncertain(from previous: Card?) {
+            guard let previous else { return }
+            for old in previous.foods {
+                guard case .uncertain = old.save, let index = foods.firstIndex(where: {
+                    $0.id == old.id && $0.food.draft.name == old.food.draft.name
+                }) else { continue }
+                foods[index].save = old.save
+            }
+            for old in previous.logs {
+                guard case .uncertain = old.save, let index = logs.firstIndex(where: {
+                    $0.id == old.id && $0.log.name == old.log.name
+                }) else { continue }
+                logs[index].save = old.save
+            }
+        }
+
+        var rows: [RowID] {
+            foods.map { .food($0.id) } + logs.map { .log($0.id) }
         }
 
         var saves: [RowSave] {
@@ -118,7 +154,7 @@ public struct AssistantChat {
         public let accountID: String
         public let sessionGeneration: UInt64
         public var today: LocalDiaryDate
-        public var status: FoodAssistant.Status = .idle
+        public var status: Status = .idle
         public var conversationID: UUID?
         public var messages: [Message] = []
         public var composerText = ""
@@ -129,6 +165,9 @@ public struct AssistantChat {
         public var savingRow: RowID?
         public var savedNames: [String] = []
         public var isConfirmingNewChat = false
+        public var attachments: ChatAttachments.State
+        /// Rows showing every nutrient.
+        public var expandedRows: Set<RowID> = []
         @Presents public var editor: ChatRowEditor.State?
         var nextMessageID = 0
 
@@ -136,6 +175,7 @@ public struct AssistantChat {
             self.accountID = accountID
             self.sessionGeneration = sessionGeneration
             self.today = today
+            attachments = ChatAttachments.State(sessionGeneration: sessionGeneration)
         }
 
         public var isSending: Bool {
@@ -151,8 +191,9 @@ public struct AssistantChat {
         }
 
         public var canSend: Bool {
-            !isSending && !isSaving
-                && !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            !isSending && !isSaving && attachments.processingID == nil
+                && !(attachments.isEmpty
+                    && composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
 
         public var canChangeCard: Bool {
@@ -168,6 +209,24 @@ public struct AssistantChat {
             case .incomplete, .photosRejected, .disabled, .invalidInput, .sessionExpired, .cancelled:
                 return false
             }
+        }
+
+        public var supportsImages: Bool {
+            if case let .enabled(status) = status {
+                status.supportsImages
+            } else {
+                false
+            }
+        }
+
+        /// Whether the latest reply still has nothing to act on, so a photo is the likely next step.
+        public var isWaitingForDetails: Bool {
+            guard supportsImages, card == nil, request == .idle, attachments.canAddPhotos,
+                  attachments.photos.isEmpty,
+                  let reply = messages.last, case .assistant = reply.kind,
+                  let question = messages.dropLast().last
+            else { return false }
+            return question.barcode != nil && question.photos.isEmpty
         }
 
         var hasUnsavedCard: Bool {
@@ -186,6 +245,22 @@ public struct AssistantChat {
             messages.append(Message(id: nextMessageID, kind: kind, text: text))
             nextMessageID += 1
         }
+
+        /// Takes a message out of the chat so the user can change it and send it again.
+        mutating func returnToComposer(_ messageID: Int) {
+            guard let index = messages.firstIndex(where: { $0.id == messageID }) else { return }
+            let message = messages.remove(at: index)
+            composerText = [message.text, composerText]
+                .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .joined(separator: "\n")
+            attachments.photos = message.photos + attachments.photos
+            attachments.barcode = attachments.barcode ?? message.barcode
+            countSentPhotos()
+        }
+
+        mutating func countSentPhotos() {
+            attachments.sentPhotoCount = messages.reduce(0) { $0 + $1.photos.count }
+        }
     }
 
     public enum Action: Equatable, Sendable {
@@ -200,12 +275,14 @@ public struct AssistantChat {
         case newChatTapped
         case newChatConfirmed
         case newChatCancelled
+        case attachments(ChatAttachments.Action)
+        case rowExpansionToggled(RowID)
         case rowTapped(RowID)
         case rowRemoved(RowID)
         case rowSaveTapped(RowID)
         case saveAllTapped
         case foodSaved(id: String, Result<String, LibraryFailure>)
-        case logSaved(id: Int, LogSubmissionServiceResult)
+        case logSaved(id: String, LogSubmissionServiceResult)
         case todayChanged(LocalDiaryDate)
         case editor(PresentationAction<ChatRowEditor.Action>)
         case delegate(Delegate)
@@ -217,22 +294,25 @@ public struct AssistantChat {
     }
 
     public struct Client: Sendable {
+        public var status: @Sendable () async throws -> AssistantStatus
         public var reply: @Sendable (ChatRequest) async throws -> ChatReply
         public var timeZoneIdentifier: @Sendable () -> String
         public var country: @Sendable () -> String?
 
         public init(
+            status: @escaping @Sendable () async throws -> AssistantStatus = { throw AssistantServiceError.disabled },
             reply: @escaping @Sendable (ChatRequest) async throws -> ChatReply,
             timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
             country: @escaping @Sendable () -> String? = { Locale.current.region?.identifier },
         ) {
+            self.status = status
             self.reply = reply
             self.timeZoneIdentifier = timeZoneIdentifier
             self.country = country
         }
 
         public static func live(service: any AssistantServicing) -> Self {
-            Self(reply: { try await service.chat($0) })
+            Self(status: { try await service.assistantStatus() }, reply: { try await service.chat($0) })
         }
     }
 
@@ -241,7 +321,6 @@ public struct AssistantChat {
         case reply
     }
 
-    @Dependency(\.assistantClient) private var assistantClient
     @Dependency(\.assistantChatClient) private var chatClient
     @Dependency(\.customFoodEditorClient) private var foodClient
     @Dependency(\.libraryLogClient) private var logClient
@@ -251,6 +330,9 @@ public struct AssistantChat {
     public init() {}
 
     public var body: some ReducerOf<Self> {
+        Scope(state: \.attachments, action: \.attachments) {
+            ChatAttachments()
+        }
         Reduce { state, action in
             switch action {
             case .appeared:
@@ -266,7 +348,7 @@ public struct AssistantChat {
                 guard state.status == .loading(requestID: requestID) else { return .none }
                 switch result {
                 case let .success(status):
-                    state.status = status.enabled && status.supportsChat ? .enabled(status) : .disabled
+                    state.status = status.enabled ? .enabled(status) : .disabled
                 case .failure(.disabled):
                     state.status = .disabled
                 case .failure(.cancelled):
@@ -294,37 +376,54 @@ public struct AssistantChat {
                 state.composerText = ""
                 state.composerError = nil
                 let messageID = state.nextMessageID
-                state.append(.user, text)
-                return send(&state, messageID: messageID)
+                state.messages.append(Message(
+                    id: messageID, kind: .user, text: text,
+                    photos: state.attachments.photos, barcode: state.attachments.barcode,
+                ))
+                state.nextMessageID += 1
+                state.attachments.clear()
+                state.countSentPhotos()
+                return .merge(
+                    .cancel(id: ChatAttachments.CancelID.productName),
+                    send(&state, messageID: messageID),
+                )
 
             case .retryTapped:
-                guard state.canRetry else { return .none }
-                return send(&state, messageID: nil)
+                guard state.canRetry,
+                      let index = state.messages.lastIndex(where: { $0.kind == .user }) else { return .none }
+                // Something saved since then left a note after it, and the server answers the last turn.
+                let message = state.messages.remove(at: index)
+                state.messages.append(message)
+                return send(&state, messageID: message.id)
 
             case .cancelTapped:
                 guard case let .sending(_, messageID) = state.request else { return .none }
                 state.request = .idle
-                if let messageID, let index = state.messages.firstIndex(where: { $0.id == messageID }) {
-                    let message = state.messages.remove(at: index)
-                    if state.composerText.isEmpty {
-                        state.composerText = message.text
-                    }
+                if let messageID {
+                    state.returnToComposer(messageID)
                 }
                 return .cancel(id: CancelID.reply)
 
             case let .replied(requestID, result):
-                guard case .sending(requestID, _) = state.request else { return .none }
+                guard case .sending(requestID, let messageID) = state.request else { return .none }
                 switch result {
                 case let .success(reply):
                     state.request = .idle
                     state.append(.assistant(webSearches: reply.webSearches), reply.message)
-                    if let card = reply.card {
-                        state.card = card.foods.isEmpty && card.logs.isEmpty ? nil : Card(card)
+                    if let reply = reply.card {
+                        var card = Card(reply)
+                        card.keepUncertain(from: state.card)
+                        state.card = card.count == 0 ? nil : card
+                        state.expandedRows.formIntersection(state.card?.rows ?? [])
                     }
                 case .failure(.cancelled):
                     state.request = .idle
                 case let .failure(error):
                     state.request = .failed(error)
+                    if let messageID, Self.refusesMessage(error) {
+                        // Left in the chat, it would make every later request fail too.
+                        state.returnToComposer(messageID)
+                    }
                     if error == .disabled {
                         state.status = .disabled
                     }
@@ -351,6 +450,12 @@ public struct AssistantChat {
                 state.isConfirmingNewChat = false
                 return .none
 
+            case let .rowExpansionToggled(row):
+                if state.expandedRows.remove(row) == nil {
+                    state.expandedRows.insert(row)
+                }
+                return .none
+
             case let .rowTapped(row):
                 guard state.canChangeCard, let card = state.card else { return .none }
                 switch row {
@@ -358,12 +463,16 @@ public struct AssistantChat {
                     guard let food = card.foods.first(where: { $0.id == id }), food.save.isEditable else {
                         return .none
                     }
-                    state.editor = ChatRowEditor.State(food: food.food, today: state.today)
+                    state.editor = ChatRowEditor.State(
+                        food: food.food, today: state.today, requestContext: state.requestContext,
+                    )
                 case let .log(id):
                     guard let log = card.logs.first(where: { $0.id == id }), log.save.isEditable else {
                         return .none
                     }
-                    state.editor = ChatRowEditor.State(logID: id, log: log.log, today: state.today)
+                    state.editor = ChatRowEditor.State(
+                        log: log.log, today: state.today, requestContext: state.requestContext,
+                    )
                 }
                 return .none
 
@@ -403,6 +512,8 @@ public struct AssistantChat {
                     }
                 case let .failure(.uncertain(message)):
                     setSave(.uncertain(message), for: .food(id), in: &state)
+                case .failure(.conflict):
+                    setSave(.failed(String(localized: "chat.save.foodChanged")), for: .food(id), in: &state)
                 case let .failure(failure):
                     setSave(.failed(failure.message), for: .food(id), in: &state)
                     if failure == .unauthorized {
@@ -448,8 +559,8 @@ public struct AssistantChat {
                 }
                 return .none
 
-            case let .editor(.presented(.delegate(.logEdited(id, log)))):
-                guard let index = state.card?.logs.firstIndex(where: { $0.id == id }) else { return .none }
+            case let .editor(.presented(.delegate(.logEdited(log)))):
+                guard let index = state.card?.logs.firstIndex(where: { $0.id == log.id }) else { return .none }
                 state.card?.logs[index].log = log
                 state.card?.logs[index].save = .pending
                 return .none
@@ -458,7 +569,7 @@ public struct AssistantChat {
                 remove(row, from: &state)
                 return .none
 
-            case .editor, .delegate:
+            case .editor, .attachments, .delegate:
                 return .none
             }
         }
@@ -472,7 +583,7 @@ public struct AssistantChat {
         state.status = .loading(requestID: requestID)
         return .run { send in
             do {
-                try await send(.statusCompleted(requestID: requestID, .success(assistantClient.status())))
+                try await send(.statusCompleted(requestID: requestID, .success(chatClient.status())))
             } catch {
                 await send(.statusCompleted(requestID: requestID, .failure(Self.map(error))))
             }
@@ -493,6 +604,7 @@ public struct AssistantChat {
             localTime: Self.localTime(date.now, timeZone: chatClient.timeZoneIdentifier()),
             country: chatClient.country(),
             card: state.card?.unsaved,
+            photos: state.messages.flatMap(\.photos),
         )
         return .run { send in
             do {
@@ -512,21 +624,31 @@ public struct AssistantChat {
         )
         state.status = status
         state.nextMessageID = nextMessageID
-        return .cancel(id: CancelID.reply)
+        return .merge(
+            .cancel(id: CancelID.reply),
+            .cancel(id: ChatAttachments.CancelID.photos),
+            .cancel(id: ChatAttachments.CancelID.productName),
+        )
     }
 
     private func remove(_ row: RowID, from state: inout State) {
         switch row {
         case let .food(id):
             guard let index = state.card?.foods.firstIndex(where: { $0.id == id }),
-                  state.card?.foods[index].save.isEditable == true
-            else { return }
-            state.card?.foods.remove(at: index)
-            // The portion totals are on the log, so it can still be logged without the food.
+                  state.card?.foods[index].save.isEditable == true,
+                  let food = state.card?.foods.remove(at: index).food else { return }
             for index in state.card?.logs.indices ?? 0 ..< 0
                 where state.card?.logs[index].log.item == .newFood(foodID: id)
             {
-                state.card?.logs[index].log.item = .oneOff
+                if let edit = food.edits {
+                    var saved = food
+                    saved.draft = edit.before
+                    state.card?.logs[index].log.follow(saved)
+                    state.card?.logs[index].log.item = .product(id: edit.foodID)
+                } else {
+                    // The portion totals are on the log, so it can still be logged without the food.
+                    state.card?.logs[index].log.item = .oneOff
+                }
             }
         case let .log(id):
             guard let index = state.card?.logs.firstIndex(where: { $0.id == id }),
@@ -556,9 +678,15 @@ public struct AssistantChat {
                 setSave(.saving, for: row, in: &state)
                 state.savingRow = row
                 let context = state.requestContext
+                let editedFoodID = food.food.edits?.foodID
                 return .run { send in
                     do {
-                        try await send(.foodSaved(id: id, .success(foodClient.create(context, request))))
+                        let productID = if let editedFoodID {
+                            try await foodClient.update(context, editedFoodID, request)
+                        } else {
+                            try await foodClient.create(context, request)
+                        }
+                        await send(.foodSaved(id: id, .success(productID)))
                     } catch {
                         await send(.foodSaved(id: id, .failure(LibraryFailure.map(error))))
                     }
@@ -630,12 +758,25 @@ public struct AssistantChat {
                 let limit = AssistantConversationTurn.maximumMessageCharacters
                 switch message.kind {
                 case .user, .saved:
-                    return try? AssistantConversationTurn(role: .user, text: String(message.text.prefix(limit)))
+                    return try? AssistantConversationTurn(
+                        role: .user,
+                        text: String(message.text.prefix(limit)),
+                        photos: message.photos.count,
+                        barcode: message.barcode?.code,
+                    )
                 case .assistant:
                     return try? AssistantConversationTurn(role: .assistant, text: String(message.text.prefix(limit)))
                 }
             }
         return try? AssistantConversation(turns: Array(turns))
+    }
+
+    private static func refusesMessage(_ error: AssistantServiceError) -> Bool {
+        switch error {
+        case .photosRejected, .invalidInput: true
+        case .rateLimited, .providerUnavailable, .networkUnavailable, .timedOut, .server, .invalidResponse,
+             .incomplete, .disabled, .sessionExpired, .cancelled: false
+        }
     }
 
     static func localTime(_ date: Date, timeZone: String) -> String {
@@ -675,6 +816,8 @@ extension ChatCardFood {
             nutrients: nutrients,
             servings: servings,
             sourceURL: source.sourceURL,
+            barcode: draft.barcode,
+            expectedUpdatedAt: edits?.updatedAt,
         )
     }
 }
@@ -709,10 +852,15 @@ extension ChatCardLog {
         guard item == .newFood(foodID: food.id) else { return }
         name = food.draft.name
         brand = food.draft.brand
-        let gramsPerUnit = quantity.unit == "g"
-            ? 1
-            : food.draft.servings.first { $0.unit == quantity.unit }
-            .flatMap { CatalogDecimal.parseNonNegative($0.gramsPerUnit) }
+        let gramsPerUnit: Decimal? = switch quantity.unit {
+        case "g": 1
+        case "kg": 1000
+        case "mg": Decimal(sign: .plus, exponent: -3, significand: 1)
+        case "ug": Decimal(sign: .plus, exponent: -6, significand: 1)
+        default:
+            food.draft.servings.first { $0.unit == quantity.unit }
+                .flatMap { CatalogDecimal.parseNonNegative($0.gramsPerUnit) }
+        }
         guard let gramsPerUnit, let amount = CatalogDecimal.parseNonNegative(quantity.amount) else { return }
         let units = Dictionary(nutrients.map { ($0.code, $0.unit) }, uniquingKeysWith: { first, _ in first })
         nutrients = food.draft.nutrients.compactMap { nutrient in
@@ -831,6 +979,9 @@ public extension AssistantChat {
                         if let card = store.card {
                             cardView(card)
                         }
+                        if store.isWaitingForDetails {
+                            photoPrompt
+                        }
                         requestStatus
                         Color.clear
                             .frame(height: 1)
@@ -879,16 +1030,37 @@ public extension AssistantChat {
             case .user:
                 HStack(spacing: 0) {
                     Spacer(minLength: Spacing.xxl)
-                    Text(verbatim: message.text)
-                        .textSelection(.enabled)
-                        .padding(Spacing.m)
+                    VStack(alignment: .trailing, spacing: Spacing.s) {
+                        if !message.photos.isEmpty {
+                            HStack(spacing: Spacing.s) {
+                                ForEach(message.photos) { photo in
+                                    ChatPhotoThumbnail(photo: photo, label: "")
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            if let barcode = message.barcode {
+                                Label {
+                                    Text(verbatim: barcode.name ?? barcode.code)
+                                } icon: {
+                                    Image(systemName: "barcode")
+                                }
+                                .font(.footnote)
+                            }
+                            if !message.text.isEmpty {
+                                Text(verbatim: message.text)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .padding(message.text.isEmpty && message.barcode == nil ? 0 : Spacing.m)
                         .background(
                             Color.accentColor.opacity(0.14),
                             in: RoundedRectangle(cornerRadius: CornerRadius.card),
                         )
+                    }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(String(localized: "assistant.transcript.you") + ", " + message.text)
+                .accessibilityLabel(spoken(message))
                 .accessibilityIdentifier("chat.message.\(message.id)")
             case let .assistant(webSearches):
                 VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -909,6 +1081,30 @@ public extension AssistantChat {
             case .saved:
                 Notice(message: message.text, tone: .success, messageIdentifier: "chat.message.\(message.id)")
             }
+        }
+
+        private func spoken(_ message: Message) -> String {
+            var parts = [String(localized: "assistant.transcript.you")]
+            if !message.photos.isEmpty {
+                parts.append(String.localizedStringWithFormat(
+                    String(localized: "chat.message.photos"), message.photos.count,
+                ))
+            }
+            if let barcode = message.barcode {
+                parts.append(String(localized: "chat.food.barcode") + " " + (barcode.name ?? barcode.code))
+            }
+            if !message.text.isEmpty {
+                parts.append(message.text)
+            }
+            return parts.joined(separator: ", ")
+        }
+
+        private var photoPrompt: some View {
+            ChatAttachments.PhotoButtons(store: attachments)
+        }
+
+        private var attachments: StoreOf<ChatAttachments> {
+            store.scope(state: \.attachments, action: \.attachments)
         }
 
         @ViewBuilder
@@ -941,10 +1137,13 @@ public extension AssistantChat {
 
         private func cardView(_ card: Card) -> some View {
             VStack(alignment: .leading, spacing: Spacing.m) {
-                if !card.foods.isEmpty {
-                    sectionTitle(String(localized: "chat.card.newFood"))
-                    ForEach(card.foods) { row in
-                        foodRow(row)
+                ForEach(FoodGroup.allCases, id: \.self) { group in
+                    let rows = card.foods.filter { FoodGroup(of: $0.food) == group }
+                    if !rows.isEmpty {
+                        sectionTitle(group.title)
+                        ForEach(rows) { row in
+                            foodRow(row)
+                        }
                     }
                 }
                 ForEach(LogGroup.make(card.logs)) { group in
@@ -971,21 +1170,46 @@ public extension AssistantChat {
         }
 
         private func foodRow(_ row: FoodRow) -> some View {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
+            let food = row.food
+            return VStack(alignment: .leading, spacing: Spacing.xs) {
                 rowButton(.food(row.id), save: row.save) {
-                    rowText(name: row.food.draft.name, brand: row.food.draft.brand) {
-                        Text(verbatim: sourceText(row.food.source))
+                    rowText(name: food.draft.name, brand: food.draft.brand) {
+                        Text(verbatim: sourceText(food.source))
                     }
                 } trailing: {
-                    kcal(row.food.draft.nutrients.first { $0.code == NutrientCodes.energyKcal }?.amountPer100g)
+                    kcal(food.draft.nutrients.first { $0.code == NutrientCodes.energyKcal }?.amountPer100g)
                     Text(String(localized: "chat.card.per100g"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(row.food.source.warnings, id: \.self) { warning in
+                if food.edits != nil {
+                    changeList(food.changes)
+                }
+                nutrition(
+                    food.draft.nutrients.map {
+                        NutrientAmountValue(
+                            code: $0.code, amount: $0.amountPer100g, unit: ChatNutrientUnit.unit(for: $0.code),
+                        )
+                    },
+                    row: .food(row.id),
+                )
+                if store.expandedRows.contains(.food(row.id)) {
+                    foodDetails(food.draft)
+                }
+                if case .web = food.source.kind, !food.changedCodes.isEmpty {
+                    Text(verbatim: String(
+                        format: String(localized: "chat.card.changedSinceFound"),
+                        food.changedCodes.map { logNutritionLabel(for: $0) }.formatted(.list(type: .and)),
+                    ))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("chat.food.\(row.id).changed")
+                }
+                assumptions(food.assumptions)
+                ForEach(food.source.warnings, id: \.self) { warning in
                     Notice(message: warning.message, tone: .warning, font: .footnote)
                 }
-                if case let .web(url) = row.food.source.kind {
+                if case let .web(url) = food.source.kind {
                     Link(String(localized: "chat.card.openPage"), destination: url)
                         .font(.footnote)
                         .frame(minHeight: 44)
@@ -1009,7 +1233,144 @@ public extension AssistantChat {
                         .numeral(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                nutrition(row.log.nutrients, row: .log(row.id))
+                assumptions(row.log.assumptions)
                 saveStatus(row.save, row: .log(row.id))
+            }
+        }
+
+        /// Protein, carbs and fat in one line, and every nutrient once opened.
+        @ViewBuilder
+        private func nutrition(_ nutrients: [NutrientAmountValue], row: RowID) -> some View {
+            let isExpanded = store.expandedRows.contains(row)
+            Button {
+                withAnimation(.easeOut(duration: Motion.standard)) {
+                    _ = store.send(.rowExpansionToggled(row))
+                }
+            } label: {
+                HStack(spacing: Spacing.m) {
+                    macro("chat.card.macro.protein", NutrientCodes.proteinG, in: nutrients)
+                    macro("chat.card.macro.carbs", NutrientCodes.carbsG, in: nutrients)
+                    macro("chat.card.macro.fat", NutrientCodes.fatG, in: nutrients)
+                    Spacer(minLength: Spacing.s)
+                    Text(isExpanded ? String(localized: "chat.card.hide") : String(localized: "chat.card.all"))
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(
+                isExpanded ? String(localized: "chat.card.hide.hint") : String(localized: "chat.card.all.hint"),
+            )
+            .accessibilityIdentifier(identifier(row) + ".nutrients")
+            if isExpanded {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 140), spacing: Spacing.l, alignment: .top)],
+                    alignment: .leading,
+                    spacing: Spacing.xs,
+                ) {
+                    ForEach(nutrients, id: \.code) { nutrient in
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                            Text(logNutritionLabel(for: nutrient.code))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: Spacing.xs)
+                            Text(verbatim: "\(DisplayNumberFormat.decimal(nutrient.amount)) \(nutrient.unit)")
+                                .numeral(.footnote)
+                        }
+                        .font(.footnote)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier(identifier(row) + ".nutrient.\(nutrient.code)")
+                    }
+                }
+            }
+        }
+
+        private func macro(
+            _ label: LocalizedStringResource, _ code: String, in nutrients: [NutrientAmountValue],
+        ) -> some View {
+            let amount = nutrients.first { $0.code == code }?.amount
+            return Text(
+                verbatim: "\(String(localized: label)) \(amount.map { DisplayNumberFormat.decimal($0) } ?? "—") g",
+            )
+            .numeral(.footnote)
+            .accessibilityLabel(
+                "\(logNutritionLabel(for: code)) \(amount.map { DisplayNumberFormat.decimal($0) } ?? "—") g",
+            )
+        }
+
+        private func foodDetails(_ draft: AssistantFoodDraftPayload) -> some View {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if let quantity = draft.defaultQuantity, let unit = draft.defaultUnit {
+                    detail(
+                        String(localized: "assistant.draft.defaultPortion"),
+                        "\(DisplayNumberFormat.decimal(quantity)) \(unit)",
+                    )
+                }
+                ForEach(draft.servings, id: \.unit) { serving in
+                    detail("1 \(serving.unit)", "\(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g")
+                }
+                if !draft.categories.isEmpty {
+                    detail(String(localized: "assistant.draft.categories"), draft.categories.joined(separator: ", "))
+                }
+                if let barcode = draft.barcode {
+                    detail(String(localized: "chat.food.barcode"), barcode)
+                }
+            }
+        }
+
+        private func detail(_ label: String, _ value: String) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                Text(verbatim: label)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: Spacing.s)
+                Text(verbatim: value)
+                    .multilineTextAlignment(.trailing)
+            }
+            .font(.footnote)
+            .accessibilityElement(children: .combine)
+        }
+
+        private func changeList(_ changes: [ChatFoodChange]) -> some View {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                ForEach(changes) { change in
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                        Text(verbatim: change.label)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: Spacing.s)
+                        Text(verbatim: change.before ?? "—")
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "arrow.right")
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: change.after ?? "—")
+                            .fontWeight(.semibold)
+                    }
+                    .font(.footnote)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(
+                        format: String(localized: "chat.card.change.accessibility"),
+                        change.label, change.before ?? "—", change.after ?? "—",
+                    ))
+                }
+                Text(
+                    changes.isEmpty
+                        ? String(localized: "chat.card.noChanges")
+                        : String(localized: "chat.card.pastEntries"),
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+        }
+
+        @ViewBuilder
+        private func assumptions(_ values: [String]) -> some View {
+            if !values.isEmpty {
+                Notice(message: values.joined(separator: "\n"), tone: .warning, font: .footnote)
             }
         }
 
@@ -1121,14 +1482,22 @@ public extension AssistantChat {
             case let .web(url):
                 String(format: String(localized: "chat.source.web"), FoodSourceLink.host(url) ?? "")
             case .user: String(localized: "chat.source.user")
+            case .photo: String(localized: "chat.source.photo")
             case .estimate: String(localized: "chat.source.estimate")
+            case .saved: String(localized: "chat.source.saved")
+            case .copy: String(localized: "chat.source.copy")
             }
         }
 
         private func note(for item: ChatCardItem) -> String? {
             switch item {
             case .product, .meal: nil
-            case .newFood: String(localized: "chat.card.newFood")
+            case let .newFood(id):
+                if store.card?.foods.first(where: { $0.id == id })?.food.edits == nil {
+                    String(localized: "chat.card.newFood")
+                } else {
+                    String(localized: "chat.card.editedFood")
+                }
             case .oneOff: String(localized: "chat.source.estimate")
             }
         }
@@ -1180,7 +1549,13 @@ public extension AssistantChat {
                 if let error = store.composerError {
                     Notice(message: error, tone: .error, messageIdentifier: "chat.composer.error")
                 }
+                ChatAttachments.Tray(store: attachments, isDisabled: store.isSending)
                 HStack(alignment: .bottom, spacing: Spacing.s) {
+                    ChatAttachments.AddMenu(
+                        store: attachments,
+                        supportsImages: store.supportsImages,
+                        isDisabled: store.isSending || store.isSaving,
+                    )
                     TextField(
                         store.card == nil
                             ? String(localized: "chat.composer.placeholder")
@@ -1219,6 +1594,30 @@ public extension AssistantChat {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             .background(FamilyPalette.paper)
+        }
+    }
+
+    internal enum FoodGroup: CaseIterable {
+        case edited
+        case copied
+        case new
+
+        init(of food: ChatCardFood) {
+            self = if food.edits != nil {
+                .edited
+            } else if case .copy = food.source.kind {
+                .copied
+            } else {
+                .new
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .edited: String(localized: "chat.card.editedFood")
+            case .copied: String(localized: "chat.card.copiedFood")
+            case .new: String(localized: "chat.card.newFood")
+            }
         }
     }
 

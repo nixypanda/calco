@@ -13,26 +13,6 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
         }
     }
 
-    func requestDraft(
-        purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation,
-        photos: [AssistantPhoto],
-    ) async throws -> AssistantDraftTurn {
-        do {
-            return try await client.requestAssistantDraft(
-                purpose: purpose,
-                conversation: conversation,
-                photos: photos,
-            )
-        } catch let error as CalCoAPIError {
-            throw Self.map(error)
-        } catch is AssistantDraftResponseError {
-            throw AssistantServiceError.invalidResponse
-        } catch {
-            throw AssistantServiceError.networkUnavailable
-        }
-    }
-
     func chat(_ request: ChatRequest) async throws -> ChatReply {
         do {
             return try await client.requestAssistantChat(request)

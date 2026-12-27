@@ -232,18 +232,11 @@ public struct DiaryTab {
                     lookupNote: lookupNote,
                 ))
                 return Self.stopBarcodeWork(&state)
-            case let .addFood(.delegate(.createAdHocWithAI(date, slot, generation))):
+            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation, barcode))):
                 guard id == state.path.ids.last, !expired else { return .none }
                 return openAdHoc(
-                    .assistant(purpose: .adHocLog),
-                    date: date,
-                    slot: slot,
-                    generation: generation,
-                    state: &state,
+                    .adHocLog, date: date, slot: slot, generation: generation, barcode: barcode, state: &state,
                 )
-            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation))):
-                guard id == state.path.ids.last, !expired else { return .none }
-                return openAdHoc(.adHocLog, date: date, slot: slot, generation: generation, state: &state)
             case let .addFood(.delegate(.selectedMeal(mealID, mealName, date, slot, quantity, _))):
                 return .send(.openMeals(
                     date: date,
@@ -507,6 +500,7 @@ public struct DiaryTab {
         date: LocalDiaryDate,
         slot: MealSlot?,
         generation: UInt64,
+        barcode: String?,
         state: inout State,
     ) -> Effect<Action> {
         guard generation == state.sessionGeneration,
@@ -518,6 +512,7 @@ public struct DiaryTab {
             today: state.today,
             logContext: LibraryLogContext(date: date, mealSlot: slot),
             presentationID: uuid(),
+            barcode: barcode,
         ))
         return Self.stopBarcodeWork(&state)
     }

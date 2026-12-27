@@ -510,7 +510,6 @@ final class LibraryTests {
         await store.send(.feature(.load))
         await store.send(.feature(.refresh))
         await store.send(.feature(.openDetail(id: "b")))
-        await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
         #expect(store.state.path.isEmpty)
         #expect(store.state.listDelete == .confirming(id: "a"))
@@ -525,7 +524,6 @@ final class LibraryTests {
         await store.send(.feature(.load))
         await store.send(.feature(.refresh))
         await store.send(.feature(.openDetail(id: "b")))
-        await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
         #expect(store.state.path.isEmpty)
 
@@ -584,7 +582,6 @@ final class LibraryTests {
         await store.send(.feature(.load))
         await store.send(.feature(.refresh))
         await store.send(.feature(.openDetail(id: "b")))
-        await store.send(.feature(.openCreation(entry: .assistant(purpose: .customFood))))
         await store.send(.feature(.openCreation(entry: .editor)))
         #expect(store.state.path.isEmpty)
         #expect(store.state.listDelete == .delivering(id: "a"))
@@ -1024,35 +1021,34 @@ final class LibraryTests {
         #expect(store.state.path[id: 1, case: \.detail]?.foodID == "food-2")
     }
 
-    @Test func assistantDraftAsksBeforeReplacement() async {
+    @Test func typedNewFoodAsksBeforeReplacement() async {
         let store = makeStore(client: .init(
             list: { _ in [] },
             customFood: { _, _ in LibraryTestFixtures.food(id: "food-9") },
             delete: { _, _ in },
         ))
-        await store.send(.openCreation(entry: .assistant(purpose: .customFood))) {
-            $0.path[id: 0] = .creation(CustomFoodCreate.State(
-                entry: .assistant(purpose: .customFood), accountID: self.accountID,
-                generation: self.generation, today: self.date, logContext: self.context,
-                presentationID: UUID(0),
-            ))
+        let creation = CustomFoodCreate.State(
+            entry: .editor, accountID: accountID,
+            generation: generation, today: date, logContext: context,
+            presentationID: UUID(0),
+        )
+        await store.send(.openCreation(entry: .editor)) {
+            $0.path[id: 0] = .creation(creation)
         }
-        await store.send(.path(.element(
-            id: 0, action: .creation(.assistant(.assistant(.composerChanged("rice")))),
-        ))) {
-            if var creation = $0.path[id: 0, case: \.creation] {
-                creation.assistant?.assistant.composerText = "rice"
-                $0.path[id: 0] = .creation(creation)
-            }
-        }
+        store.exhaustivity = .off
+        store.dependencies.customFoodEditorClient.definitions = { _ in LibraryTestFixtures.definitions }
+        await store.send(.path(.element(id: 0, action: .creation(.editor(.load)))))
+        await store.skipReceivedActions()
+        await store.send(.path(.element(id: 0, action: .creation(.editor(.nameChanged("rice"))))))
+        store.exhaustivity = .on
 
         await store.send(.openDetail(id: "food-9")) {
             $0.pendingOpen = .detail(id: "food-9")
         }
-        #expect(store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText == "rice")
+        #expect(store.state.path[id: 0, case: \.creation]?.editor?.name == "rice")
 
         await store.send(.cancelPendingOpen) { $0.pendingOpen = nil }
-        #expect(store.state.path[id: 0, case: \.creation]?.assistant?.assistant.composerText == "rice")
+        #expect(store.state.path[id: 0, case: \.creation]?.editor?.name == "rice")
 
         await store.send(.openDetail(id: "food-9")) {
             $0.pendingOpen = .detail(id: "food-9")
@@ -1062,7 +1058,7 @@ final class LibraryTests {
             $0.path[id: 0] = nil
             $0.path[id: 1] = .detail(CustomFoodShow.State(
                 foodID: "food-9", accountID: self.accountID, generation: self.generation,
-                presentationID: UUID(1),
+                presentationID: UUID(2),
             ))
         }
         #expect(store.state.path.count == 1)
@@ -1157,93 +1153,6 @@ final class LibraryTests {
         }
         await savingStore.receive(.refresh) { $0.loadRequestID = UUID(6) }
         await receiveLoad(savingStore, requestID: UUID(6), foods: [food])
-    }
-
-    @Test func creationAssistantReviewSubmitSavesThenShowsDetail() async throws {
-        let created = LibraryTestFixtures.food(id: "food-ai", name: "Millet")
-        var editor = FoodEditor.State(
-            mode: .create, accountID: accountID, generation: generation,
-            presentationID: UUID(200), isAssistantReview: true,
-        )
-        editor.loadPhase = .loaded
-        editor.name = "Millet"
-        editor.defaultQuantity = "100"
-        editor.defaultUnit = "g"
-        editor.nutrientEditor = .init(
-            definitions: LibraryTestFixtures.definitions, initial: created.nutrientsPer100g,
-        )
-        var creation = CustomFoodCreate.State(
-            entry: .assistant(purpose: .customFood), accountID: accountID, generation: generation,
-            today: date, logContext: context, presentationID: UUID(200),
-        )
-        creation.editor = editor
-        creation.isReviewPresented = true
-        var initialState = Library.State(
-            accountID: accountID, generation: generation, logContext: context,
-            today: date, presentationID: presentationID,
-        )
-        initialState.phase = .loaded
-        initialState.path.append(.creation(creation))
-        let creationID = try #require(initialState.path.ids.first)
-
-        let creates = LockIsolated(0)
-        let lists = LockIsolated(0)
-        let store = TestStore(initialState: initialState) { Library() } withDependencies: {
-            $0.libraryClient = .init(
-                list: { _ in lists.withValue { $0 += 1 }; return [created] },
-                customFood: { _, _ in created },
-                delete: { _, _ in },
-            )
-            $0.uuid = .incrementing
-        }
-        store.dependencies.customFoodEditorClient = .init(
-            definitions: { _ in LibraryTestFixtures.definitions },
-            customFood: { _, _ in created },
-            create: { _, _ in creates.withValue { $0 += 1 }; return created.id },
-            update: { _, _, _ in Issue.record("No update"); return "wrong" },
-        )
-
-        let editorContext = try #require(store.state.path[id: creationID, case: \.creation]?.editor?.requestContext)
-        await store.send(.path(.element(id: creationID, action: .creation(.editor(.submit))))) {
-            $0.path[id: creationID, case: \.creation]?.editor?.hasAttemptedSubmit = true
-            $0.path[id: creationID, case: \.creation]?.editor?.isSaving = true
-            $0.path[id: creationID, case: \.creation]?.editor?.saveRequestID = UUID(0)
-        }
-        await store.receive(.path(.element(id: creationID, action: .creation(.editor(.saveCompleted(
-            requestID: UUID(0), context: editorContext, generation: generation, result: .success(created.id),
-        )))))) {
-            $0.path[id: creationID, case: \.creation]?.editor?.saveRequestID = nil
-            $0.path[id: creationID, case: \.creation]?.editor?.isSaving = false
-            $0.path[id: creationID, case: \.creation]?.editor?.savedFoodID = created.id
-            $0.path[id: creationID, case: \.creation]?.editor?.isDirty = false
-        }
-        await store.receive(.path(.element(id: creationID, action: .creation(.editor(.delegate(.saved(
-            id: created.id, generation: generation, presentationID: UUID(200),
-        )))))))
-        await store.receive(.path(.element(id: creationID, action: .creation(.delegate(.foodSaved(
-            id: created.id, generation: generation, presentationID: UUID(200),
-        ))))))
-        await store.receive(.path(.element(id: creationID, action: .creation(.delegate(.finished(
-            generation: generation, presentationID: UUID(200),
-        )))))) {
-            $0.path.removeAll()
-            $0.path[id: 1] = .detail(CustomFoodShow.State(
-                foodID: created.id, accountID: self.accountID, generation: self.generation,
-                presentationID: UUID(1),
-            ))
-        }
-        await store.receive(.refresh) { $0.loadRequestID = UUID(2) }
-        await store.receive(.loadCompleted(
-            requestID: UUID(2), context: requestContext, result: .success([created]),
-        )) {
-            $0.foods = [created]
-            $0.phase = .loaded
-            $0.loadRequestID = UUID(2)
-        }
-        #expect(creates.value == 1)
-        #expect(lists.value == 1)
-        #expect(store.state.path.count == 1)
-        #expect(store.state.selectedFoodID == created.id)
     }
 }
 

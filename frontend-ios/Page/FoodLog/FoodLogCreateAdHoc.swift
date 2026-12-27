@@ -18,7 +18,8 @@ public struct FoodLogCreateAdHoc {
         public let logContext: LibraryLogContext
         public let presentationID: UUID
         public let allowsSavingFood: Bool
-        public let initialAssistantDraft: AssistantReviewedDraft?
+        /// From a scan that found nothing. Only a saved food can keep it.
+        public let barcode: String?
 
         public var loadPhase: LibraryLoadState = .loading
         public var definitions: [NutrientDefinition] = []
@@ -54,9 +55,7 @@ public struct FoodLogCreateAdHoc {
         public var mode: AdHocSaveMode = .logOnly
         public var nutrientEditor = NutrientEditorState(definitions: [])
 
-        public var assistantServingGrams: [String: Decimal] = [:]
-        public var assistantPortionWeightGrams: Decimal?
-        public var assistantQuantityNeedsReview = false
+        public var quantityNeedsReview = false
         public var latestIssuedReviewID: String?
         public var latestIssuedReview: AdHocReview?
         public var latestIssuedReviewContext: RequestContext?
@@ -78,16 +77,17 @@ public struct FoodLogCreateAdHoc {
             today: LocalDiaryDate,
             logContext: LibraryLogContext,
             presentationID: UUID = UUID(),
-            assistantDraft: AssistantReviewedDraft? = nil,
             allowsSavingFood: Bool = true,
+            barcode: String? = nil,
         ) {
             self.accountID = accountID
             sessionGeneration = generation
             self.today = today
             self.logContext = logContext
             self.presentationID = presentationID
-            initialAssistantDraft = assistantDraft
             self.allowsSavingFood = allowsSavingFood
+            self.barcode = barcode
+            mode = allowsSavingFood && barcode != nil ? .saveAndLog : .logOnly
             date = min(logContext.date, today)
             mealSlot = logContext.mealSlot
         }
@@ -198,7 +198,6 @@ public struct FoodLogCreateAdHoc {
             result: LogSubmissionServiceResult,
         )
         case retrySavedFoodLog
-        case clearFormError
         case delegate(Delegate)
     }
 
@@ -271,9 +270,7 @@ public struct FoodLogCreateAdHoc {
                 state.loadRequestID = requestID
                 state.loadPhase = .loading
                 state.formError = nil
-                state.assistantServingGrams = [:]
-                state.assistantPortionWeightGrams = nil
-                state.assistantQuantityNeedsReview = false
+                state.quantityNeedsReview = false
                 let context = state.requestContext
                 let client = client
                 return .run { send in
@@ -319,12 +316,6 @@ public struct FoodLogCreateAdHoc {
                     }
                     state.isDirty = false
                     state.loadPhase = .loaded
-                    if let draft = state.initialAssistantDraft,
-                       draft.purpose == .adHocLog,
-                       !applyAssistantDraft(draft, state: &state)
-                    {
-                        state.formError = String(localized: "library.assistant.prefillFailed")
-                    }
                 case let .failure(failure):
                     if case .unauthorized = failure {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
@@ -342,14 +333,14 @@ public struct FoodLogCreateAdHoc {
                 guard value != state.amount else { return .none }
                 state.isDirty = true
                 state.formError = nil
+                state.quantityNeedsReview = false
                 state.amount = value
-                assistantAmountDidChange(&state)
             case let .unitChanged(value):
                 guard value != state.unit else { return .none }
                 state.isDirty = true
                 state.formError = nil
+                state.quantityNeedsReview = false
                 state.unit = value
-                assistantUnitDidChange(&state)
             case let .notesChanged(value):
                 markDirty(&state)
                 state.notes = value
@@ -369,7 +360,6 @@ public struct FoodLogCreateAdHoc {
                 state.isDirty = true
                 state.formError = nil
                 state.portionWeightText = value
-                assistantPortionWeightDidChange(&state)
             case let .categoriesChanged(value):
                 guard state.canReview else { return .none }
                 markDirty(&state)
@@ -632,9 +622,6 @@ public struct FoodLogCreateAdHoc {
                     intent: intent,
                     state: &state,
                 )
-            case .clearFormError:
-                state.formError = nil
-                state.assistantQuantityNeedsReview = false
             case .delegate:
                 return .none
             }
@@ -646,7 +633,7 @@ public struct FoodLogCreateAdHoc {
         guard state.canReview else { return .none }
         state.hasAttemptedReview = true
         state.formError = nil
-        if state.assistantQuantityNeedsReview {
+        if state.quantityNeedsReview {
             state.formError = String(localized: "library.adHoc.error.unitConversion")
             return .none
         }
@@ -670,6 +657,7 @@ public struct FoodLogCreateAdHoc {
                 servings: state.servings.map {
                     CustomFoodServingInput(unit: $0.unit, gramsPerUnit: $0.gramsPerUnit)
                 },
+                barcode: state.barcode,
             ) {
             case let .failure(error):
                 state.formError = error.message(definitions: state.definitions)
@@ -829,73 +817,8 @@ public struct FoodLogCreateAdHoc {
         }
     }
 
-    @discardableResult
-    private func applyAssistantDraft(
-        _ draft: AssistantReviewedDraft,
-        state: inout State,
-    ) -> Bool {
-        guard draft.purpose == .adHocLog,
-              case .loaded = state.loadPhase,
-              !state.isBusy,
-              state.savedFoodID == nil else { return false }
-        let unitsByCode = Dictionary(
-            state.nutrientEditor.definitions.map { ($0.code, $0.unit) },
-            uniquingKeysWith: { first, _ in first },
-        )
-        guard let quantity = draft.suggestedLogQuantity,
-              let nutrients = draft.scaledNutrientsForSuggestedLog(
-                  unitsByCode: unitsByCode,
-              ) else { return false }
-        var servingGrams: [String: Decimal] = [:]
-        var rows: [ServingEditorRow] = []
-        for serving in draft.servings {
-            let unit = serving.unit.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let grams = CatalogDecimal.parseNonNegative(serving.gramsPerUnit), grams > 0 {
-                servingGrams[unit] = grams
-            }
-            rows.append(ServingEditorRow(
-                id: uuid().uuidString.lowercased(),
-                unit: unit,
-                gramsPerUnit: ServingAmountText.preservedLoaded(serving.gramsPerUnit),
-            ))
-        }
-        state.assistantServingGrams = servingGrams
-        state.assistantPortionWeightGrams = draft.suggestedLog.flatMap {
-            CatalogDecimal.parseNonNegative($0.totalWeightGrams)
-        }
-        state.name = draft.name
-        state.brand = draft.brand ?? ""
-        state.amount = quantity.amount
-        state.unit = quantity.unit
-        state.portionWeightText = draft.suggestedLog?.totalWeightGrams ?? ""
-        state.categoriesText = draft.categories.joined(separator: ", ")
-        state.servings = rows
-        rebuildUnits(&state)
-        state.nutrientEditor = NutrientEditorState(
-            definitions: state.nutrientEditor.definitions,
-            initial: nutrients,
-        )
-        state.assistantQuantityNeedsReview = false
-        state.isDirty = true
-        return true
-    }
-
-    private func gramsPerUnit(_ unit: String, state: State) -> Decimal? {
-        let trimmed = unit.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == "g" {
-            return 1
-        }
-        if let row = state.servings.first(where: {
-            $0.unit.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
-        }), let grams = CatalogDecimal.parseNonNegative(row.gramsPerUnit), grams > 0 {
-            return grams
-        }
-        return state.assistantServingGrams[trimmed]
-    }
-
     /// Rebuilds the unit picker from the loaded server units plus one serving
-    /// unit per non-empty row, and drops assistant draft grams for units the
-    /// user renamed or removed (rows are the single source of truth).
+    /// unit per non-empty row.
     private func rebuildUnits(_ state: inout State) {
         var units = state.loadedUnits
         for row in state.servings {
@@ -906,12 +829,6 @@ public struct FoodLogCreateAdHoc {
             units.append(FoodUnit(code: trimmed, name: trimmed.capitalized, kind: "serving"))
         }
         state.units = units
-        let rowUnits = Set(state.servings.map {
-            $0.unit.trimmingCharacters(in: .whitespacesAndNewlines)
-        })
-        state.assistantServingGrams = state.assistantServingGrams.filter {
-            rowUnits.contains($0.key.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
     }
 
     /// A selected logged unit that lost its row is no longer offered; fall back
@@ -923,9 +840,9 @@ public struct FoodLogCreateAdHoc {
         state.unit = "g"
         if let weight = positivePortionWeight(state) {
             state.amount = CatalogDecimal.canonical(weight)
-            state.assistantQuantityNeedsReview = false
+            state.quantityNeedsReview = false
         } else {
-            state.assistantQuantityNeedsReview = true
+            state.quantityNeedsReview = true
             state.formError = String(localized: "library.adHoc.error.unitConversion")
         }
     }
@@ -935,9 +852,6 @@ public struct FoodLogCreateAdHoc {
             state.portionWeightText.trimmingCharacters(in: .whitespacesAndNewlines),
         ), text > 0 {
             return text
-        }
-        if let assistant = state.assistantPortionWeightGrams, assistant > 0 {
-            return assistant
         }
         return nil
     }
@@ -962,79 +876,6 @@ public struct FoodLogCreateAdHoc {
         let newWeight = CatalogDecimal.round(amountValue * grams)
         guard newWeight > 0 else { return }
         state.portionWeightText = CatalogDecimal.canonical(newWeight)
-        if state.assistantPortionWeightGrams != nil {
-            state.assistantPortionWeightGrams = newWeight
-        }
-    }
-
-    private func assistantAmountDidChange(_ state: inout State) {
-        guard let oldWeight = state.assistantPortionWeightGrams,
-              oldWeight > 0,
-              let amountValue = CatalogDecimal.parseNonNegative(
-                  state.amount.trimmingCharacters(in: .whitespacesAndNewlines),
-              ),
-              amountValue > 0,
-              let factor = gramsPerUnit(state.unit, state: state) else { return }
-        let newWeight = CatalogDecimal.round(amountValue * factor)
-        guard newWeight > 0 else { return }
-        rescaleNutrients(from: oldWeight, to: newWeight, state: &state)
-        state.assistantPortionWeightGrams = newWeight
-        state.portionWeightText = CatalogDecimal.canonical(newWeight)
-        state.assistantQuantityNeedsReview = false
-    }
-
-    private func assistantUnitDidChange(_ state: inout State) {
-        guard let weight = state.assistantPortionWeightGrams, weight > 0 else { return }
-        guard let factor = gramsPerUnit(state.unit, state: state), factor > 0 else {
-            state.assistantQuantityNeedsReview = true
-            state.formError = String(localized: "library.adHoc.error.unitConversion")
-            return
-        }
-        let newAmount = CatalogDecimal.round(weight / factor)
-        guard newAmount > 0 else {
-            state.assistantQuantityNeedsReview = true
-            state.formError = String(localized: "library.adHoc.error.unitConversion")
-            return
-        }
-        state.amount = CatalogDecimal.canonical(newAmount)
-        state.portionWeightText = CatalogDecimal.canonical(weight)
-        state.assistantQuantityNeedsReview = false
-    }
-
-    private func assistantPortionWeightDidChange(_ state: inout State) {
-        guard let oldWeight = state.assistantPortionWeightGrams,
-              oldWeight > 0,
-              let newWeight = CatalogDecimal.parseNonNegative(
-                  state.portionWeightText.trimmingCharacters(in: .whitespacesAndNewlines),
-              ),
-              newWeight > 0 else { return }
-        guard let factor = gramsPerUnit(state.unit, state: state), factor > 0 else {
-            state.assistantQuantityNeedsReview = true
-            state.formError = String(localized: "library.adHoc.error.unitConversion")
-            return
-        }
-        rescaleNutrients(from: oldWeight, to: newWeight, state: &state)
-        state.assistantPortionWeightGrams = newWeight
-        let newAmount = CatalogDecimal.round(newWeight / factor)
-        guard newAmount > 0 else {
-            state.assistantQuantityNeedsReview = true
-            state.formError = String(localized: "library.adHoc.error.unitConversion")
-            return
-        }
-        state.amount = CatalogDecimal.canonical(newAmount)
-        state.assistantQuantityNeedsReview = false
-    }
-
-    private func rescaleNutrients(from oldWeight: Decimal, to newWeight: Decimal, state: inout State) {
-        guard oldWeight > 0, newWeight > 0, oldWeight != newWeight else { return }
-        let ratio = newWeight / oldWeight
-        for row in state.nutrientEditor.rows {
-            guard let value = CatalogDecimal.parseNonNegative(row.amount) else { continue }
-            state.nutrientEditor.setAmount(
-                CatalogDecimal.canonical(CatalogDecimal.round(value * ratio)),
-                for: row.code,
-            )
-        }
     }
 
     private func markDirty(_ state: inout State) {
@@ -1233,6 +1074,10 @@ public extension FoodLogCreateAdHoc {
                 } footer: {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(String(localized: "library.adHoc.saveToFoods.description"))
+                        if let barcode = store.barcode {
+                            Text(String(format: String(localized: "library.adHoc.keepsBarcode"), barcode))
+                                .accessibilityIdentifier("library.adHoc.keepsBarcode")
+                        }
                         if store.mode == .saveAndLog {
                             Text(String(localized: "library.adHoc.categories.hint"))
                         }

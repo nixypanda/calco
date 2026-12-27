@@ -120,7 +120,7 @@ final class AssistantPhotoProcessorTests {
         )
     }
 
-    @Test func transcodeLargeLandscapeImageDownscalesUploadTo2048AndThumbnailTo240() throws {
+    @Test func transcodeLargeLandscapeImageDownscalesUploadTo1600AndThumbnailTo240() throws {
         let image = makeImage(width: 4000, height: 3000)
         let inputs: [(String, Data)] = try [
             ("png", #require(image.pngData())),
@@ -131,19 +131,19 @@ final class AssistantPhotoProcessorTests {
             #expect(photo.id == UUID(0), Comment(rawValue: label))
             assertJPEG(photo.jpegData)
             assertJPEG(photo.thumbnail)
-            try assertSize(photo.jpegData, width: 2048, height: 1536)
+            try assertSize(photo.jpegData, width: 1600, height: 1200)
             try assertSize(photo.thumbnail, width: 240, height: 180)
             #expect(photo.byteCount == photo.jpegData.count, Comment(rawValue: label))
             #expect(photo.byteCount <= AssistantPhotoLimits.maxBytesPerPhoto, Comment(rawValue: label))
         }
     }
 
-    @Test func transcodePortraitImageDownscalesTo1536By2048AndThumbnail180By240() throws {
+    @Test func transcodePortraitImageDownscalesTo1200By1600AndThumbnail180By240() throws {
         let input = try #require(makeImage(width: 3000, height: 4000).pngData())
         let photo = try AssistantPhotoTranscoder.transcode(input)
         assertJPEG(photo.jpegData)
         assertJPEG(photo.thumbnail)
-        try assertSize(photo.jpegData, width: 1536, height: 2048)
+        try assertSize(photo.jpegData, width: 1200, height: 1600)
         try assertSize(photo.thumbnail, width: 180, height: 240)
     }
 

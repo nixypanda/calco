@@ -36,7 +36,8 @@ public struct AssistantPhotoProcessor: Sendable {
 }
 
 enum AssistantPhotoTranscoder {
-    static let uploadMaxLongEdge: CGFloat = 2048
+    /// The server shrinks photos to this size anyway.
+    static let uploadMaxLongEdge: CGFloat = 1600
     static let uploadQualities: [CGFloat] = [0.8, 0.6, 0.4]
     static let thumbnailMaxLongEdge: CGFloat = 240
     static let thumbnailQuality: CGFloat = 0.7

@@ -58,8 +58,6 @@ public struct FoodEditor {
         public let accountID: String
         public let sessionGeneration: UInt64
         public let presentationID: UUID
-        public let initialAssistantDraft: AssistantReviewedDraft?
-        public let isAssistantReview: Bool
 
         public var loadPhase: LibraryLoadState = .loading
         public var isSaving = false
@@ -67,7 +65,6 @@ public struct FoodEditor {
         public var savedFoodID: String?
         public var isDirty = false
         public var hasAttemptedSubmit = false
-        public var hasAppliedInitialAssistantDraft = false
         public var loadRequestID: UUID?
         public var saveRequestID: UUID?
 
@@ -78,6 +75,7 @@ public struct FoodEditor {
         public var defaultUnit = ""
         public var servings: [ServingEditorRow] = []
         public var sourceURL: String?
+        public var barcode: String?
         public var nutrientEditor = NutrientEditorState(definitions: [])
 
         public init(
@@ -85,15 +83,11 @@ public struct FoodEditor {
             accountID: String,
             generation: UInt64,
             presentationID: UUID = UUID(),
-            assistantDraft: AssistantReviewedDraft? = nil,
-            isAssistantReview: Bool = false,
         ) {
             self.mode = mode
             self.accountID = accountID
             sessionGeneration = generation
             self.presentationID = presentationID
-            initialAssistantDraft = assistantDraft
-            self.isAssistantReview = isAssistantReview
         }
 
         public var foodID: String? {
@@ -101,10 +95,7 @@ public struct FoodEditor {
         }
 
         public var titleKey: String {
-            if isAssistantReview {
-                return "library.editor.review.title"
-            }
-            return mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
+            mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
         }
 
         public var isLeaveGuarded: Bool {
@@ -147,6 +138,7 @@ public struct FoodEditor {
                 },
                 nutrientEditor: nutrientEditor,
                 sourceURL: sourceURL,
+                barcode: barcode,
             )
         }
     }
@@ -270,6 +262,7 @@ public struct FoodEditor {
                         state.defaultQuantity = food.defaultQuantity ?? ""
                         state.defaultUnit = food.defaultUnit ?? ""
                         state.sourceURL = food.sourceURL
+                        state.barcode = food.barcode
                         state.servings = food.servings.map {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),
@@ -289,16 +282,6 @@ public struct FoodEditor {
                     state.isDirty = false
                     state.hasAttemptedSubmit = false
                     state.loadPhase = .loaded
-
-                    if let draft = state.initialAssistantDraft,
-                       draft.purpose == .customFood,
-                       !state.hasAppliedInitialAssistantDraft
-                    {
-                        state.hasAppliedInitialAssistantDraft = true
-                        if !applyAssistantDraft(draft, state: &state) {
-                            state.submitError = String(localized: "library.assistant.prefillFailed")
-                        }
-                    }
 
                 case let .failure(failure):
                     if case .unauthorized = failure {
@@ -453,42 +436,6 @@ public struct FoodEditor {
             }
             return .none
         }
-    }
-
-    /// Applies a fully typed reviewed assistant draft.
-    @discardableResult
-    private func applyAssistantDraft(
-        _ draft: AssistantReviewedDraft,
-        state: inout State,
-    ) -> Bool {
-        guard state.mode.isCreate,
-              draft.purpose == .customFood,
-              state.isFormEditable else { return false }
-        let unitsByCode = Dictionary(
-            state.nutrientEditor.definitions.map { ($0.code, $0.unit) },
-            uniquingKeysWith: { first, _ in first },
-        )
-        guard let nutrients = draft.per100gNutrients(unitsByCode: unitsByCode) else {
-            return false
-        }
-        state.name = draft.name
-        state.brand = draft.brand ?? ""
-        state.categoriesText = draft.categories.joined(separator: ", ")
-        state.defaultQuantity = draft.defaultQuantity ?? ""
-        state.defaultUnit = draft.defaultUnit ?? ""
-        state.servings = draft.servings.map {
-            ServingEditorRow(
-                id: uuid().uuidString.lowercased(),
-                unit: $0.unit,
-                gramsPerUnit: ServingAmountText.preservedLoaded($0.gramsPerUnit),
-            )
-        }
-        state.nutrientEditor = NutrientEditorState(
-            definitions: state.nutrientEditor.definitions,
-            initial: nutrients,
-        )
-        state.isDirty = true
-        return true
     }
 
     private func markDirty(_ state: inout State) {
