@@ -235,7 +235,7 @@ async fn a_pending_card_is_shown_to_the_model_and_keeps_its_sources(pool: DbPool
             json!({
                 "message": "Done.",
                 "new_foods": [{"id": "bar", "use_id": use_id}],
-                "logs": [{"new_food_id": "bar", "quantity": quantity, "unit": "g"}],
+                "logs": [{"new_food_id": "bar", "quantity": quantity, "unit": "g", "meal_slot": "snack"}],
             }),
         )
     };
@@ -278,15 +278,21 @@ async fn invalid_proposals_and_other_users_data_go_back_as_errors(pool: DbPool) 
         StatusCode::CREATED,
     )
     .await;
-    let log = |row: Value| ("propose_changes", json!({"message": "m", "logs": [row]}));
+    let log = |row: Value| {
+        (
+            "propose_changes",
+            json!({"message": "m", "new_foods": [], "logs": [row]}),
+        )
+    };
     model.play(vec![
         vec![
             ("list_logs", json!({"date": "2026-12-27"})),
             ("list_recent_items", json!({})),
-            log(json!({"meal_id": food["id"], "quantity": 100, "unit": "g"})),
-            log(json!({"food_id": food["id"], "quantity": 1, "unit": "bucket"})),
-            log(json!({"quantity": 1, "unit": "g"})),
-            ("propose_changes", json!({"message": "m"})),
+            log(json!({"meal_id": food["id"], "quantity": 100, "unit": "g", "meal_slot": "lunch"})),
+            log(json!({"food_id": food["id"], "quantity": 1, "unit": "bucket", "meal_slot": "lunch"})),
+            log(json!({"quantity": 1, "unit": "g", "meal_slot": "lunch"})),
+            ("propose_changes", json!({"message": "m", "new_foods": [], "logs": []})),
+            ("propose_changes", json!({"message": "m", "new_foods": [], "logs": [], "log": {}})),
             ("delete_everything", json!({})),
         ],
         vec![],
@@ -297,8 +303,18 @@ async fn invalid_proposals_and_other_users_data_go_back_as_errors(pool: DbPool) 
     assert_eq!(reply["card"], Value::Null);
     let results = model.tool_results();
     assert_eq!(results[..2], [json!([]), json!([])]);
-    for result in &results[2..] {
-        assert!(result["error"].is_string(), "{result}");
+    for (result, reason) in results[2..].iter().zip([
+        "not found",
+        "cannot convert",
+        "exactly one",
+        "at least one change",
+        "unknown field `log`",
+        "unknown tool",
+    ]) {
+        assert!(
+            result["error"].as_str().unwrap().contains(reason),
+            "{result}"
+        );
     }
 }
 
