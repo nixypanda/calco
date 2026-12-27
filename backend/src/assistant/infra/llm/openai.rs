@@ -18,6 +18,7 @@ const MAX_PROVIDER_RESPONSE_BYTES: usize = 1024 * 1024;
 const JSON_ONLY_INSTRUCTION: &str =
     "Return only one JSON object that conforms exactly to the supplied JSON Schema.";
 const GROQ_HOST: &str = "api.groq.com";
+const OPENCODE_HOST: &str = "opencode.ai";
 
 #[derive(Clone)]
 pub(crate) enum Auth {
@@ -62,6 +63,8 @@ pub(crate) struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub response_format: ResponseFormat,
     pub max_output_tokens: u32,
+    /// Asks for no hidden reasoning, for work that is copying, not thinking.
+    pub skip_reasoning: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,7 +176,7 @@ impl OpenAiClient {
             HeaderValue::from_static("application/json"),
         );
         self.auth.apply(&mut headers);
-        if self.endpoint.host_str() == Some("opencode.ai") {
+        if self.endpoint.host_str() == Some(OPENCODE_HOST) {
             if let Ok(value) = HeaderValue::from_str(&session_id.to_string()) {
                 headers.insert(HeaderName::from_static("x-opencode-session"), value);
             }
@@ -190,8 +193,12 @@ impl OpenAiClient {
         request: &ChatRequest,
         mode: ResponseMode,
     ) -> Result<ChatResponse, CompletionFailure> {
-        let request_body =
+        let mut request_body =
             RequestBody::from_request(&self.model, request, mode, !self.groq_compatibility)?;
+        // Other providers refuse the field for models that don't reason.
+        if request.skip_reasoning && self.endpoint.host_str() == Some(OPENCODE_HOST) {
+            request_body.reasoning_effort = Some("none");
+        }
         let body = if self.groq_compatibility {
             serde_json::to_value(GroqRequest {
                 request: &request_body,
@@ -396,6 +403,8 @@ struct RequestBody {
     max_completion_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     response_format: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -487,6 +496,7 @@ impl RequestBody {
             messages,
             max_completion_tokens: include_generic_token_limit.then_some(request.max_output_tokens),
             response_format,
+            reasoning_effort: None,
         })
     }
 }
@@ -630,6 +640,7 @@ mod tests {
                 schema: json!({"type": "object"}),
             },
             max_output_tokens: 16_384,
+            skip_reasoning: false,
         }
     }
 

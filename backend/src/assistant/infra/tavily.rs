@@ -1,6 +1,6 @@
 //! Tavily web search. Results carry page text, so nothing here follows a URL.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -15,7 +15,8 @@ use crate::assistant::domain::food_lookup::{LookupCountry, LookupQuery, WebPage}
 use crate::catalog::domain::SourceUrl;
 
 const ENDPOINT: &str = "https://api.tavily.com/search";
-const MAX_RESULTS: u8 = 6;
+const MAX_RESULTS: u8 = 10;
+const MAX_PAGES_PER_SITE: usize = 2;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 pub(crate) struct TavilySearch {
@@ -121,9 +122,9 @@ impl WebSearch for TavilySearch {
     }
 }
 
-/// Keeps one page per site, so a single site can't supply every match.
+/// Limits each site, so a single site can't supply every match.
 fn usable_pages(results: Vec<SearchResult>) -> Vec<WebPage> {
-    let mut hosts = HashSet::new();
+    let mut hosts: HashMap<String, usize> = HashMap::new();
     results
         .into_iter()
         .filter_map(|result| {
@@ -131,13 +132,14 @@ fn usable_pages(results: Vec<SearchResult>) -> Vec<WebPage> {
                 .raw_content
                 .filter(|text| text.bytes().any(|byte| byte.is_ascii_digit()))?;
             let url = Url::parse(SourceUrl::new(&result.url).ok()?.as_str()).ok()?;
-            hosts
-                .insert(url.host_str()?.trim_start_matches("www.").to_owned())
-                .then_some(WebPage {
-                    url,
-                    title: result.title,
-                    text,
-                })
+            let host = url.host_str()?.trim_start_matches("www.").to_owned();
+            let pages = hosts.entry(host).or_default();
+            *pages += 1;
+            (*pages <= MAX_PAGES_PER_SITE).then_some(WebPage {
+                url,
+                title: result.title,
+                text,
+            })
         })
         .collect()
 }
@@ -203,13 +205,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_only_the_query_and_keeps_one_usable_page_per_site() {
+    async fn sends_only_the_query_and_keeps_two_usable_pages_per_site() {
         let page = |url: &str, text: Value| json!({"url": url, "title": "t", "raw_content": text});
         let (search, seen) = search_against(
             StatusCode::OK,
             json!({"results": [
                 page("https://www.shop.example/a", json!("Protein 9 g")),
                 page("https://shop.example/b", json!("Protein 8 g")),
+                page("https://shop.example/c", json!("Protein 8 g")),
                 page("https://empty.example/", Value::Null),
                 page("https://prose.example/", json!("no figures")),
                 page("ftp://files.example/", json!("Protein 7 g")),
@@ -225,7 +228,11 @@ mod tests {
         let urls: Vec<&str> = pages.iter().map(|page| page.url.as_str()).collect();
         assert_eq!(
             urls,
-            ["https://www.shop.example/a", "https://brand.example/"]
+            [
+                "https://www.shop.example/a",
+                "https://shop.example/b",
+                "https://brand.example/"
+            ]
         );
         let (request, authorization) = seen.lock().unwrap().take().unwrap();
         assert_eq!(authorization, "Bearer test-key");
@@ -234,7 +241,7 @@ mod tests {
             json!({
                 "query": "Acme protein bar nutrition facts per 100g",
                 "search_depth": "basic",
-                "max_results": 6,
+                "max_results": 10,
                 "include_raw_content": "markdown",
                 "include_answer": false,
                 "safe_search": true,

@@ -42,10 +42,12 @@ that food. A different flavour, size or brand is a different food.
 - Copy, never calculate, convert, correct or estimate. Leave out a nutrient the page doesn't print.
 - "amount" is the number exactly as printed. "unit" is its printed unit.
 - Every quote is copied character for character from the page, and is one line or table row. A
-  nutrient's quote is the whole row that holds its amount.
+  nutrient's quote holds both its printed name and its amount. If those are on separate lines,
+  quote from the name through the amount.
 - "basis" says which column the amounts come from. If the page prints a per 100 g column, use it
   for every amount. Never mix columns.
-- "basis_quote" is the text that states the basis. For a table, it is the whole header row.
+- "basis_quote" is the text that states the basis. For a table, it is the whole header row. If the
+  page prints amounts but never says what they are per, use "not_stated" and an empty quote.
 - "serving" is the serving size, if printed; otherwise use empty strings.
 - Report energy once as kcal if printed, otherwise as kJ. Use SALT_G for salt and SODIUM_MG for
   sodium."#;
@@ -78,6 +80,7 @@ enum WireBasis {
     #[serde(rename = "per_100ml")]
     Per100ml,
     PerServing,
+    NotStated,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +128,7 @@ impl FactExtractor for LlmFactExtractor {
                     schema: schema(nutrients),
                 },
                 max_output_tokens: MAX_OUTPUT_TOKENS,
+                skip_reasoning: true,
             })
             .await
             .map_err(map_chat_error)?;
@@ -149,6 +153,7 @@ fn wire_to_facts(wire: WireFacts) -> ExtractedFacts {
             WireBasis::Per100g => FactBasis::Per100g,
             WireBasis::Per100ml => FactBasis::Per100ml,
             WireBasis::PerServing => FactBasis::PerServing,
+            WireBasis::NotStated => FactBasis::NotStated,
         },
         basis_quote: wire.basis_quote,
         serving: (!wire.serving.amount.trim().is_empty()).then_some(ExtractedServing {
@@ -191,7 +196,7 @@ fn schema(nutrients: &[SupportedNutrient]) -> Value {
     object(json!({
         "found": {"type": "boolean"},
         "product_name": text,
-        "basis": {"type": "string", "enum": ["per_100g", "per_100ml", "per_serving"]},
+        "basis": {"type": "string", "enum": ["per_100g", "per_100ml", "per_serving", "not_stated"]},
         "basis_quote": text,
         "serving": object(json!({"amount": text, "unit": text, "quote": text})),
         "nutrients": {

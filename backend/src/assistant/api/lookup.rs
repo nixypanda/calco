@@ -134,6 +134,7 @@ impl From<LookupMatch> for WebSourceDto {
                 FactBasis::Per100g => "per_100g",
                 FactBasis::Per100ml => "per_100ml",
                 FactBasis::PerServing => "per_serving",
+                FactBasis::NotStated => "not_stated",
             },
             basis_quote: evidence.basis_quote,
             serving_grams: evidence.serving_grams,

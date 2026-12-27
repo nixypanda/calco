@@ -422,7 +422,10 @@ that back each number, and `warnings`:
 | `ambiguous_column` | a quoted row has several numbers and no usable header |
 | `energy_mismatch` | the calories don't fit the protein, carbs and fat |
 | `converted_from_serving` | the page only had per-serving values |
-| `sources_disagree` | matches differ by more than 20% in calories |
+| `basis_assumed` | the page never says what its amounts are per; they are taken as per 100 g because no single serving would hold that much |
+| `sources_disagree` | pages differ by more than 15% in calories, protein, carbs or fat |
+
+Matches that other pages back up come first, then those with fewer warnings.
 
 An empty list means no page had numbers that passed the checks. Lookup saves
 nothing; clients submit a match through `POST /api/foods/custom` with its

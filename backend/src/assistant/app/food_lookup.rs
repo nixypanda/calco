@@ -11,14 +11,14 @@ use super::{
     SupportedNutrient,
 };
 use crate::assistant::domain::food_lookup::{
-    ExtractedFacts, LookupMatch, LookupQuery, WebPage, flag_disagreement, verify_facts,
+    ExtractedFacts, LookupMatch, LookupQuery, WebPage, compare_sources, verify_facts,
 };
 use crate::assistant::domain::{DraftNutrient, DraftServing, FoodDraft, FoodDraftBuilder};
 use crate::shared::amount::Amount;
 
-const MAX_PAGES: usize = 4;
+const MAX_PAGES: usize = 6;
 const MAX_MATCHES: usize = 3;
-const EXTRACTION_TIMEOUT: Duration = Duration::from_secs(45);
+const EXTRACTION_TIMEOUT: Duration = Duration::from_secs(20);
 const SERVING_UNIT: &str = "serving";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -183,8 +183,8 @@ impl FoodLookupService {
             return Err(failures[0].clone().into());
         }
 
+        compare_sources(&mut matches);
         matches.truncate(MAX_MATCHES);
-        flag_disagreement(&mut matches);
         let mut candidates = Vec::with_capacity(matches.len());
         for evidence in matches {
             let Ok(draft) = match_to_draft(query, &evidence, &vocabulary) else {

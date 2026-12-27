@@ -26,7 +26,12 @@ const MAX_MACROS_PER_100G: f64 = 102.0;
 const MAX_SERVING_GRAMS: f64 = 2_000.0;
 const ENERGY_TOLERANCE: f64 = 0.2;
 const ENERGY_TOLERANCE_KCAL: f64 = 25.0;
-const SOURCE_DISAGREEMENT: f64 = 0.2;
+const SOURCE_DISAGREEMENT: f64 = 0.15;
+/// Small amounts differ by a large share after ordinary rounding.
+const SOURCE_DISAGREEMENT_FLOOR: f64 = 10.0;
+/// One serving rarely holds this many grams of macros, so a label that does and
+/// states no basis is almost certainly per 100 g.
+const MIN_MACROS_FOR_ASSUMED_BASIS: f64 = 60.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookupCountry {
@@ -116,6 +121,7 @@ pub enum FactBasis {
     Per100g,
     Per100ml,
     PerServing,
+    NotStated,
 }
 
 /// What the extractor says it read. Nothing here is trusted yet.
@@ -152,6 +158,8 @@ pub enum LookupWarning {
     AmbiguousColumn,
     EnergyMismatch,
     ConvertedFromServing,
+    /// The page never says what its amounts are per.
+    BasisAssumed,
     SourcesDisagree,
 }
 
@@ -162,6 +170,7 @@ impl LookupWarning {
             Self::AmbiguousColumn => "ambiguous_column",
             Self::EnergyMismatch => "energy_mismatch",
             Self::ConvertedFromServing => "converted_from_serving",
+            Self::BasisAssumed => "basis_assumed",
             Self::SourcesDisagree => "sources_disagree",
         }
     }
@@ -207,6 +216,13 @@ impl LookupMatch {
     fn amount(&self, code: &str) -> f64 {
         amount_of(&self.nutrients, code)
     }
+
+    fn agrees_with(&self, other: &Self) -> bool {
+        [ENERGY_KCAL, PROTEIN_G, CARBS_G, FAT_G].iter().all(|code| {
+            let (one, two) = (self.amount(code), other.amount(code));
+            (one - two).abs() <= SOURCE_DISAGREEMENT * one.max(two).max(SOURCE_DISAGREEMENT_FLOOR)
+        })
+    }
 }
 
 /// Checks one page's extracted facts. `nutrient_units` maps the catalog's
@@ -214,7 +230,7 @@ impl LookupMatch {
 pub fn verify_facts(
     query: &LookupQuery,
     page: &WebPage,
-    facts: ExtractedFacts,
+    mut facts: ExtractedFacts,
     nutrient_units: &HashMap<String, String>,
 ) -> Result<LookupMatch, LookupRejection> {
     let page_text = normalize(&format!("{}\n{}", page.title, page.text));
@@ -225,13 +241,25 @@ pub fn verify_facts(
             && page_text.contains(&quote_text)
     };
 
-    if !on_page(&facts.product_name) {
+    let page_words = words(&page_text);
+    let name_words = words(&facts.product_name);
+    if name_words.is_empty() || !name_words.is_subset(&page_words) {
         return Err(LookupRejection::NameNotOnPage);
     }
     if facts.basis == FactBasis::Per100ml {
         return Err(LookupRejection::VolumeBasis);
     }
-    if !on_page(&facts.basis_quote) || !names_basis(&facts.basis_quote, facts.basis) {
+    // Some pages print the basis and every amount on one line, and the reader
+    // quotes that line only once.
+    if facts.basis_quote.trim().is_empty()
+        && let Some(line) = facts.nutrients.first()
+    {
+        facts.basis_quote = line.quote.clone();
+    }
+    let basis_stated = facts.basis != FactBasis::NotStated;
+    if basis_stated
+        && (!on_page(&facts.basis_quote) || !names_basis(&facts.basis_quote, facts.basis))
+    {
         return Err(LookupRejection::BasisNotOnPage);
     }
 
@@ -255,6 +283,9 @@ pub fn verify_facts(
     if facts.basis == FactBasis::PerServing {
         warn(LookupWarning::ConvertedFromServing);
     }
+    if !basis_stated {
+        warn(LookupWarning::BasisAssumed);
+    }
     if !names_overlap(query.name(), &facts.product_name) {
         warn(LookupWarning::NameDiffers);
     }
@@ -268,21 +299,22 @@ pub fn verify_facts(
         let Some(value) = parse_number(&fact.amount) else {
             continue;
         };
-        if !numbers_in(&fact.quote).contains(&value) {
+        if !numbers_in(&fact.quote).contains(&value) || !names_nutrient(&fact.quote, &fact.code) {
             continue;
         }
+        let is_kj =
+            fact.unit.trim().eq_ignore_ascii_case("kj") || printed_in_kj(&fact.quote, value);
         match column_check(&facts.basis_quote, facts.basis, &fact.quote, value) {
             ColumnCheck::Matches => {}
             ColumnCheck::Unknown => warn(LookupWarning::AmbiguousColumn),
             ColumnCheck::Differs => return Err(LookupRejection::WrongColumn),
         }
-        let Some((code, amount)) = to_catalog_amount(&fact, value, nutrient_units) else {
+        let Some((code, amount)) = to_catalog_amount(&fact, value, is_kj, nutrient_units) else {
             continue;
         };
         let Ok(amount_per_100g) = Amount::new(amount * factor) else {
             continue;
         };
-        let is_kj = fact.unit.trim().eq_ignore_ascii_case("kj");
         let matched = MatchedNutrient {
             code: code.clone(),
             amount_per_100g: amount_per_100g.round_dp(3),
@@ -321,6 +353,9 @@ pub fn verify_facts(
     {
         return Err(LookupRejection::Implausible);
     }
+    if !basis_stated && protein + carbs + fat < MIN_MACROS_FOR_ASSUMED_BASIS {
+        return Err(LookupRejection::BasisNotOnPage);
+    }
     let expected = 4.0 * protein + 4.0 * carbs + 9.0 * fat;
     if (energy - expected).abs() > (expected * ENERGY_TOLERANCE).max(ENERGY_TOLERANCE_KCAL) {
         warn(LookupWarning::EnergyMismatch);
@@ -337,20 +372,29 @@ pub fn verify_facts(
     })
 }
 
-/// Flags every match when two pages differ widely on energy: at least one is
-/// wrong or describes another product.
-pub fn flag_disagreement(matches: &mut [LookupMatch]) {
-    let energies: Vec<f64> = matches
+/// Puts matches that other pages back up first, then those with the fewest
+/// warnings, and flags every match when any two differ widely: at least one is
+/// wrong, out of date or about another product.
+pub fn compare_sources(matches: &mut Vec<LookupMatch>) {
+    let agreeing: Vec<usize> = matches
         .iter()
-        .map(|value| value.amount(ENERGY_KCAL))
+        .map(|one| {
+            matches
+                .iter()
+                .filter(|other| one.agrees_with(other))
+                .count()
+        })
         .collect();
-    let highest = energies.iter().copied().fold(0.0, f64::max);
-    let lowest = energies.iter().copied().fold(f64::INFINITY, f64::min);
-    if matches.len() > 1 && highest - lowest > highest * SOURCE_DISAGREEMENT {
-        for value in matches {
+    let total = matches.len();
+    let mut ranked: Vec<(usize, LookupMatch)> =
+        agreeing.into_iter().zip(matches.drain(..)).collect();
+    ranked.sort_by_key(|(agreeing, value)| (std::cmp::Reverse(*agreeing), value.warnings.len()));
+    matches.extend(ranked.into_iter().map(|(agreeing, mut value)| {
+        if agreeing < total {
             value.warnings.push(LookupWarning::SourcesDisagree);
         }
-    }
+        value
+    }));
 }
 
 fn amount_of(nutrients: &[MatchedNutrient], code: &str) -> f64 {
@@ -391,8 +435,47 @@ fn names_basis(text: &str, basis: FactBasis) -> bool {
         FactBasis::PerServing => ["serv", "portion", "piece", "pack", "bar", "cup", "slice"]
             .iter()
             .any(|word| text.contains(word)),
-        FactBasis::Per100ml => false,
+        FactBasis::Per100ml | FactBasis::NotStated => false,
     }
+}
+
+/// Whether a quoted row is about the nutrient it was filed under. Covers the
+/// label languages of the supported countries.
+fn names_nutrient(quote: &str, code: &str) -> bool {
+    let quote = normalize(quote);
+    let names: &[&str] = match code {
+        ENERGY_KCAL => &[
+            "energ",
+            "énerg",
+            "calor",
+            "cals",
+            "kcal",
+            "kj",
+            "brennwert",
+            "エネルギー",
+            "熱量",
+        ],
+        PROTEIN_G => &["prot", "eiwei", "たんぱく", "タンパク"],
+        CARBS_G => &["carb", "kohlenhydrat", "glucides", "炭水化物"],
+        FAT_G => {
+            let part = ["satur", "trans", "mono", "poly", "of which"];
+            if part.iter().any(|word| quote.starts_with(word)) {
+                return false;
+            }
+            &["fat", "fett", "grasses", "lipid", "脂質"]
+        }
+        SALT_G => &["salt", "salz", "sel", "食塩"],
+        SODIUM_MG => &["sodium", "natrium", "ナトリウム"],
+        _ => return true,
+    };
+    names.iter().any(|name| quote.contains(name))
+}
+
+fn printed_in_kj(quote: &str, value: f64) -> bool {
+    number_spans(quote).into_iter().any(|(start, end)| {
+        parse_number(&quote[start..end]) == Some(value)
+            && quote[end..].trim_start().to_lowercase().starts_with("kj")
+    })
 }
 
 fn serving_in_grams(serving: &ExtractedServing) -> Option<f64> {
@@ -408,15 +491,16 @@ fn serving_in_grams(serving: &ExtractedServing) -> Option<f64> {
 }
 
 fn names_overlap(wanted: &str, found: &str) -> bool {
-    let words = |value: &str| -> HashSet<String> {
-        value
-            .to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(|word| word.strip_suffix('s').unwrap_or(word).to_owned())
-            .collect()
-    };
     words(wanted).is_subset(&words(found))
+}
+
+fn words(value: &str) -> HashSet<String> {
+    value
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.strip_suffix('s').unwrap_or(word).to_owned())
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -432,7 +516,9 @@ enum ColumnCheck {
 fn column_check(header: &str, basis: FactBasis, row: &str, value: f64) -> ColumnCheck {
     let row_cells = cells(row);
     let header_cells = cells(header);
-    if row_cells.len() > 1 && row_cells.len() == header_cells.len() {
+    // A line that states its own basis isn't a table row, even with `|` in it.
+    let is_table = normalize(header) != normalize(row);
+    if is_table && row_cells.len() > 1 && row_cells.len() == header_cells.len() {
         let basis_columns: Vec<usize> = (0..header_cells.len())
             .filter(|index| names_basis(header_cells[*index], basis))
             .collect();
@@ -531,13 +617,14 @@ fn parse_number(value: &str) -> Option<f64> {
 fn to_catalog_amount(
     fact: &ExtractedNutrient,
     value: f64,
+    is_kj: bool,
     nutrient_units: &HashMap<String, String>,
 ) -> Option<(String, f64)> {
     let unit = fact.unit.trim().to_lowercase();
     if fact.code == ENERGY_KCAL {
         return match unit.as_str() {
+            _ if is_kj => Some((fact.code.clone(), value / KJ_PER_KCAL)),
             "kcal" | "cal" | "calories" => Some((fact.code.clone(), value)),
-            "kj" => Some((fact.code.clone(), value / KJ_PER_KCAL)),
             _ => None,
         };
     }
@@ -777,6 +864,123 @@ mod tests {
         );
     }
 
+    fn labelled(
+        basis: FactBasis,
+        basis_quote: &str,
+        rows: [(&str, &str, &str, &str); 4],
+    ) -> ExtractedFacts {
+        ExtractedFacts {
+            product_name: "Acme Protein Bar".into(),
+            basis,
+            basis_quote: basis_quote.into(),
+            serving: None,
+            nutrients: rows
+                .into_iter()
+                .map(|(code, amount, unit, quote)| nutrient(code, amount, unit, quote))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn an_unstated_basis_is_assumed_only_when_no_serving_could_hold_that_much() {
+        let rows = |carbs, line| {
+            labelled(
+                FactBasis::NotStated,
+                "",
+                [
+                    (ENERGY_KCAL, "387", "kcal", "Energy: 387 kcal"),
+                    (PROTEIN_G, "13", "g", "Protein: 13 g"),
+                    (CARBS_G, carbs, "g", line),
+                    (FAT_G, "4", "g", "Fat: 4 g"),
+                ],
+            )
+        };
+        let text =
+            "Acme Protein Bar\nEnergy: 387 kcal\nProtein: 13 g\nCarbs: 75 g\nCarbs: 20 g\nFat: 4 g";
+
+        assert_eq!(
+            verify(text, rows("75", "Carbs: 75 g")).unwrap().warnings,
+            [LookupWarning::BasisAssumed]
+        );
+        assert_eq!(
+            verify(text, rows("20", "Carbs: 20 g")),
+            Err(LookupRejection::BasisNotOnPage)
+        );
+    }
+
+    #[test]
+    fn one_line_that_states_its_own_basis_is_not_read_as_a_table() {
+        let line =
+            "Acme Protein Bar per 100g - Calories: 400kcal | Fat: 13g | Carbs: 40g | Prot: 30g";
+        let facts = labelled(
+            FactBasis::Per100g,
+            "",
+            [
+                (ENERGY_KCAL, "400", "kcal", line),
+                (PROTEIN_G, "30", "g", line),
+                (CARBS_G, "40", "g", line),
+                (FAT_G, "13", "g", line),
+            ],
+        );
+
+        assert_eq!(
+            verify(line, facts).unwrap().warnings,
+            [LookupWarning::AmbiguousColumn]
+        );
+    }
+
+    #[test]
+    fn rows_filed_under_the_wrong_nutrient_or_unit_are_caught() {
+        let text = "Acme Protein Bar per 100 g\nEnergy 1519 kJ/364 kcal\nProtein 30 g\nCarbs 40 g\n\
+                    Saturated fat 9 g\nFat 13 g\nCalcium 480 mg";
+        let mut facts = labelled(
+            FactBasis::Per100g,
+            "per 100 g",
+            [
+                (ENERGY_KCAL, "1519", "kcal", "Energy 1519 kJ/364 kcal"),
+                (PROTEIN_G, "30", "g", "Protein 30 g"),
+                (CARBS_G, "40", "g", "Carbs 40 g"),
+                (FAT_G, "9", "g", "Saturated fat 9 g"),
+            ],
+        );
+        facts
+            .nutrients
+            .push(nutrient(SALT_G, "480", "mg", "Calcium 480 mg"));
+        assert_eq!(
+            verify(text, facts.clone()),
+            Err(LookupRejection::RequiredNutrientMissing)
+        );
+
+        facts.nutrients.push(nutrient(FAT_G, "13", "g", "Fat 13 g"));
+        let found = verify(text, facts).unwrap();
+        assert!((found.amount(ENERGY_KCAL) - 363.05).abs() < 0.01);
+        assert_eq!(found.amount(FAT_G), 13.0);
+        assert_eq!(found.amount(SODIUM_MG), 0.0);
+    }
+
+    #[test]
+    fn a_match_that_other_pages_back_up_comes_first() {
+        let facts = || table_facts(FactBasis::Per100g, ["400", "30", "40", "13.3"]);
+        let current = verify(TABLE, facts()).unwrap();
+        let mut old_label = current.clone();
+        for value in &mut old_label.nutrients {
+            if value.code == FAT_G {
+                value.amount_per_100g = Amount::from(20);
+            }
+        }
+        let mut matches = vec![old_label, current.clone(), current];
+
+        compare_sources(&mut matches);
+
+        let fat: Vec<f64> = matches.iter().map(|value| value.amount(FAT_G)).collect();
+        assert_eq!(fat, [13.3, 13.3, 20.0]);
+        assert!(
+            matches
+                .iter()
+                .all(|value| value.warnings.contains(&LookupWarning::SourcesDisagree))
+        );
+    }
+
     #[test]
     fn different_products_and_disagreeing_pages_are_flagged() {
         let query = LookupQuery::new("peanut bar", None, None).unwrap();
@@ -786,8 +990,8 @@ mod tests {
 
         let mut second = first.clone();
         second.nutrients[0].amount_per_100g = Amount::from(250);
-        let mut matches = [first, second];
-        flag_disagreement(&mut matches);
+        let mut matches = vec![first, second];
+        compare_sources(&mut matches);
         assert!(
             matches
                 .iter()
