@@ -32,6 +32,4 @@ centred. Widths: `ContentWidth`, `ResponsiveWidth` (fills on phone only),
 | Scope segments (`Page/Food/Search.elm`) | a toggle group |
 | Calendar day (`Page/Diary/Calendar.elm`) | grid cell with `aria-pressed` and a dot |
 | Profile initial (`View/Chrome.elm`) | a letter in a circle; `iconButton` takes an icon |
-| AI item (`View/Chrome.elm`) | Ringo's face, set apart from the page links |
-| Card row (`Page/AssistantChat.elm`) | multi-element label |
 | Update banner (`View/Chrome.elm`) | two-part label |

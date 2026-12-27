@@ -77,7 +77,6 @@ public struct FoodEditor {
         public var defaultQuantity = ""
         public var defaultUnit = ""
         public var servings: [ServingEditorRow] = []
-        public var sourceURL: String?
         public var nutrientEditor = NutrientEditorState(definitions: [])
 
         public init(
@@ -146,7 +145,6 @@ public struct FoodEditor {
                     CustomFoodServingInput(unit: $0.unit, gramsPerUnit: $0.gramsPerUnit)
                 },
                 nutrientEditor: nutrientEditor,
-                sourceURL: sourceURL,
             )
         }
     }
@@ -269,7 +267,6 @@ public struct FoodEditor {
                         state.categoriesText = food.categories.joined(separator: ", ")
                         state.defaultQuantity = food.defaultQuantity ?? ""
                         state.defaultUnit = food.defaultUnit ?? ""
-                        state.sourceURL = food.sourceURL
                         state.servings = food.servings.map {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),

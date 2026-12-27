@@ -4,10 +4,8 @@ module Ui.Button exposing
     , ButtonWidth(..)
     , SubmitState(..)
     , bottomActionButtons
-    , floatingButton
     , iconButton
     , iconButtonWithAttributes
-    , spinner
     , submittingOrIdle
     , textButton
     , textButtonWithAttributes
@@ -381,49 +379,6 @@ bottomActionButtons device theme buttons =
 
         _ ->
             Element.column [ Element.width Element.fill, Element.spacing space12 ] buttonElements
-
-
-{-| The one round button that stays in reach at the bottom right while its page
-scrolls. It has no text, so `title` is its accessible name.
--}
-floatingButton :
-    Device
-    -> Theme
-    -> { icon : Icon, title : String, onPress : msg, testId : String }
-    -> Element msg
-floatingButton device theme config =
-    Element.el
-        [ Element.alignRight
-        , uiClass
-            (if isSmall device then
-                "ui-floating ui-floating--above-nav"
-
-             else
-                "ui-floating"
-            )
-        ]
-        (Input.button
-            [ Element.width (Element.px floatingButtonSize)
-            , Element.height (Element.px floatingButtonSize)
-            , Background.color theme.accent
-            , Border.rounded radiusPill
-            , uiClass "ui-motion ui-pressable ui-floating-button"
-            , hoverEffect device [ Background.color theme.accentPressed ]
-            , Element.htmlAttribute (Html.Attributes.title config.title)
-            , Element.htmlAttribute (Html.Attributes.attribute "aria-label" config.title)
-            , testId config.testId
-            ]
-            { onPress = Just config.onPress
-            , label =
-                Element.el [ Element.centerX, Element.centerY ]
-                    (Icon.view { icon = config.icon, size = 24, color = theme.onAccent })
-            }
-        )
-
-
-floatingButtonSize : Int
-floatingButtonSize =
-    56
 
 
 iconButton :

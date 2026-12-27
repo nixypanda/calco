@@ -10,6 +10,6 @@ mod source;
 pub(crate) use app::default_mcp_allowed_hosts;
 pub use app::{
     AppConfig, AssistantAuth, AssistantConfig, AssistantModel, AssistantProviderConfig,
-    SearchConfig, ServerConfig, SessionConfig,
+    ServerConfig, SessionConfig,
 };
 pub use error::ConfigError;

@@ -50,7 +50,6 @@ public struct DiaryTab {
         case sheetDidDismiss
         case stopAddFoodBarcode(workID: UUID)
         case openNutrition
-        case searchTapped
         case openMeals(
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
@@ -126,11 +125,17 @@ public struct DiaryTab {
             )))
 
         case let .diary(.delegate(.addFood(slot, date, _))):
-            Self.openFoodSearch(date: date, mealSlot: slot, in: &state)
-            return .none
-
-        case .searchTapped:
-            Self.openFoodSearch(date: selected, mealSlot: nil, in: &state)
+            guard !expired, !Self.hasLeaveGuardedLogEditor(state) else { return .none }
+            // Beside the day there is one context slot, so a new context
+            // replaces the open one instead of stacking behind it.
+            if state.isContextPaneVisible {
+                state.path.removeAll()
+            }
+            state.path.append(.addFood(FoodSearch.State(
+                date: date,
+                mealSlot: slot,
+                generation: state.sessionGeneration,
+            )))
             return .none
 
         case let .diary(.delegate(.openLogEditor(id, date, _))):
@@ -433,20 +438,6 @@ public struct DiaryTab {
         }
     }
 
-    private static func openFoodSearch(date: LocalDiaryDate, mealSlot: MealSlot?, in state: inout State) {
-        guard !state.diary.diary.isSessionExpired, !hasLeaveGuardedLogEditor(state) else { return }
-        // Beside the day there is one context slot, so a new context
-        // replaces the open one instead of stacking behind it.
-        if state.isContextPaneVisible {
-            state.path.removeAll()
-        }
-        state.path.append(.addFood(FoodSearch.State(
-            date: date,
-            mealSlot: mealSlot,
-            generation: state.sessionGeneration,
-        )))
-    }
-
     /// Keeps the context pane's nutrition in step with the visible Diary day.
     /// Runs after every action; while the pane is hidden it never creates or
     /// refreshes nutrition state, so single-column behaviour is unchanged.
@@ -565,26 +556,6 @@ public extension DiaryTab {
                 onOpenNutrition: { store.send(.openNutrition) },
                 selectedLogID: selectedLogID,
             )
-            .contentMargins(.bottom, Self.searchButtonClearance, for: .scrollContent)
-            .overlay(alignment: .bottomTrailing) { searchButton }
-        }
-
-        /// Room under the last row, so the floating button never covers it.
-        private static let searchButtonClearance = 60 + Spacing.l * 2
-
-        private var searchButton: some View {
-            Button {
-                store.send(.searchTapped)
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.title3.weight(.semibold))
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .padding(Spacing.l)
-            .accessibilityLabel(String(localized: "diary.search"))
-            .accessibilityIdentifier("diary.search")
         }
 
         /// The row open in the log editor on top of the context stack.

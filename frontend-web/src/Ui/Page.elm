@@ -1,6 +1,5 @@
 module Ui.Page exposing
     ( PageHeaderSubtitle(..)
-    , externalLink
     , pageContainer
     , pageHeader
     , pageHeaderRaw
@@ -15,16 +14,7 @@ import Element.Font as Font
 import Html.Attributes
 import Ui.Button as Button
 import Ui.Common exposing (isSmall, minWidthZero, testId, uiClass)
-import Ui.DesignTokens
-    exposing
-        ( minimumTargetSize
-        , radiusPill
-        , space12
-        , space16
-        , space2
-        , space4
-        , space8
-        )
+import Ui.DesignTokens exposing (radiusPill, space12, space16, space2, space4, space8)
 import Ui.Env exposing (Env)
 import Ui.Icon as Icon
 import Ui.Theme exposing (Theme)
@@ -53,22 +43,6 @@ pageContainer children =
         , testId "page-container"
         ]
         children
-
-
-{-| A link to a page outside the app, opened in a new tab. elm-ui adds
-`rel="noopener noreferrer"`.
--}
-externalLink : Theme -> { url : String, label : String } -> Element msg
-externalLink theme config =
-    Element.newTabLink
-        [ Font.color theme.accentInk
-        , Font.underline
-        , body
-        , Element.height (Element.px minimumTargetSize)
-        ]
-        { url = config.url
-        , label = Element.el [ Element.centerY ] (Element.text config.label)
-        }
 
 
 pageHeader :

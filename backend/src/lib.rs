@@ -68,7 +68,7 @@ pub async fn build_app_state(pool: DbPool, config: AppConfig) -> Result<AppState
     let catalog = CatalogModule::build(&pool, product_history).await?;
     let journal = JournalModule::build(&pool, &catalog).await?;
     let import = ImportModule::build(&pool, catalog.services.clone(), catalog.services.clone());
-    let assistant = AssistantComponents::from_config(&config.assistant, &journal)?;
+    let assistant = AssistantComponents::from_config(&config.assistant, &catalog)?;
 
     Ok(AppState {
         auth,

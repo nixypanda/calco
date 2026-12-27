@@ -168,6 +168,7 @@ public struct FoodSearchHistory: Sendable {
     }
 
     public enum Action: Equatable, Sendable {
+        case contextChanged(date: LocalDiaryDate, mealSlot: MealSlot?)
         case loadRecents
         case refreshRecents
         case recentsResponse(
@@ -212,6 +213,15 @@ public struct FoodSearchHistory: Sendable {
 
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
+        case let .contextChanged(date, mealSlot):
+            guard state.contextDate != date || state.contextMealSlot != mealSlot else {
+                return .none
+            }
+            state.contextDate = date
+            state.contextMealSlot = mealSlot
+            state.recents = .idle
+            return .cancel(id: CancelID.recents)
+
         case .loadRecents:
             switch state.recents {
             case .loading, .loaded:

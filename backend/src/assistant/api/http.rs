@@ -11,23 +11,18 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use super::chat::chat_handler;
-use super::lookup::food_lookup_handler;
 use crate::AppState;
 use crate::assistant::app::{
     AssistantError, FoodDraftRequest, FoodDraftService, FoodImageLimits, ImageError, ModelUsage,
 };
 use crate::assistant::composition::AssistantComponents;
 use crate::assistant::domain::{
-    Conversation, ConversationRole, ConversationTurn, ConversationValidationError, DraftNutrient,
-    DraftServing, DraftValidationError, FoodDraft, FoodDraftBuilder, FoodDraftPurpose,
-    FoodDraftTurn, SuggestedLog,
+    Conversation, ConversationRole, ConversationTurn, ConversationValidationError, FoodDraft,
+    FoodDraftPurpose, FoodDraftTurn, SuggestedLog,
 };
 use crate::assistant::infra::AdmissionRejection;
 use crate::auth::api::http::SessionUser;
 
-const MAX_CHAT_REQUEST_BYTES: usize = 512 * 1024;
-const MAX_LOOKUP_REQUEST_BYTES: usize = 4 * 1024;
 const MAX_REQUEST_BYTES: usize = 41 * 1024 * 1024;
 const MAX_CONVERSATION_FIELD_BYTES: usize = 92 * 1024;
 const MAX_MULTIPART_FIELDS: usize = 5;
@@ -36,14 +31,6 @@ pub fn assistant_routes(state: AppState) -> Router {
     Router::new()
         .route("/ai/food-assistant/status", get(status_handler))
         .route("/ai/custom-food/draft", post(draft_handler))
-        .route(
-            "/ai/food-lookup",
-            post(food_lookup_handler).layer(DefaultBodyLimit::max(MAX_LOOKUP_REQUEST_BYTES)),
-        )
-        .route(
-            "/ai/chat",
-            post(chat_handler).layer(DefaultBodyLimit::max(MAX_CHAT_REQUEST_BYTES)),
-        )
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(state)
 }
@@ -52,8 +39,6 @@ pub fn assistant_routes(state: AppState) -> Router {
 struct AssistantStatusResponse {
     enabled: bool,
     supports_images: bool,
-    supports_lookup: bool,
-    supports_chat: bool,
 }
 
 #[derive(Deserialize)]
@@ -74,7 +59,7 @@ enum FoodDraftPurposeRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ConversationTurnRequest {
+struct ConversationTurnRequest {
     role: ConversationRoleRequest,
     text: String,
 }
@@ -90,7 +75,7 @@ enum ConversationRoleRequest {
 struct AssistantDraftResponse {
     assistant_message: String,
     status: DraftStatusResponse,
-    draft: Option<FoodDraftDto>,
+    draft: Option<FoodDraftResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggested_log: Option<SuggestedLogResponse>,
     warnings: Vec<String>,
@@ -113,56 +98,30 @@ impl From<SuggestedLog> for SuggestedLogResponse {
     }
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct FoodDraftDto {
+#[derive(Serialize)]
+struct FoodDraftResponse {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
     default_quantity: Option<Amount>,
     default_unit: Option<String>,
-    nutrients: Vec<DraftNutrientDto>,
-    servings: Vec<DraftServingDto>,
+    nutrients: Vec<DraftNutrientResponse>,
+    servings: Vec<DraftServingResponse>,
 }
 
-#[derive(Deserialize, Serialize)]
-struct DraftNutrientDto {
+#[derive(Serialize)]
+struct DraftNutrientResponse {
     code: String,
     amount_per_100g: Amount,
 }
 
-#[derive(Deserialize, Serialize)]
-struct DraftServingDto {
+#[derive(Serialize)]
+struct DraftServingResponse {
     unit: String,
     grams_per_unit: Amount,
 }
 
-impl TryFrom<FoodDraftDto> for FoodDraft {
-    type Error = DraftValidationError;
-
-    fn try_from(draft: FoodDraftDto) -> Result<Self, Self::Error> {
-        FoodDraftBuilder::new(draft.name)
-            .optional_brand(draft.brand)
-            .categories(draft.categories)
-            .optional_default_quantity(draft.default_quantity, draft.default_unit)
-            .nutrients(
-                draft
-                    .nutrients
-                    .into_iter()
-                    .map(|value| DraftNutrient::new(value.code, value.amount_per_100g))
-                    .collect::<Result<Vec<_>, _>>()?,
-            )
-            .servings(
-                draft
-                    .servings
-                    .into_iter()
-                    .map(|value| DraftServing::new(value.unit, value.grams_per_unit))
-                    .collect::<Result<Vec<_>, _>>()?,
-            )
-            .build()
-    }
-}
-
-impl From<FoodDraft> for FoodDraftDto {
+impl From<FoodDraft> for FoodDraftResponse {
     fn from(draft: FoodDraft) -> Self {
         Self {
             name: draft.name().to_owned(),
@@ -173,7 +132,7 @@ impl From<FoodDraft> for FoodDraftDto {
             nutrients: draft
                 .nutrients()
                 .iter()
-                .map(|nutrient| DraftNutrientDto {
+                .map(|nutrient| DraftNutrientResponse {
                     code: nutrient.code().to_owned(),
                     amount_per_100g: nutrient.amount_per_100g(),
                 })
@@ -181,7 +140,7 @@ impl From<FoodDraft> for FoodDraftDto {
             servings: draft
                 .servings()
                 .iter()
-                .map(|serving| DraftServingDto {
+                .map(|serving| DraftServingResponse {
                     unit: serving.unit().to_owned(),
                     grams_per_unit: serving.grams_per_unit(),
                 })
@@ -215,8 +174,6 @@ async fn status_handler(
     Json(AssistantStatusResponse {
         enabled: components.is_enabled(),
         supports_images: components.supports_images(),
-        supports_lookup: components.food_lookup_service().is_some(),
-        supports_chat: components.chat_service().is_some(),
     })
 }
 
@@ -227,65 +184,32 @@ async fn draft_handler(
 ) -> Response {
     let started = Instant::now();
     let result = draft(components, user.profile.id, multipart).await;
-    trace_outcome("draft", user.profile.id, started, &result);
-    result.response
-}
-
-pub(super) struct DraftHttpResult {
-    pub(super) response: Response,
-    pub(super) outcome: &'static str,
-    pub(super) usage: Option<ModelUsage>,
-    pub(super) rejection_reason: Option<&'static str>,
-}
-
-/// Records what happened, never what was said.
-pub(super) fn trace_outcome(
-    operation: &'static str,
-    user_id: uuid::Uuid,
-    started: Instant,
-    result: &DraftHttpResult,
-) {
-    let latency_ms = started.elapsed().as_millis() as u64;
     if let Some(reason) = result.rejection_reason {
         tracing::warn!(
-            %user_id,
-            operation,
-            latency_ms,
+            user_id = %user.profile.id,
+            latency_ms = started.elapsed().as_millis() as u64,
             outcome = result.outcome,
             reason,
-            "assistant request rejected"
+            "assistant draft request rejected"
         );
     } else {
         tracing::info!(
-            %user_id,
-            operation,
-            latency_ms,
+            user_id = %user.profile.id,
+            latency_ms = started.elapsed().as_millis() as u64,
             outcome = result.outcome,
             input_tokens = result.usage.and_then(|value| value.input_tokens),
             output_tokens = result.usage.and_then(|value| value.output_tokens),
-            "assistant request completed"
+            "assistant draft request completed"
         );
     }
+    result.response
 }
 
-pub(super) fn admit(
-    components: &AssistantComponents,
-    user_id: uuid::Uuid,
-) -> Result<tokio::sync::OwnedSemaphorePermit, Box<DraftHttpResult>> {
-    components
-        .request_admission
-        .try_acquire(user_id)
-        .map_err(|rejection| {
-            Box::new(match rejection {
-                AdmissionRejection::RateLimitExceeded {
-                    retry_after_seconds,
-                } => throttled("rate_limited", "too many requests", retry_after_seconds),
-                AdmissionRejection::AtCapacity => {
-                    throttled("assistant_busy", "assistant is busy", 1)
-                }
-                AdmissionRejection::StateUnavailable => assistant_failure(AssistantError::Internal),
-            })
-        })
+struct DraftHttpResult {
+    response: Response,
+    outcome: &'static str,
+    usage: Option<ModelUsage>,
+    rejection_reason: Option<&'static str>,
 }
 
 async fn draft(
@@ -303,9 +227,17 @@ async fn draft(
 
     // Admit immediately after authentication and the enabled check, before
     // buffering attacker-controlled multipart fields.
-    let _permit = match admit(&components, user_id) {
+    let _permit = match components.request_admission.try_acquire(user_id) {
         Ok(permit) => permit,
-        Err(result) => return *result,
+        Err(AdmissionRejection::RateLimitExceeded {
+            retry_after_seconds,
+        }) => return throttled("rate_limited", "too many requests", retry_after_seconds),
+        Err(AdmissionRejection::AtCapacity) => {
+            return throttled("assistant_busy", "assistant is busy", 1);
+        }
+        Err(AdmissionRejection::StateUnavailable) => {
+            return assistant_failure(AssistantError::Internal);
+        }
     };
 
     let multipart = match multipart {
@@ -464,21 +396,8 @@ async fn parse_multipart(
             "conversation JSON did not match the request schema",
         )
     })?;
-    let conversation = conversation_turns(wire.turns).map_err(conversation_failure)?;
-    Ok(FoodDraftRequest {
-        purpose: match wire.purpose {
-            FoodDraftPurposeRequest::CustomFood => FoodDraftPurpose::CustomFood,
-            FoodDraftPurposeRequest::AdHocLog => FoodDraftPurpose::AdHocLog,
-        },
-        conversation,
-        photos,
-    })
-}
-
-pub(super) fn conversation_turns(
-    turns: Vec<ConversationTurnRequest>,
-) -> Result<Conversation, ConversationValidationError> {
-    let turns = turns
+    let turns = wire
+        .turns
         .into_iter()
         .map(|turn| {
             let role = match turn.role {
@@ -487,8 +406,16 @@ pub(super) fn conversation_turns(
             };
             ConversationTurn::new(role, turn.text)
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    Conversation::new(turns)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(conversation_failure)?;
+    Ok(FoodDraftRequest {
+        purpose: match wire.purpose {
+            FoodDraftPurposeRequest::CustomFood => FoodDraftPurpose::CustomFood,
+            FoodDraftPurposeRequest::AdHocLog => FoodDraftPurpose::AdHocLog,
+        },
+        conversation: Conversation::new(turns).map_err(conversation_failure)?,
+        photos,
+    })
 }
 
 async fn read_conversation(mut field: Field<'_>) -> Result<Vec<u8>, DraftHttpResult> {
@@ -554,7 +481,7 @@ async fn read_photo(
     Ok(bytes)
 }
 
-pub(super) fn assistant_failure(error: AssistantError) -> DraftHttpResult {
+fn assistant_failure(error: AssistantError) -> DraftHttpResult {
     match error {
         AssistantError::InvalidInput => rejected(
             StatusCode::BAD_REQUEST,
@@ -689,15 +616,11 @@ fn throttled(code: &'static str, message: &'static str, retry_after: u64) -> Dra
     result
 }
 
-pub(super) fn failure(
-    status: StatusCode,
-    code: &'static str,
-    message: &'static str,
-) -> DraftHttpResult {
+fn failure(status: StatusCode, code: &'static str, message: &'static str) -> DraftHttpResult {
     rejected(status, code, message, message)
 }
 
-pub(super) fn rejected(
+fn rejected(
     status: StatusCode,
     code: &'static str,
     message: &'static str,

@@ -98,8 +98,6 @@ pub struct ProductDetailResponse {
     pub nutrients: Vec<ProductNutrientDto>,
     pub servings: Vec<ProductServingDto>,
     pub allowed_units: Vec<UnitItemDto>,
-    /// Web page a custom food's numbers were copied from.
-    pub source_url: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -189,10 +187,6 @@ pub(crate) fn product_to_detail_response(
             .into_iter()
             .map(unit_tuple_to_item_dto)
             .collect(),
-        source_url: product
-            .source_url
-            .as_ref()
-            .map(|url| url.as_str().to_owned()),
         created_at: product.created_at,
         updated_at: product.updated_at,
     }

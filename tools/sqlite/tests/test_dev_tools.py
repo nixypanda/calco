@@ -86,11 +86,7 @@ class DevDbTests(unittest.TestCase):
                 "ORDER BY version"
             ).fetchall()
             self.assertEqual(
-                migrations, [
-                    (1, "baseline", 1),
-                    (2, "admin profiles", 1),
-                    (3, "product source url", 1),
-                ]
+                migrations, [(1, "baseline", 1), (2, "admin profiles", 1)]
             )
             self.assertEqual(
                 conn.execute("SELECT count(*) FROM units").fetchone()[0], 12
@@ -188,7 +184,7 @@ class DevDbTests(unittest.TestCase):
                     conn.execute(
                         "SELECT count(*) FROM _sqlx_migrations"
                     ).fetchone()[0],
-                    3,
+                    2,
                 )
             finally:
                 conn.close()

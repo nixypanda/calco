@@ -173,6 +173,7 @@ public struct FoodSearchQuery {
         case queryChanged(String)
         case searchSubmitted
         case scopeChanged(SearchScopeOption)
+        case updateContext(date: LocalDiaryDate, mealSlot: MealSlot?)
         case appeared
         case selectResult(LogItemSearchResult)
         case searchDebounced(requestID: UUID, query: String, scope: SearchScopeOption)
@@ -367,6 +368,28 @@ public struct FoodSearchQuery {
                 .cancel(id: CancelID.search),
                 .cancel(id: CancelID.loadMore),
             )
+
+        case let .updateContext(date, mealSlot):
+            guard state.originDate != date || state.originMealSlot != mealSlot else {
+                return .none
+            }
+            state.originDate = date
+            state.originMealSlot = mealSlot
+            state.selectedResultID = nil
+
+            let trimmed = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                if state.scope.isBrowsable {
+                    return startLoading(
+                        &state,
+                        requestID: uuid(),
+                        rawQuery: state.query,
+                        scope: state.scope,
+                    )
+                }
+                return cancelWork(&state, query: state.query, scope: state.scope)
+            }
+            return .none
 
         case .appeared:
             guard state.scope.isBrowsable, case .idle = state.phase else { return .none }

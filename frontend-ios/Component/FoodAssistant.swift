@@ -151,7 +151,7 @@ public struct FoodAssistant {
             switch error {
             case .rateLimited, .providerUnavailable, .networkUnavailable, .timedOut, .server:
                 return true
-            case .incomplete, .photosRejected, .disabled, .invalidInput, .sessionExpired, .invalidResponse, .cancelled:
+            case .photosRejected, .disabled, .invalidInput, .sessionExpired, .invalidResponse, .cancelled:
                 return false
             }
         }

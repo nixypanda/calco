@@ -14,12 +14,7 @@ module Data.FoodAssistant exposing
     , assistantTurn
     , conversation
     , conversationEncoderFor
-    , conversationTurnEncoder
-    , foodDraftDecoder
-    , foodDraftEncoder
     , foodDraftTurnDecoder
-    , maximumMessageLength
-    , maximumTurns
     , turnRole
     , turnText
     , userTurn
@@ -28,12 +23,11 @@ module Data.FoodAssistant exposing
 import I18n
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
-import Lib.Json as Json
 import Translations.Ids exposing (TranslationId(..))
 
 
 type alias AssistantStatus =
-    { enabled : Bool, supportsImages : Bool, supportsChat : Bool }
+    { enabled : Bool, supportsImages : Bool }
 
 
 type ConversationRole
@@ -89,10 +83,10 @@ type alias SuggestedLog =
 
 assistantStatusDecoder : Decoder AssistantStatus
 assistantStatusDecoder =
-    Decode.map3 AssistantStatus
-        (Decode.field "enabled" Decode.bool)
-        (Decode.field "supports_images" Decode.bool)
-        (Decode.field "supports_chat" Decode.bool)
+    strictObject [ "enabled", "supports_images" ] <|
+        Decode.map2 AssistantStatus
+            (Decode.field "enabled" Decode.bool)
+            (Decode.field "supports_images" Decode.bool)
 
 
 foodDraftTurnDecoder : FoodDraftPurpose -> Decoder FoodDraftTurn
@@ -261,47 +255,6 @@ strictObject expected decoder =
             )
 
 
-foodDraftEncoder : FoodDraft -> Encode.Value
-foodDraftEncoder draft =
-    Encode.object
-        [ ( "name", Encode.string draft.name )
-        , ( "brand", Json.maybe Encode.string draft.brand )
-        , ( "categories", Encode.list Encode.string draft.categories )
-        , ( "default_quantity", Json.maybe Encode.string draft.defaultQuantity )
-        , ( "default_unit", Json.maybe Encode.string draft.defaultUnit )
-        , ( "nutrients"
-          , Encode.list
-                (\nutrient ->
-                    Encode.object
-                        [ ( "code", Encode.string nutrient.code )
-                        , ( "amount_per_100g", Encode.string nutrient.amountPer100g )
-                        ]
-                )
-                draft.nutrients
-          )
-        , ( "servings"
-          , Encode.list
-                (\serving ->
-                    Encode.object
-                        [ ( "unit", Encode.string serving.unit )
-                        , ( "grams_per_unit", Encode.string serving.gramsPerUnit )
-                        ]
-                )
-                draft.servings
-          )
-        ]
-
-
-maximumMessageLength : Int
-maximumMessageLength =
-    4000
-
-
-maximumTurns : Int
-maximumTurns =
-    20
-
-
 userTurn : String -> Result String ConversationTurn
 userTurn =
     boundedTurn User
@@ -322,7 +275,7 @@ boundedTurn role raw =
     if String.isEmpty value then
         Err (I18n.en TidAssistantConversationMessageRequired)
 
-    else if String.length value > maximumMessageLength then
+    else if String.length value > 4000 then
         Err (I18n.en TidAssistantConversationMessageTooLong)
 
     else
@@ -334,7 +287,7 @@ conversation turns =
     if List.isEmpty turns then
         Err (I18n.en TidAssistantConversationEmpty)
 
-    else if List.length turns > maximumTurns then
+    else if List.length turns > 20 then
         Err (I18n.en TidAssistantConversationFull)
 
     else

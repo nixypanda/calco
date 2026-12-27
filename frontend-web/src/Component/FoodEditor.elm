@@ -94,7 +94,6 @@ type alias FormModel =
     , nutrientCatalog : Dict String String
     , nutrients : List NutrientRow
     , servings : List ServingRow
-    , sourceUrl : Maybe String
     , submit : SubmitState
     , openDropdown : OpenDropdown
     , ctx : Ctx
@@ -226,7 +225,6 @@ emptyForm =
     , nutrientCatalog = Dict.empty
     , nutrients = [ emptyNutrientRow ]
     , servings = []
-    , sourceUrl = Nothing
     , submit = Idle
     , openDropdown = NoneOpen
     , ctx = CustomFoodCtx
@@ -654,7 +652,6 @@ fromProductDetail food =
                     { unit = s.unit, gramsPerUnit = s.gramsPerUnit }
                 )
                 food.servings
-        , sourceUrl = food.sourceUrl
     }
 
 
@@ -708,7 +705,6 @@ toCreateFoodRequest form =
                 , defaultUnit = defaultUnit
                 , nutrients = nutrients
                 , servings = servings
-                , sourceUrl = form.sourceUrl
                 }
             )
             nutrientsResult
@@ -913,7 +909,6 @@ toCustomFoodFromLogRequest form =
 
                                             else
                                                 servings
-                                        , sourceUrl = form.sourceUrl
                                         }
                                     )
             )

@@ -7,11 +7,7 @@ use url::Url;
 
 use super::super::{
     AssistantAuth, AssistantConfig, AssistantModel, AssistantProviderConfig, ConfigError,
-    SearchConfig,
 };
-
-/// Keeps a month of searches within Tavily's 1,000 free credits.
-const DEFAULT_DAILY_SEARCH_LIMIT: u32 = 30;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,21 +24,6 @@ struct RawAssistantConfig {
     #[serde(default)]
     supports_images: bool,
     authentication: Option<RawAuth>,
-    search: Option<RawSearchConfig>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawSearchConfig {
-    provider: RawSearchProvider,
-    api_key_file: Option<PathBuf>,
-    daily_limit: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum RawSearchProvider {
-    Tavily,
 }
 
 #[derive(Deserialize)]
@@ -83,32 +64,13 @@ impl RawFileConfig {
             .authentication
             .ok_or("assistant.authentication is required when the assistant is enabled")?
             .into_config()?;
-        let search = assistant
-            .search
-            .map(RawSearchConfig::into_config)
-            .transpose()?;
 
         Ok(AssistantConfig::Enabled(AssistantProviderConfig {
             endpoint,
             model,
             supports_images: assistant.supports_images,
             authentication,
-            search,
         }))
-    }
-}
-
-impl RawSearchConfig {
-    fn into_config(self) -> Result<SearchConfig, &'static str> {
-        let RawSearchProvider::Tavily = self.provider;
-        let daily_limit = self.daily_limit.unwrap_or(DEFAULT_DAILY_SEARCH_LIMIT);
-        if daily_limit == 0 {
-            return Err("assistant.search.daily_limit must be positive");
-        }
-        Ok(SearchConfig {
-            api_key_file: required_api_key_file(self.api_key_file)?,
-            daily_limit,
-        })
     }
 }
 
@@ -190,7 +152,7 @@ mod tests {
     use rstest::rstest;
 
     use super::super::super::{AssistantAuth, AssistantConfig, ConfigError};
-    use super::{SearchConfig, load};
+    use super::load;
 
     static TEMP_FILE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -352,38 +314,6 @@ api_key_file = "/run/key"
         let file = TempFile::new(contents);
         let loaded = load(Some(file.path())).unwrap();
         assert_eq!(loaded.as_enabled().unwrap().authentication, expected);
-    }
-
-    #[test]
-    fn search_is_optional_and_has_a_default_daily_limit() {
-        let base = r#"[assistant]
-enabled = true
-endpoint = "http://provider.example"
-model = "model"
-
-[assistant.authentication]
-kind = "none"
-"#;
-        let search = |extra: &str| {
-            let file = TempFile::new(&format!("{base}{extra}"));
-            load(Some(file.path())).map(|config| config.as_enabled().unwrap().search.clone())
-        };
-
-        assert_eq!(search(""), Ok(None));
-        assert_eq!(
-            search("[assistant.search]\nprovider = \"tavily\"\napi_key_file = \"/run/tavily\"\n"),
-            Ok(Some(SearchConfig {
-                api_key_file: PathBuf::from("/run/tavily"),
-                daily_limit: 30,
-            }))
-        );
-        for invalid in [
-            "[assistant.search]\nprovider = \"tavily\"\n",
-            "[assistant.search]\nprovider = \"other\"\napi_key_file = \"/k\"\n",
-            "[assistant.search]\nprovider = \"tavily\"\napi_key_file = \"/k\"\ndaily_limit = 0\n",
-        ] {
-            assert_eq!(search(invalid), Err(ConfigError::InvalidToml), "{invalid}");
-        }
     }
 
     #[rstest]

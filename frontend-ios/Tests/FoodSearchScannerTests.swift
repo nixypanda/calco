@@ -221,4 +221,27 @@ final class FoodSearchScannerTests {
         await store.send(.adHocEnterManuallyTapped)
         await store.finish()
     }
+
+    @Test func updateContextWhileScannerPresentedClosesAndClearsPending() async {
+        var state = presentedState(barcode: .init(
+            barcodeInput: code,
+            lookup: .notFound(barcode: code),
+            sessionGeneration: generation,
+        ))
+        state.catalog.phase = .idle(query: "oats", scope: .myMeals, results: [])
+        state.pendingScannerRoute = .enterAdHocManually(
+            date: searchDate, mealSlot: .dinner, generation: generation,
+        )
+        let store = makeStore(init: state)
+
+        await store.send(.updateContext(date: searchNextDate, mealSlot: .lunch)) {
+            $0.isScannerPresented = false
+            $0.pendingScannerRoute = nil
+            $0.catalog.originDate = searchNextDate
+            $0.catalog.originMealSlot = .lunch
+            $0.history.contextDate = searchNextDate
+            $0.history.contextMealSlot = .lunch
+        }
+        await store.finish()
+    }
 }

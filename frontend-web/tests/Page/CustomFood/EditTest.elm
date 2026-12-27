@@ -232,7 +232,6 @@ preciseRequest =
     , defaultUnit = Just "oz"
     , nutrients = [ { code = "PROTEIN_G", amountPer100g = 12.345678 } ]
     , servings = [ { unit = "oz", gramsPerUnit = 28.349523 } ]
-    , sourceUrl = Nothing
     }
 
 
@@ -259,7 +258,6 @@ preciseFood =
         ]
     , servings = [ { unit = "oz", gramsPerUnit = "28.349523" } ]
     , allowedUnits = [ gram ]
-    , sourceUrl = Nothing
     }
 
 
@@ -272,7 +270,6 @@ curdRequest =
     , defaultUnit = Just "cup"
     , nutrients = []
     , servings = [ { unit = "cup", gramsPerUnit = 240 } ]
-    , sourceUrl = Just "https://example.com/curd"
     }
 
 
@@ -292,7 +289,6 @@ food =
     , nutrients = []
     , servings = [ { unit = "cup", gramsPerUnit = "240" } ]
     , allowedUnits = [ gram ]
-    , sourceUrl = Just "https://example.com/curd"
     }
 
 

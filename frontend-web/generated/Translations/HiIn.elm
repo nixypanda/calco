@@ -408,126 +408,6 @@ hiInTranslations tid =
         TidCalendarMonthYear hole0 hole1 ->
             hole0 ++ " " ++ hole1
 
-        TidChatDone ->
-            "हो गया"
-
-        TidChatEditEntry ->
-            "प्रविष्टि संपादित करें"
-
-        TidChatEditFood ->
-            "खाद्य पदार्थ संपादित करें"
-
-        TidChatEditHint ->
-            "बदलने के लिए किसी पंक्ति पर टैप करें"
-
-        TidChatErrorInvalidAmount hole0 ->
-            hole0 ++ " के लिए सही मात्रा दर्ज करें।"
-
-        TidChatErrorInvalidFood ->
-            "इसकी कुछ संख्याएँ सही नहीं हैं। पहले खाद्य पदार्थ को संपादित करें।"
-
-        TidChatEstimate ->
-            "अनुमान"
-
-        TidChatFoundOnline hole0 ->
-            "ऑनलाइन मिला · " ++ hole0
-
-        TidChatFromYourMessage ->
-            "आपके संदेश से"
-
-        TidChatIncomplete ->
-            "एक संदेश के लिए यह बहुत ज़्यादा था। एक बार में कम चीज़ें माँगें।"
-
-        TidChatIntroBody ->
-            "उदाहरण: दोपहर के भोजन में दो रोटी और दाल। सहेजने से पहले आप सब कुछ एक कार्ड पर जाँचते हैं। जो खाद्य पदार्थ आपके पास नहीं हैं, उन्हें वेब पर खोजा जा सकता है।"
-
-        TidChatIntroTitle ->
-            "आपने क्या खाया?"
-
-        TidChatMaybeSaved hole0 ->
-            hole0 ++ " हो सकता है यह सहेजा जा चुका हो। दोबारा प्रयास करने से पहले जाँच लें।"
-
-        TidChatNew ->
-            "नई बातचीत"
-
-        TidChatNewConfirmBody ->
-            "कार्ड में ऐसे बदलाव हैं जो आपने सहेजे नहीं हैं। वे हटा दिए जाएँगे।"
-
-        TidChatNewConfirmTitle ->
-            "नई बातचीत शुरू करें?"
-
-        TidChatNewFood ->
-            "नया खाद्य पदार्थ"
-
-        TidChatNotSaved hole0 ->
-            "सहेजा नहीं गया। " ++ hole0
-
-        TidChatOpenPage ->
-            "पेज खोलें"
-
-        TidChatPer100g ->
-            "प्रति 100 g"
-
-        TidChatPromptFirst ->
-            "खाद्य पदार्थ या भोजन बताएँ"
-
-        TidChatPromptNext ->
-            "कुछ जोड़ें या बदलें"
-
-        TidChatRemoveFromCard ->
-            "कार्ड से हटाएँ"
-
-        TidChatSaveAll ->
-            "सभी सहेजें"
-
-        TidChatSaveFoodFirst ->
-            "पहले नया खाद्य पदार्थ सहेजें।"
-
-        TidChatSaveRest ->
-            "बाकी सहेजें"
-
-        TidChatSaved ->
-            "सहेजा गया"
-
-        TidChatSavedCount hole0 hole1 ->
-            hole1 ++ " में से " ++ hole0 ++ " सहेजे गए"
-
-        TidChatSavedNote hole0 ->
-            "सहेजा गया: " ++ hole0
-
-        TidChatSearchedWeb hole0 ->
-            "वेब पर “" ++ hole0 ++ "” खोजा गया"
-
-        TidChatTotal ->
-            "कुल"
-
-        TidChatUnavailableBody ->
-            "इस सर्वर पर AI बातचीत चालू नहीं है। आप अब भी खुद खाद्य पदार्थ खोज और जोड़ सकते हैं।"
-
-        TidChatUnavailableTitle ->
-            "AI उपलब्ध नहीं है"
-
-        TidChatWarningAmbiguousColumn ->
-            "पेज में प्रति 100 g और प्रति सर्विंग के मान मिले हुए हो सकते हैं।"
-
-        TidChatWarningBasisAssumed ->
-            "पेज यह नहीं बताता कि मान कितनी मात्रा के हैं। प्रति 100 g माना गया है।"
-
-        TidChatWarningConvertedFromServing ->
-            "सर्विंग के आकार से निकाला गया।"
-
-        TidChatWarningEnergyMismatch ->
-            "कैलोरी प्रोटीन, कार्ब्स और फ़ैट से मेल नहीं खाती।"
-
-        TidChatWarningNameDiffers ->
-            "पेज पर नाम आपके बताए नाम से अलग है।"
-
-        TidChatWarningSourcesDisagree ->
-            "दूसरे पेज अलग मान बताते हैं।"
-
-        TidChatWorking ->
-            "काम चल रहा है…"
-
         TidCommonCancel ->
             "रद्द करें"
 
@@ -1302,9 +1182,6 @@ hiInTranslations tid =
         TidNavAdmin ->
             "एडमिन"
 
-        TidNavAi ->
-            "AI"
-
         TidNavApiKeys ->
             "API कुंजियाँ"
 
@@ -1652,9 +1529,6 @@ hiInTranslations tid =
 
         TidTitleAdmin ->
             "एडमिन"
-
-        TidTitleAi ->
-            "AI"
 
         TidTitleApiKeys ->
             "API कुंजियाँ"

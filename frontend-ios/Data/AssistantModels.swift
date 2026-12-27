@@ -3,25 +3,15 @@ import Foundation
 public struct AssistantStatus: Decodable, Equatable, Sendable {
     public let enabled: Bool
     public let supportsImages: Bool
-    public let supportsChat: Bool
 
-    public init(enabled: Bool, supportsImages: Bool, supportsChat: Bool = false) {
+    public init(enabled: Bool, supportsImages: Bool) {
         self.enabled = enabled
         self.supportsImages = supportsImages
-        self.supportsChat = supportsChat
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try container.decode(Bool.self, forKey: .enabled)
-        supportsImages = try container.decode(Bool.self, forKey: .supportsImages)
-        supportsChat = try container.decodeIfPresent(Bool.self, forKey: .supportsChat) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
         case enabled
         case supportsImages = "supports_images"
-        case supportsChat = "supports_chat"
     }
 }
 
@@ -145,7 +135,7 @@ public struct AssistantConversation: Equatable, Sendable {
     }
 }
 
-public struct AssistantDraftNutrient: Codable, Equatable, Sendable {
+public struct AssistantDraftNutrient: Decodable, Equatable, Sendable {
     public let code: String
     public let amountPer100g: String
 
@@ -160,7 +150,7 @@ public struct AssistantDraftNutrient: Codable, Equatable, Sendable {
     }
 }
 
-public struct AssistantDraftServing: Codable, Equatable, Sendable {
+public struct AssistantDraftServing: Decodable, Equatable, Sendable {
     public let unit: String
     public let gramsPerUnit: String
 
@@ -195,7 +185,7 @@ public struct AssistantSuggestedLog: Decodable, Equatable, Sendable {
 
 /// The draft exactly as the server serialised it. Decimal values are strings,
 /// matching the web contract and avoiding binary floating-point rounding.
-public struct AssistantFoodDraftPayload: Codable, Equatable, Sendable {
+public struct AssistantFoodDraftPayload: Decodable, Equatable, Sendable {
     public let name: String
     public let brand: String?
     public let categories: [String]
@@ -640,7 +630,6 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
     case sessionExpired
     case networkUnavailable
     case timedOut
-    case incomplete
     case server(String)
     case invalidResponse
     case cancelled
@@ -669,8 +658,6 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
             return String(localized: "assistant.error.network")
         case .timedOut:
             return String(localized: "assistant.error.timeout")
-        case .incomplete:
-            return String(localized: "chat.error.incomplete")
         case .server:
             return String(localized: "assistant.error.server")
         case .invalidResponse:

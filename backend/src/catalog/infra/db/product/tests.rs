@@ -52,7 +52,6 @@ fn product_fixture(
         default_unit: default_unit.map(|unit| UnitCode(unit.to_owned())),
         nutrients,
         servings,
-        source_url: None,
         created_at,
         updated_at,
     }

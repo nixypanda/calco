@@ -45,7 +45,7 @@ tests =
                 , AdminDashboard
                 , Library
                 , Settings
-                , AiChat
+                , FoodSearch Nothing Nothing
                 , DiaryDay Nothing Nothing
                 , NotFound
                 ]
@@ -90,13 +90,15 @@ destinationGroups =
         , GoalSettings (Just date) (Just "2026-07")
         , DiarySettings
         , FoodLogEntry "log-1" (Just date) Nothing
-        , FoodSearch (Just date) (Just MealSlot.Lunch)
+        ]
+      )
+    , ( FoodSearch Nothing Nothing
+      , [ FoodSearch (Just date) (Just MealSlot.Lunch)
         , FoodShow "food-1" (Just date) (Just MealSlot.Lunch) Nothing
         , AdHocLogCreate (Just date) (Just MealSlot.Lunch)
         , AiLogCreate (Just date) (Just MealSlot.Lunch)
         ]
       )
-    , ( AiChat, [] )
     , ( Library
       , [ CustomFoodList
         , CustomFoodCreate

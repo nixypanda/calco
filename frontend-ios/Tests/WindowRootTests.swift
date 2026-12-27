@@ -11,6 +11,25 @@ final class WindowRootTests {
     @Test func cameraPreparationCancelledOnTabLeaveAndSettingsOpen() async throws {
         do {
             let clock = TestClock()
+            var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
+            state.searchTab.search.isScannerPresented = true
+            let store = makeStore(state: state)
+            store.dependencies.barcodeCameraClient = BarcodeCameraClient {
+                try? await clock.sleep(for: .seconds(50))
+                return .ready
+            }
+            await store.send(.searchTab(.search(.barcode(.scanTapped)))) {
+                $0.searchTab.search.barcode = .init(camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7)
+            }
+            await store.send(.selectTab(.library)) {
+                $0.selectedTab = .library
+                $0.searchTab.search.barcode = .init(sessionGeneration: 7)
+            }
+            await store.send(.searchTab(.search(.barcode(.cameraPrepared(.ready, sessionID: UUID(0))))))
+            await store.finish()
+        }
+        do {
+            let clock = TestClock()
             var state = WindowRoot.State(sessionGeneration: 7, today: today)
             var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
             search.isScannerPresented = true
@@ -46,32 +65,33 @@ final class WindowRootTests {
         let clock = TestClock()
         let hit = try barcodeLookupFixture()
         let code = "0123456789012"
-        var state = WindowRoot.State(sessionGeneration: 7, today: today)
-        var search = FoodSearch.State(date: today, mealSlot: nil, generation: 7)
-        search.isScannerPresented = true
-        search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
-        state.diaryTab.path.append(.addFood(search))
-        let id = try #require(state.diaryTab.path.ids.last)
+        var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
+        state.searchTab.search.catalog.phase = .idle(query: "oats", scope: .all, results: [])
+        state.searchTab.search.isScannerPresented = true
         let store = makeStore(state: state)
         store.dependencies.barcodeClient = BarcodeClient { _ in
             try await clock.sleep(for: .seconds(50))
             return hit
         }
-        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.barcode(.lookupSubmitted)))))) {
-            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(
+        await store.send(.searchTab(.search(.barcode(.barcodeChanged(code))))) {
+            $0.searchTab.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.searchTab(.search(.barcode(.lookupSubmitted)))) {
+            $0.searchTab.search.barcode = .init(
                 barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
             )
         }
         await store.send(.selectTab(.library)) {
             $0.selectedTab = .library
-            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+            $0.searchTab.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
         }
-        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.barcode(.lookupResponse(
+        await store.send(.searchTab(.search(.barcode(.lookupResponse(
             requestID: UUID(0),
             barcode: code,
             .success(hit),
-        )))))))
-        #expect(store.state.diaryTab.sheet == nil)
+        )))))
+        #expect(store.state.searchTab.sheet == nil)
+        #expect(store.state.searchTab.search.barcode.barcodeInput == code)
         await store.finish()
     }
 
@@ -99,7 +119,7 @@ final class WindowRootTests {
         }
     }
 
-    @Test func tabSwitchPreservesAllTabNavigation() async {
+    @Test func tabSwitchPreservesAllTabNavigationAndUpdatesSearchContext() async {
         var state = WindowRoot.State(
             sessionGeneration: 7,
             today: today,
@@ -112,6 +132,12 @@ final class WindowRootTests {
             mealSlot: .breakfast,
             generation: 7,
         )))
+        state.searchTab.search.catalog.phase = .loaded(
+            requestID: UUID(1),
+            query: "oats",
+            scope: .myFoods,
+            results: [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
+        )
         state.libraryTab.segment = .meals
         state.libraryTab.meals.path.append(.detail(MealShow.State(
             context: state.libraryTab.meals.context,
@@ -123,10 +149,26 @@ final class WindowRootTests {
         )))
         let store = makeStore(state: state)
 
-        await store.send(.selectTab(.assistant)) {
-            $0.selectedTab = .assistant
+        await store.send(.selectTab(.search)) {
+            $0.selectedTab = .search
+        }
+        await store.receive { action in
+            guard case let .searchTab(.search(.updateContext(date, slot))) = action else { return false }
+            return date == selectedDate && slot == nil
+        } assert: {
+            $0.searchTab.search.catalog.originDate = selectedDate
+            $0.searchTab.search.catalog.originMealSlot = nil
+            $0.searchTab.search.history.contextDate = selectedDate
+            $0.searchTab.search.history.contextMealSlot = nil
+            $0.searchTab.search.history.recents = .idle
         }
         #expect(store.state.diaryTab.path.count == 1)
+        #expect(store.state.searchTab.search.catalog.query == "oats")
+        #expect(store.state.searchTab.search.catalog.scope == .myFoods)
+        #expect(
+            store.state.searchTab.search.catalog.results ==
+                [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
+        )
         #expect(store.state.libraryTab.segment == .meals)
         #expect(store.state.libraryTab.meals.path.count == 1)
         #expect(store.state.settingsTab.path.count == 1)
@@ -298,7 +340,7 @@ final class WindowRootTests {
                 notes: "with milk",
             )
             let delivery = DiaryMutationDelivery(generation: 7, logs: [log])
-            await store.send(.assistantTab(.delegate(.diaryMutated(delivery))))
+            await store.send(.searchTab(.delegate(.diaryMutated(delivery))))
             await store.receive {
                 guard case let .diaryTab(.applyAuthoritativeMutation(forwarded)) = $0 else { return false }
                 return forwarded == delivery
@@ -437,10 +479,10 @@ final class WindowRootTests {
             $0.diaryTab.today = nextDay
         }
         await store.receive {
-            guard case .assistantTab(.todayChanged(nextDay)) = $0 else { return false }
+            guard case .searchTab(.todayChanged(nextDay)) = $0 else { return false }
             return true
         } assert: {
-            $0.assistantTab.today = nextDay
+            $0.searchTab.today = nextDay
         }
         await store.receive {
             guard case .libraryTab(.todayChanged(nextDay)) = $0 else { return false }
@@ -483,7 +525,7 @@ final class WindowRootTests {
         let store = makeStore()
         let expiries: [WindowRoot.Action] = [
             .diaryTab(.delegate(.sessionExpired(selectedDate: today))),
-            .assistantTab(.delegate(.sessionExpired)),
+            .searchTab(.delegate(.sessionExpired)),
             .libraryTab(.delegate(.sessionExpired)),
             .settingsTab(.delegate(.sessionExpired)),
         ]

@@ -231,7 +231,6 @@ food =
         ]
     , servings = [ { unit = "serving", gramsPerUnit = "50" } ]
     , allowedUnits = [ gram, serving ]
-    , sourceUrl = Nothing
     }
 
 

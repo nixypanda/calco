@@ -147,78 +147,6 @@ def make_product(
     }
 
 
-def chat_reply(request: dict[str, Any]) -> dict[str, Any]:
-    """One card per conversation; a request that already carries one gets text only."""
-    if request.get("card") is not None:
-        return {"message": "Anything else?", "card": None, "web_searches": []}
-    today = str(request["today"])
-    return {
-        "message": "I found the bar online and estimated the rotis. Check the card, then save.",
-        "web_searches": ["Native QA protein bar nutrition"],
-        "card": {
-            "foods": [
-                {
-                    "id": "food_1",
-                    "draft": {
-                        "name": "Native QA Protein Bar",
-                        "brand": "Native QA",
-                        "categories": [],
-                        "default_quantity": "1",
-                        "default_unit": "bar",
-                        "nutrients": [
-                            {"code": "ENERGY_KCAL", "amount_per_100g": "380"},
-                            {"code": "PROTEIN_G", "amount_per_100g": "33.3"},
-                            {"code": "CARBS_G", "amount_per_100g": "38"},
-                            {"code": "FAT_G", "amount_per_100g": "11"},
-                        ],
-                        "servings": [{"unit": "bar", "grams_per_unit": "60"}],
-                    },
-                    "source": {
-                        "kind": "web",
-                        "matched_name": "Native QA Protein Bar 60 g",
-                        "basis": "per_100g",
-                        "basis_quote": "Per 100 g",
-                        "serving_grams": "60",
-                        "evidence": [],
-                        "source_url": "https://www.example.com/protein-bar",
-                        "warnings": ["sources_disagree"],
-                    },
-                }
-            ],
-            "logs": [
-                {
-                    "log_date": today,
-                    "meal_slot": "lunch",
-                    "item": {"type": "one_off"},
-                    "name": "Native QA Roti",
-                    "brand": None,
-                    "quantity": {"amount": "2", "unit": "piece"},
-                    "nutrients": [
-                        {"code": "ENERGY_KCAL", "amount": "240", "unit": "kcal"},
-                        {"code": "PROTEIN_G", "amount": "7", "unit": "g"},
-                        {"code": "CARBS_G", "amount": "46", "unit": "g"},
-                        {"code": "FAT_G", "amount": "3", "unit": "g"},
-                    ],
-                },
-                {
-                    "log_date": today,
-                    "meal_slot": "snack",
-                    "item": {"type": "new_food", "food_id": "food_1"},
-                    "name": "Native QA Protein Bar",
-                    "brand": "Native QA",
-                    "quantity": {"amount": "1", "unit": "bar"},
-                    "nutrients": [
-                        {"code": "ENERGY_KCAL", "amount": "228", "unit": "kcal"},
-                        {"code": "PROTEIN_G", "amount": "19.98", "unit": "g"},
-                        {"code": "CARBS_G", "amount": "22.8", "unit": "g"},
-                        {"code": "FAT_G", "amount": "6.6", "unit": "g"},
-                    ],
-                },
-            ],
-        },
-    }
-
-
 def make_custom_product(product_id: str, body: dict) -> dict:
     nutrient_rows: list[dict] = []
     for item in body.get("nutrients") or []:
@@ -1548,7 +1476,6 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "enabled": self.state.assistant_enabled,
                     "supports_images": self.state.assistant_supports_images,
-                    "supports_chat": self.state.assistant_enabled,
                 },
             )
             return
@@ -1897,12 +1824,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self._require_auth():
             return
 
-        if path == "/api/ai/chat":
-            if not self.state.assistant_enabled:
-                self._error(503, "assistant_disabled", "The assistant is disabled.")
-                return
-            self._send(200, chat_reply(self._json_body()))
-            return
         if path == "/api/ai/custom-food/draft":
             parsed = self._multipart_conversation()
             if parsed is None:

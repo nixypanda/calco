@@ -11,7 +11,6 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
-use url::Url;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
@@ -341,33 +340,6 @@ impl ProductOrigin {
     }
 }
 
-const MAX_SOURCE_URL_CHARS: usize = 2_048;
-
-/// The web page a custom food's numbers were copied from. Clients render it as
-/// a link, so only plain HTTP(S) URLs without credentials are accepted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceUrl(String);
-
-impl SourceUrl {
-    pub fn new(value: &str) -> Result<Self, CatalogError> {
-        let invalid = || CatalogError::Validation("source URL must be an http(s) web page".into());
-        let url = Url::parse(value.trim()).map_err(|_| invalid())?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.as_str().chars().count() > MAX_SOURCE_URL_CHARS
-        {
-            return Err(invalid());
-        }
-        Ok(Self(url.into()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductName(String);
 
@@ -490,7 +462,6 @@ pub struct Product {
     pub default_unit: Option<UnitCode>,
     pub nutrients: Vec<ProductNutrient>,
     pub servings: Vec<ProductServing>,
-    pub source_url: Option<SourceUrl>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -509,7 +480,6 @@ pub struct CustomProductBuilder {
     default_portion: Option<DefaultPortionInput>,
     nutrients: Vec<ProductNutrientInput>,
     servings: Vec<ProductServingInput>,
-    source_url: Option<String>,
 }
 
 impl CustomProductBuilder {
@@ -521,7 +491,6 @@ impl CustomProductBuilder {
             default_portion: None,
             nutrients: Vec::new(),
             servings: Vec::new(),
-            source_url: None,
         }
     }
 
@@ -564,11 +533,6 @@ impl CustomProductBuilder {
 
     pub fn servings(mut self, servings: Vec<ProductServingInput>) -> Self {
         self.servings = servings;
-        self
-    }
-
-    pub fn source_url(mut self, source_url: Option<String>) -> Self {
-        self.source_url = source_url;
         self
     }
 }
@@ -648,7 +612,6 @@ impl ExternalProductBuilder {
 }
 
 struct ValidatedCustomFood {
-    source_url: Option<SourceUrl>,
     name: ProductName,
     brand: Option<Brand>,
     categories: Vec<Category>,
@@ -692,7 +655,6 @@ impl Product {
             default_unit: default_quantity.map(|q| q.unit),
             nutrients,
             servings,
-            source_url: None,
             created_at: now,
             updated_at: now,
         })
@@ -717,7 +679,6 @@ impl Product {
             default_unit: validated.default_quantity.map(|q| q.unit),
             nutrients: validated.nutrients,
             servings: validated.servings,
-            source_url: validated.source_url,
             created_at: now,
             updated_at: now,
         })
@@ -743,7 +704,6 @@ impl Product {
             default_unit: validated.default_quantity.map(|q| q.unit),
             nutrients: validated.nutrients,
             servings: validated.servings,
-            source_url: validated.source_url,
             // The repository persists this value, so the returned aggregate must
             // not keep the pre-update timestamp from `self`.
             updated_at: Utc::now(),
@@ -823,13 +783,7 @@ fn validate_custom_food(
     let servings = build_product_servings(input.servings)?;
     let (default_quantity, default_unit) = default_portion_parts(input.default_portion);
     let default_quantity = DefaultQuantity::new(default_quantity, default_unit, &servings)?;
-    let source_url = input
-        .source_url
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| SourceUrl::new(&value))
-        .transpose()?;
     Ok(ValidatedCustomFood {
-        source_url,
         name,
         brand: input.brand.map(Brand),
         categories: Category::normalize_list(input.categories),
@@ -1282,18 +1236,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[rstest]
-    #[case::script("javascript:alert(1)")]
-    #[case::file("file:///etc/passwd")]
-    #[case::credentials("https://user:pass@example.com/dal")]
-    #[case::relative("/dal")]
-    fn source_url_rejects_anything_but_a_plain_web_page(#[case] value: &str) {
-        assert!(matches!(
-            SourceUrl::new(value),
-            Err(CatalogError::Validation(_))
-        ));
     }
 
     fn custom_product_input(name: &str) -> CustomProductBuilder {
@@ -1982,7 +1924,6 @@ mod tests {
                     unit: UnitCode("serving".into()),
                     grams_per_unit: Amount::from(serving_grams),
                 }],
-                source_url: None,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
             };

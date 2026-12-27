@@ -283,7 +283,7 @@ extension AssistantServiceError {
         case .networkUnavailable, .timedOut: .unreachable
         case .sessionExpired: .signedOut
         case .rateLimited: .rateLimited
-        case .disabled, .invalidInput, .photosRejected, .providerUnavailable, .incomplete, .server, .invalidResponse:
+        case .disabled, .invalidInput, .photosRejected, .providerUnavailable, .server, .invalidResponse:
             .serverError
         case .cancelled: nil
         }

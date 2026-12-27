@@ -12,7 +12,6 @@ module Api.Client exposing
     , postEmpty
     , postMultipart
     , postNoBody
-    , postTracked
     , put
     )
 
@@ -44,35 +43,12 @@ state need this; the default requests keep `timeout = Nothing`.
 -}
 getWithTimeout : Int -> String -> Decoder value -> (Result ApiError value -> msg) -> Cmd msg
 getWithTimeout timeoutMillis path decoder toMsg =
-    requestWith { timeoutMillis = Just timeoutMillis, tracker = Nothing }
-        "GET"
-        path
-        Http.emptyBody
-        decoder
-        toMsg
+    requestWithTimeout (Just timeoutMillis) "GET" path Http.emptyBody decoder toMsg
 
 
 post : String -> Encode.Value -> Decoder value -> (Result ApiError value -> msg) -> Cmd msg
 post path body decoder toMsg =
     request "POST" path (Http.jsonBody body) decoder toMsg
-
-
-{-| A POST that `Http.cancel` can stop, for a reply the user may not wait for.
--}
-postTracked :
-    { tracker : String, timeoutMillis : Int }
-    -> String
-    -> Encode.Value
-    -> Decoder value
-    -> (Result ApiError value -> msg)
-    -> Cmd msg
-postTracked config path body decoder toMsg =
-    requestWith { timeoutMillis = Just config.timeoutMillis, tracker = Just config.tracker }
-        "POST"
-        path
-        (Http.jsonBody body)
-        decoder
-        toMsg
 
 
 postMultipart :
@@ -113,18 +89,18 @@ request :
     -> (Result ApiError value -> msg)
     -> Cmd msg
 request method path body decoder toMsg =
-    requestWith { timeoutMillis = Nothing, tracker = Nothing } method path body decoder toMsg
+    requestWithTimeout Nothing method path body decoder toMsg
 
 
-requestWith :
-    { timeoutMillis : Maybe Int, tracker : Maybe String }
+requestWithTimeout :
+    Maybe Int
     -> String
     -> String
     -> Http.Body
     -> Decoder value
     -> (Result ApiError value -> msg)
     -> Cmd msg
-requestWith config method path body decoder toMsg =
+requestWithTimeout timeoutMillis method path body decoder toMsg =
     Http.request
         { method = method
         , headers = []
@@ -132,8 +108,8 @@ requestWith config method path body decoder toMsg =
         , body = body
         , expect = expectJson decoder toMsg
         , -- elm/http measures the timeout in milliseconds.
-          timeout = Maybe.map toFloat config.timeoutMillis
-        , tracker = config.tracker
+          timeout = Maybe.map toFloat timeoutMillis
+        , tracker = Nothing
         }
 
 

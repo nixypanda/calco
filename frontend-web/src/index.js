@@ -140,35 +140,6 @@ function sendLocalCtxIfAllowed() {
 
 app.ports.requestLocalCtx.subscribe(sendLocalCtxIfAllowed);
 
-// `crypto.randomUUID` only exists on https and localhost, and the app is also
-// opened over plain http on a home network.
-function randomUuid() {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
-}
-
-function browserCountry() {
-    try {
-        return new Intl.Locale(navigator.language).region ?? null;
-    } catch {
-        return null;
-    }
-}
-
-app.ports.requestChatCtx.subscribe(() => {
-    const now = new Date();
-    app.ports.chatCtxReceived.send({
-        today: now.toLocaleDateString("en-CA"),
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        localTime: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        country: browserCountry(),
-        freshId: randomUuid(),
-    });
-});
-
 function releaseLocalCtx() {
     if (!localCtxHeld) return;
     localCtxHeld = false;

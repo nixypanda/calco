@@ -338,8 +338,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try await snap("09-food-nutrition", "foodDetail.nutritionPreview")
         try tap("foodLog.cancel")
         try backToDiary(from: "search.screen")
-        try tab("Diary")
-        try tap("diary.search")
+        try tab("Search")
         try await snap("10-search-tab", "search.recents")
         let rootSearch = app.searchFields.firstMatch
         try require(rootSearch.waitForExistence(timeout: 20) && rootSearch.isHittable, "Missing native search")
@@ -354,7 +353,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try require(CalCoE2E.waitUntil(timeout: 8) {
             !self.app.descendants(matching: .any)["search.barcode.field"].exists
         }, "Scanner sheet did not dismiss")
-        try backToDiary(from: "search.screen")
+        try tab("Diary")
         try tap("diary.log.hist-log-001", up: false)
         try await snap("12-log-editor", "diary.editor.save")
         try backToDiary(from: "diary.editor.save")
@@ -457,8 +456,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try await snap("ax-nutrition-scrolled", "nutrition.details")
         try backToDiary(from: "nutrition.details")
 
-        try tab("Diary")
-        try tap("diary.search")
+        try tab("Search")
         try marker("scopeBar")
         try await snap("ax-search", "search.recents")
         let field = app.searchFields["search.inline.field"].firstMatch
@@ -558,7 +556,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
     private func softTab(_ label: String) {
         let identifier = [
             "Diary": "app.tab.diary",
-            "AI": "app.tab.assistant",
+            "Search": "app.tab.search",
             "Library": "app.tab.library",
             "Settings": "app.tab.settings",
         ][label]
@@ -661,8 +659,8 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         softBack()
         softTap("settings.apiKeys.entry")
         snapSoft("api-keys", markers: ["settings.apiKeys", "settings.apiKeys.empty"])
-        softTab("Diary")
-        softTap("diary.search")
+        // Search tab: catalog tap outcome (detail browse vs direct sheet).
+        softTab("Search")
         snapSoft("search-tab", markers: ["search.recents", "search.screen"])
         if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
             search.tap()
@@ -670,7 +668,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         }
         snapSoft("search-results", markers: ["search.result.qa-apple"])
         softTap("search.result.qa-apple")
-        snapSoft("search-after-tap", markers: ["foodLog.sheet"])
+        snapSoft("search-after-tap", markers: ["search.detail.log", "foodLog.sheet"])
         dismissLogSheetIfPresented()
     }
 }

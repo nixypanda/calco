@@ -70,20 +70,6 @@ Photos are validated, re-encoded to drop metadata, and sent with the latest
 turn only. Telemetry holds user id, latency, outcome and token counts, never
 prompts, answers or credentials.
 
-Web lookup treats pages as hostile. The backend never opens a result's URL: the
-search provider returns the text. Each page goes to its own model call, which has
-no tools, chat history or diary data, so one page can't affect another. Code then
-checks that every number is quoted from that page, in the column it claims, and
-is possible for food. A page that lies consistently still passes, so matches
-carry carry their source and warnings and are only saved by the user.
-
-Chat runs its own tool loop in `assistant/app/chat`. Its tools read foods and the
-session user's diary, look foods up on the web and propose changes; none of them
-writes. The model gets a web match's ID, numbers and warning codes, never page
-text, and code fills in the numbers from the match. Food names in the shared
-catalog are untrusted too: the most a hostile one could do is distort a proposal
-or a search text, and the user sees both.
-
 **`mcp`** isn't a context. `backend/src/mcp/` is transport: the server, bearer
 gate, scope helpers and HTTP mount. The tools sit beside the REST handlers
 (`catalog/api/mcp.rs`, `journal/food_log/api/mcp.rs`) and reach the same modules

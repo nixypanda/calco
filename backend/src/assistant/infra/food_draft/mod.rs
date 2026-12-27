@@ -66,7 +66,6 @@ impl FoodDraftModel for FoodDraftLlmAdapter {
                     schema: schema::build(request.purpose, vocabulary),
                 },
                 max_output_tokens: MAX_OUTPUT_TOKENS,
-                skip_reasoning: false,
             })
             .await
             .map_err(map_chat_error)?;
@@ -83,14 +82,14 @@ impl FoodDraftModel for FoodDraftLlmAdapter {
     }
 }
 
-pub(super) fn map_usage(usage: TokenUsage) -> ModelUsage {
+fn map_usage(usage: TokenUsage) -> ModelUsage {
     ModelUsage {
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
     }
 }
 
-pub(super) fn map_chat_error(error: ChatError) -> AssistantError {
+fn map_chat_error(error: ChatError) -> AssistantError {
     match error {
         ChatError::Unavailable => AssistantError::ModelUnavailable,
         ChatError::InvalidResponse => AssistantError::InvalidModelResponse,

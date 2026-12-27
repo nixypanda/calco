@@ -185,7 +185,6 @@ allRoutes =
     , FoodLogEntry "log-1" (Just Fixtures.today) (Just "2026-08")
     , AdHocLogCreate (Just Fixtures.today) (Just Lunch)
     , AiLogCreate (Just Fixtures.today) (Just Dinner)
-    , AiChat
     , FoodSearch (Just Fixtures.today) (Just Lunch)
     , FoodShow "food-1" (Just Fixtures.today) (Just Lunch) (Just "lookup")
     , CustomFoodList

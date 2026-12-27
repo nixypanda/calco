@@ -75,7 +75,6 @@ public struct ProductDetail: Codable, Equatable, Identifiable, Sendable {
     public let nutrients: [ProductNutrient]
     public let servings: [ProductServing]
     public let allowedUnits: [ProductUnit]
-    public let sourceURL: String?
 
     public var nutrientsPer100g: [NutrientAmountValue] {
         nutrients.map { nutrient in
@@ -112,7 +111,6 @@ public struct ProductDetail: Codable, Equatable, Identifiable, Sendable {
         case nutrients
         case servings
         case allowedUnits = "allowed_units"
-        case sourceURL = "source_url"
     }
 }
 

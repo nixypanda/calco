@@ -203,7 +203,7 @@ preparedDraft =
         |> step
             (CustomFoodCreate.AssistantMsg
                 (Assistant.StatusLoaded
-                    (Ok { enabled = True, supportsImages = False, supportsChat = False })
+                    (Ok { enabled = True, supportsImages = False })
                 )
             )
         |> step (CustomFoodCreate.AssistantMsg (Assistant.DescriptionChanged "paneer"))
@@ -232,7 +232,6 @@ categorizedRequest =
     , defaultUnit = Nothing
     , nutrients = []
     , servings = []
-    , sourceUrl = Nothing
     }
 
 

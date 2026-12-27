@@ -8,6 +8,7 @@ import Testing
 final class FoodSearchQueryTests {
     private let requestID = UUID()
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
+    private let nextDate = LocalDiaryDate(year: 2026, month: 11, day: 18)
     private let generation = UInt64(42)
 
     private var result: LogItemSearchResult {
@@ -267,6 +268,11 @@ final class FoodSearchQueryTests {
             mealSlot: nil,
             generation: generation,
         ))
+        await store.send(.updateContext(date: nextDate, mealSlot: .dinner)) {
+            $0.originDate = self.nextDate
+            $0.originMealSlot = .dinner
+            $0.selectedResultID = nil
+        }
         #expect(store.state.results == [result])
         await store.finish()
     }
@@ -736,6 +742,63 @@ final class FoodSearchQueryTests {
         #expect(calls.value.map(\.0) == [""])
         #expect(calls.value.map(\.1) == [.myMeals])
         #expect(calls.value.map(\.2) == [0])
+        await store.finish()
+    }
+
+    @Test func updateContextInMyFoodsWithEmptyQueryReloadsBrowsePageZero() async {
+        let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
+        let page = searchPage([mealItem], nextOffset: nil)
+        let store = makeStore(
+            FoodSearchQuery.State(
+                originDate: searchDate,
+                query: "",
+                scope: .myFoods,
+                sessionGeneration: 42,
+            ),
+            clock: TestClock(),
+            search: { query, scope, offset in
+                calls.withValue { $0.append((query, scope, offset)) }
+                return page
+            },
+        )
+
+        await store.send(.updateContext(date: searchNextDate, mealSlot: .lunch)) {
+            $0.originDate = searchNextDate
+            $0.originMealSlot = .lunch
+            $0.phase = .loading(requestID: UUID(0), query: "", scope: .myFoods, previousResults: [])
+        }
+        await store.receive(.resultReceived(
+            requestID: UUID(0),
+            query: "",
+            scope: .myFoods,
+            result: .success(page),
+        )) {
+            $0.phase = .loaded(requestID: UUID(0), query: "", scope: .myFoods, results: [mealItem])
+        }
+        #expect(calls.value.map(\.0) == [""])
+        #expect(calls.value.map(\.1) == [.myFoods])
+        #expect(calls.value.map(\.2) == [0])
+        await store.finish()
+    }
+
+    @Test func updateContextWithNoChangeDoesNotReload() async {
+        let calls = LockIsolated<[(String, SearchScopeOption, Int)]>([])
+        let store = makeStore(
+            FoodSearchQuery.State(
+                originDate: searchDate,
+                query: "",
+                scope: .myFoods,
+                sessionGeneration: 42,
+            ),
+            clock: TestClock(),
+            search: { query, scope, offset in
+                calls.withValue { $0.append((query, scope, offset)) }
+                return searchPage([])
+            },
+        )
+
+        await store.send(.updateContext(date: searchDate, mealSlot: nil))
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 

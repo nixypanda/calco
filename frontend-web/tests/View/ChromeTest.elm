@@ -103,7 +103,7 @@ tests =
                         , \_ -> topbar |> Query.hasNot [ Selector.id "app-menu-trigger" ]
                         ]
                         ()
-            , test "offers the diary, library, and AI destinations" <|
+            , test "offers the three family destinations" <|
                 \_ ->
                     let
                         topbar : Query.Single ChromeState.Msg
@@ -112,7 +112,7 @@ tests =
                     in
                     Expect.all
                         [ \_ -> topbar |> expectCount 1 (navTarget "diary")
-                        , \_ -> topbar |> expectCount 1 (navTarget "ai")
+                        , \_ -> topbar |> expectCount 1 (navTarget "search")
                         , \_ -> topbar |> expectCount 1 (navTarget "library")
                         , \_ -> topbar |> Query.hasNot [ Selector.text (I18n.en TidNavSettings) ]
                         ]
@@ -127,7 +127,7 @@ tests =
                     Expect.all
                         [ \_ -> topbar |> expectCount 1 (navTarget "admin")
                         , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavDiary) ]
-                        , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavAi) ]
+                        , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavSearch) ]
                         , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavLibrary) ]
                         ]
                         ()
@@ -162,9 +162,9 @@ tests =
                                 |> Event.expect (DiaryDay Nothing Nothing)
                         , \_ ->
                             topbar
-                                |> Query.find [ navTarget "ai" ]
+                                |> Query.find [ navTarget "search" ]
                                 |> Event.simulate Event.click
-                                |> Event.expect AiChat
+                                |> Event.expect (FoodSearch Nothing Nothing)
                         , \_ ->
                             topbar
                                 |> Query.find [ navTarget "library" ]
@@ -339,9 +339,9 @@ tests =
                     in
                     Expect.all
                         [ \_ -> expectTabStop 0 (navTarget "diary") nav
-                        , \_ -> expectTabStop 1 (navTarget "library") nav
-                        , \_ -> expectTabStop 2 (navTarget "settings") nav
-                        , \_ -> expectTabStop 3 (navTarget "ai") nav
+                        , \_ -> expectTabStop 1 (navTarget "search") nav
+                        , \_ -> expectTabStop 2 (navTarget "library") nav
+                        , \_ -> expectTabStop 3 (navTarget "settings") nav
                         ]
                         ()
             ]
@@ -449,7 +449,7 @@ tests =
                         , \_ -> menu |> Query.has [ Selector.text (I18n.en TidNavSettings) ]
                         , \_ -> menu |> Query.has [ Selector.text (I18n.en TidNavLogout) ]
                         , \_ -> menu |> Query.hasNot [ Selector.text (I18n.en TidNavDiary) ]
-                        , \_ -> menu |> Query.hasNot [ Selector.text (I18n.en TidNavAi) ]
+                        , \_ -> menu |> Query.hasNot [ Selector.text (I18n.en TidNavSearch) ]
                         , \_ -> menu |> Query.hasNot [ Selector.text (I18n.en TidNavLibrary) ]
                         ]
                         ()
@@ -824,8 +824,8 @@ tests =
                     Expect.all
                         [ \_ -> expectTabStop 0 (Selector.id "app-brand-link") topbar
                         , \_ -> expectTabStop 1 (navTarget "diary") topbar
-                        , \_ -> expectTabStop 2 (navTarget "library") topbar
-                        , \_ -> expectTabStop 3 (navTarget "ai") topbar
+                        , \_ -> expectTabStop 2 (navTarget "search") topbar
+                        , \_ -> expectTabStop 3 (navTarget "library") topbar
                         , \_ -> expectTabStop 4 themeTrigger topbar
                         , \_ -> expectTabStop 5 profileTrigger topbar
                         ]
@@ -839,9 +839,8 @@ tests =
                     in
                     Expect.all
                         [ \_ -> expectTabStop 0 (Selector.id "app-brand-link") topbar
-                        , \_ -> expectTabStop 2 (navTarget "library") topbar
-                        , \_ -> expectTabStop 3 (navTarget "admin") topbar
-                        , \_ -> expectTabStop 4 (navTarget "ai") topbar
+                        , \_ -> expectTabStop 3 (navTarget "library") topbar
+                        , \_ -> expectTabStop 4 (navTarget "admin") topbar
                         , \_ -> expectTabStop 5 themeTrigger topbar
                         , \_ -> expectTabStop 6 profileTrigger topbar
                         ]
@@ -874,8 +873,8 @@ tests =
                                 |> expectCount 0 (dataIcon "sliders")
                         , \_ ->
                             nav
-                                |> Query.find [ navTarget "ai" ]
-                                |> Query.has [ Selector.tag "img" ]
+                                |> Query.find [ navTarget "search" ]
+                                |> expectCount 1 (dataIcon "search")
                         , \_ ->
                             nav
                                 |> Query.find [ navTarget "library" ]
@@ -1054,11 +1053,10 @@ desktopCurrentCases =
     , ( DiaryCalendar (Just month), "diary" )
     , ( NutritionDetails (Just date), "diary" )
     , ( FoodLogEntry "log-1" (Just date) Nothing, "diary" )
-    , ( FoodSearch (Just date) (Just MealSlot.Lunch), "diary" )
-    , ( FoodShow "food-1" (Just date) (Just MealSlot.Lunch) Nothing, "diary" )
-    , ( AdHocLogCreate (Just date) (Just MealSlot.Lunch), "diary" )
-    , ( AiLogCreate (Just date) (Just MealSlot.Lunch), "diary" )
-    , ( AiChat, "ai" )
+    , ( FoodSearch (Just date) (Just MealSlot.Lunch), "search" )
+    , ( FoodShow "food-1" (Just date) (Just MealSlot.Lunch) Nothing, "search" )
+    , ( AdHocLogCreate (Just date) (Just MealSlot.Lunch), "search" )
+    , ( AiLogCreate (Just date) (Just MealSlot.Lunch), "search" )
     , ( Library, "library" )
     , ( CustomFoodShow "food-1", "library" )
     , ( MealList, "library" )

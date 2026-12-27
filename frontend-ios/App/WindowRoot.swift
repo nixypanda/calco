@@ -4,16 +4,25 @@ import SwiftUI
 
 public enum WindowTab: String, Codable, Equatable, Hashable, Sendable {
     case diary
+    case search
     case library
     case account
-    case assistant
 
     public var title: String {
         switch self {
         case .diary: String(localized: "tab.diary")
+        case .search: String(localized: "search.title")
         case .library: String(localized: "library.title")
         case .account: String(localized: "tab.settings")
-        case .assistant: String(localized: "chat.title")
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .diary: "book.closed"
+        case .search: "magnifyingglass"
+        case .library: "books.vertical"
+        case .account: "gearshape"
         }
     }
 }
@@ -33,9 +42,9 @@ public struct WindowRoot {
         public var today: LocalDiaryDate
         public var selectedTab: WindowTab
         public var diaryTab: DiaryTab.State
+        public var searchTab: SearchTab.State
         public var libraryTab: LibraryTab.State
         public var settingsTab: SettingsTab.State
-        public var assistantTab: AssistantChat.State
 
         public var id: Identity {
             Identity(accountID: sessionAccountID, generation: sessionGeneration)
@@ -62,6 +71,11 @@ public struct WindowRoot {
                 accountID: sessionAccountID,
                 today: today,
             )
+            searchTab = SearchTab.State(
+                sessionGeneration: sessionGeneration,
+                accountID: sessionAccountID,
+                today: today,
+            )
             libraryTab = LibraryTab.State(
                 sessionGeneration: sessionGeneration,
                 accountID: sessionAccountID,
@@ -74,19 +88,14 @@ public struct WindowRoot {
                 accountID: sessionAccountID,
                 today: today,
             )
-            assistantTab = AssistantChat.State(
-                accountID: sessionAccountID,
-                sessionGeneration: sessionGeneration,
-                today: today,
-            )
         }
     }
 
     public enum Action: Sendable {
         case diaryTab(DiaryTab.Action)
+        case searchTab(SearchTab.Action)
         case libraryTab(LibraryTab.Action)
         case settingsTab(SettingsTab.Action)
-        case assistantTab(AssistantChat.Action)
         case selectTab(WindowTab)
         case todayChanged(LocalDiaryDate)
         case signOut
@@ -103,14 +112,14 @@ public struct WindowRoot {
         Scope(state: \.diaryTab, action: \.diaryTab) {
             DiaryTab()
         }
+        Scope(state: \.searchTab, action: \.searchTab) {
+            SearchTab()
+        }
         Scope(state: \.libraryTab, action: \.libraryTab) {
             LibraryTab()
         }
         Scope(state: \.settingsTab, action: \.settingsTab) {
             SettingsTab()
-        }
-        Scope(state: \.assistantTab, action: \.assistantTab) {
-            AssistantChat()
         }
         Reduce(core)
     }
@@ -128,6 +137,9 @@ public struct WindowRoot {
             if leavingAccount {
                 effects.append(.send(.settingsTab(.clearAPIKeyClipboard)))
             }
+            if tab == .search {
+                effects.append(.send(.searchTab(.search(.updateContext(date: selectedDate, mealSlot: nil)))))
+            }
             return .concatenate(effects)
 
         case let .todayChanged(today):
@@ -135,7 +147,7 @@ public struct WindowRoot {
             return .concatenate(
                 .send(.settingsTab(.todayChanged(today))),
                 .send(.diaryTab(.todayChanged(today))),
-                .send(.assistantTab(.todayChanged(today))),
+                .send(.searchTab(.todayChanged(today))),
                 .send(.libraryTab(.todayChanged(today))),
             )
 
@@ -156,11 +168,11 @@ public struct WindowRoot {
             state.selectedTab = .account
             return .concatenate(stop, .send(.settingsTab(.open(destination))))
 
-        case let .assistantTab(.delegate(.diaryMutated(delivery))),
+        case let .searchTab(.delegate(.diaryMutated(delivery))),
              let .libraryTab(.delegate(.diaryMutated(delivery))):
             return .send(.diaryTab(.applyAuthoritativeMutation(delivery)))
 
-        case .assistantTab(.delegate(.sessionExpired)),
+        case .searchTab(.delegate(.sessionExpired)),
              .libraryTab(.delegate(.sessionExpired)),
              .settingsTab(.delegate(.sessionExpired)):
             return endSession(state: &state, selectedDate: selectedDate)
@@ -171,7 +183,7 @@ public struct WindowRoot {
         case let .settingsTab(.delegate(.preferencesSaved(prefs))):
             return .send(.diaryTab(.applySavedPreferences(prefs)))
 
-        case .diaryTab, .libraryTab, .settingsTab, .assistantTab, .delegate:
+        case .diaryTab, .searchTab, .libraryTab, .settingsTab, .delegate:
             return .none
         }
     }
@@ -179,7 +191,8 @@ public struct WindowRoot {
     private func stopDepartingBarcode(_ state: inout State) -> Effect<Action> {
         switch state.selectedTab {
         case .diary: DiaryTab.stopBarcodeWork(&state.diaryTab).map { .diaryTab($0) }
-        case .library, .account, .assistant: .none
+        case .search: SearchTab.stopBarcodeWork(&state.searchTab).map { .searchTab($0) }
+        case .library, .account: .none
         }
     }
 
@@ -203,21 +216,9 @@ public extension WindowRoot {
         @Bindable private var store: StoreOf<WindowRoot>
         @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-        @Environment(\.colorScheme) private var colorScheme
-        @Environment(\.displayScale) private var displayScale
 
         public init(store: StoreOf<WindowRoot>) {
             self.store = store
-        }
-
-        /// iOS 26 sets only the search tab apart from the others. iOS 27 draws
-        /// that one inside the bar and has a role of its own for this.
-        private static var setApartRole: TabRole {
-            if #available(iOS 27, *) {
-                .prominent
-            } else {
-                .search
-            }
         }
 
         public var body: some View {
@@ -226,35 +227,37 @@ public extension WindowRoot {
                     get: { store.selectedTab },
                     set: { store.send(.selectTab($0)) },
                 )) {
-                    Tab(WindowTab.diary.title, systemImage: "book.closed", value: .diary) {
-                        DiaryTab.Content(store: store.scope(state: \.diaryTab, action: \.diaryTab))
-                    }
-                    .accessibilityIdentifier("app.tab.diary")
-
-                    Tab(WindowTab.library.title, systemImage: "books.vertical", value: .library) {
-                        LibraryTab.Content(store: store.scope(state: \.libraryTab, action: \.libraryTab))
-                    }
-                    .accessibilityIdentifier("app.tab.library")
-
-                    Tab(WindowTab.account.title, systemImage: "gearshape", value: .account) {
-                        SettingsTab.Content(
-                            store: store.scope(state: \.settingsTab, action: \.settingsTab),
-                            onSignOut: { store.send(.signOut) },
-                            connectedServer: store.serverURL,
-                        )
-                    }
-                    .accessibilityIdentifier("app.tab.settings")
-
-                    Tab(value: .assistant, role: Self.setApartRole) {
-                        AssistantChat.Content(store: store.scope(state: \.assistantTab, action: \.assistantTab))
-                    } label: {
-                        Label {
-                            Text(WindowTab.assistant.title)
-                        } icon: {
-                            RingoTabIcon.image(colorScheme: colorScheme, scale: displayScale)
+                    DiaryTab.Content(store: store.scope(state: \.diaryTab, action: \.diaryTab))
+                        .tabItem {
+                            Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
+                                .accessibilityIdentifier("app.tab.diary")
                         }
+                        .tag(WindowTab.diary)
+
+                    SearchTab.Content(store: store.scope(state: \.searchTab, action: \.searchTab))
+                        .tabItem {
+                            Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
+                                .accessibilityIdentifier("app.tab.search")
+                        }
+                        .tag(WindowTab.search)
+
+                    LibraryTab.Content(store: store.scope(state: \.libraryTab, action: \.libraryTab))
+                        .tabItem {
+                            Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
+                                .accessibilityIdentifier("app.tab.library")
+                        }
+                        .tag(WindowTab.library)
+
+                    SettingsTab.Content(
+                        store: store.scope(state: \.settingsTab, action: \.settingsTab),
+                        onSignOut: { store.send(.signOut) },
+                        connectedServer: store.serverURL,
+                    )
+                    .tabItem {
+                        Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
+                            .accessibilityIdentifier("app.tab.settings")
                     }
-                    .accessibilityIdentifier("app.tab.assistant")
+                    .tag(WindowTab.account)
                 }
                 .environment(\.paneLayout, .resolve(
                     width: geometry.size.width,

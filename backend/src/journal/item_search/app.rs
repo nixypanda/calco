@@ -407,7 +407,6 @@ mod tests {
                 confidence: None,
             }],
             servings: vec![],
-            source_url: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

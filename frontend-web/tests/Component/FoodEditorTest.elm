@@ -73,7 +73,6 @@ preciseFood =
         ]
     , servings = [ { unit = "oz", gramsPerUnit = "28.349523" } ]
     , allowedUnits = []
-    , sourceUrl = Nothing
     }
 
 

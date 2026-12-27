@@ -58,7 +58,6 @@ tests =
                         , FoodLogEntry "log-1" (Just date) Nothing
                         , AdHocLogCreate (Just date) (Just MealSlot.Lunch)
                         , AiLogCreate (Just date) (Just MealSlot.Lunch)
-                        , AiChat
                         , CustomFoodShow "food-1"
                         , MealShow "meal-1"
                         , AdminDashboard

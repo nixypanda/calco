@@ -31,7 +31,6 @@ type Route
     | FoodLogEntry String (Maybe LocalDate) (Maybe String)
     | AdHocLogCreate (Maybe LocalDate) (Maybe MealSlot)
     | AiLogCreate (Maybe LocalDate) (Maybe MealSlot)
-    | AiChat
     | FoodSearch (Maybe LocalDate) (Maybe MealSlot)
     | FoodShow String (Maybe LocalDate) (Maybe MealSlot) (Maybe String)
     | CustomFoodList
@@ -73,7 +72,6 @@ routeParser =
         , Parser.map AdHocLogCreate
             (s "logs" </> s "new" </> s "ad-hoc" <?> dateQuery <?> mealSlotQuery)
         , Parser.map AiLogCreate (s "logs" </> s "new" </> s "ai" <?> dateQuery <?> mealSlotQuery)
-        , Parser.map AiChat (s "ai")
         , Parser.map FoodLogEntry
             (s "logs" </> pathSegment <?> dateQuery <?> Query.string "calendar_month")
         , Parser.map FoodSearch (s "search" <?> dateQuery <?> mealSlotQuery)
@@ -124,16 +122,16 @@ primaryRoute : Route -> Route
 primaryRoute route =
     case route of
         FoodSearch _ _ ->
-            DiaryDay Nothing Nothing
+            FoodSearch Nothing Nothing
 
         FoodShow _ _ _ _ ->
-            DiaryDay Nothing Nothing
+            FoodSearch Nothing Nothing
 
         AdHocLogCreate _ _ ->
-            DiaryDay Nothing Nothing
+            FoodSearch Nothing Nothing
 
         AiLogCreate _ _ ->
-            DiaryDay Nothing Nothing
+            FoodSearch Nothing Nothing
 
         CustomFoodList ->
             Library
@@ -275,9 +273,6 @@ routeToPath route =
 
         AiLogCreate maybeDate maybeSlot ->
             withFoodCtx "/logs/new/ai" maybeDate maybeSlot
-
-        AiChat ->
-            "/ai"
 
         FoodSearch maybeDate maybeSlot ->
             withFoodCtx "/search" maybeDate maybeSlot

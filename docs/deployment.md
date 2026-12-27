@@ -154,23 +154,8 @@ services.calco.assistant = {
     kind = "bearer";
     apiKeyFile = "/run/secrets/calco-assistant-api-key";
   };
-  # Optional: look up foods on the web through Tavily.
-  search.apiKeyFile = "/run/secrets/calco-tavily-api-key";
 };
 ```
-
-Without Nix, the same settings go in the `CALCO_CONFIG_FILE` TOML:
-
-```toml
-[assistant.search]
-provider = "tavily"
-api_key_file = "/run/secrets/calco-tavily-api-key"
-daily_limit = 30
-```
-
-Each lookup costs one Tavily credit. The default limit of 30 a day keeps a month
-within the 1,000 free credits. The count is kept in memory and resets when the
-backend restarts, so leave pay-as-you-go off in Tavily if you want a hard stop.
 
 ## `services.calco` options
 
@@ -190,8 +175,6 @@ backend restarts, so leave pay-as-you-go off in Tavily if you want a hard stop.
 | `assistant.authentication.kind` | `none`, `bearer`, or `header` | `none` | provider authentication method |
 | `assistant.authentication.headerName` | null or string | `null` | header used by `header` authentication |
 | `assistant.authentication.apiKeyFile` | null or string | `null` | runtime API-key file path |
-| `assistant.search.apiKeyFile` | null or string | `null` | runtime Tavily API-key file path; setting it turns on web food lookup |
-| `assistant.search.dailyLimit` | positive integer | `30` | web searches allowed per day across all users |
 
 `services.calco.database.engine` and `services.calco.databaseName` have been
 removed. CalCo ran on PostgreSQL until Dec 2026; host configs that still set
@@ -321,7 +304,7 @@ mkdir -p /root/calco-restore
 "$ZSTD" -dc /var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst > /root/calco-restore/calco.db
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA integrity_check;'   # ok
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA foreign_key_check;' # empty
-"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations ORDER BY version;' # 1|1, 2|1 and 3|1
+"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations ORDER BY version;' # 1|1 and 2|1
 ```
 
 The module creates the backup directory via tmpfiles; if restoring outside

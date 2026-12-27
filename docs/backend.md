@@ -208,7 +208,7 @@ GET    /nutrients/{code}
 GET    /units
 ```
 
-Food detail includes nutrients and servings. `source_url` is the web page a custom food's numbers came from: optional, `http(s)` only, and cleared when a `PUT` leaves it out. A barcode lookup can save an Open Food Facts product even with a `read` key.
+Food detail includes nutrients and servings. A barcode lookup can save an Open Food Facts product even with a `read` key.
 
 `GET /foods/barcode/{barcode}` trims the path value and uses local-first lookup.
 Locally cached values are returned without an external request. Only an
@@ -385,9 +385,7 @@ POST /ai/custom-food/draft
 ```
 
 `GET /ai/food-assistant/status` returns whether drafting is enabled and reports
-`supports_images` from the configured provider capability. `supports_lookup` is
-true when web search is configured too, and `supports_chat` when
-`POST /ai/chat` is available.
+`supports_images` from the configured provider capability.
 
 `POST /ai/custom-food/draft` accepts `multipart/form-data` with exactly one
 non-file `conversation` field and, when `supports_images` is true, up to four
@@ -407,59 +405,6 @@ The route does not create or update catalog data. Clients explicitly submit an
 accepted draft through `POST /api/foods/custom`. Per-user throttling and the
 global in-flight limit return `429` with `Retry-After`; disabled AI returns
 `503`, and provider failures are mapped to opaque `502` responses.
-
-`POST /ai/food-lookup` accepts JSON: a `name`, an optional `brand` (each up to
-100 characters) and an optional `country` from a fixed list of ISO codes that
-favours local pages. Nothing else about the user reaches the search provider,
-and `search_text` in the response is exactly what was sent. The response has up
-to three `matches`. Each holds a `draft` in the custom-food draft shape and named
-after the request, the page's own `matched_name`, its `source_url`, the quotes
-that back each number, and `warnings`:
-
-| Warning | Meaning |
-| --- | --- |
-| `name_differs` | the page's product name lacks a word from the request |
-| `ambiguous_column` | a quoted row has several numbers and no usable header |
-| `energy_mismatch` | the calories don't fit the protein, carbs and fat |
-| `converted_from_serving` | the page only had per-serving values |
-| `basis_assumed` | the page never says what its amounts are per; they are taken as per 100 g because no single serving would hold that much |
-| `sources_disagree` | pages differ by more than 15% in calories, protein, carbs or fat |
-
-Matches that other pages back up come first, then those with fewer warnings.
-
-An empty list means no page had numbers that passed the checks. Lookup saves
-nothing; clients submit a match through `POST /api/foods/custom` with its
-`source_url`. It shares the drafting limits and also returns `429` with
-`lookup_limit_reached` when the instance's daily searches are used up.
-
-`POST /ai/chat` runs one chat turn and saves nothing. The client keeps the
-conversation and sends it each time:
-
-| Field | Meaning |
-| --- | --- |
-| `conversation_id` | random UUID, the same for every turn of a conversation |
-| `turns` | at most 20 `{ role, text }` turns, the last from the user |
-| `today`, `local_time` | the user's date and optional `HH:MM` time |
-| `country` | optional, as for lookup |
-| `card` | the unsaved card on screen with the user's edits, if any |
-
-The response has a `message`, a `card` and `web_searches`, the exact texts sent
-to the search provider. A null `card` leaves the one on screen alone; any other
-value replaces it. A card has up to 5 `foods` and 20 `logs`:
-
-- A food has an `id`, a `draft` in the custom-food draft shape and a `source`
-  whose `kind` is `web`, `user` or `estimate`. A `web` source has the same
-  fields as a lookup match. Send `source` back unchanged.
-- A log has the fields of `POST /api/logs` or `POST /api/logs/ad-hoc`, with
-  nutrient totals for the portion. Its `item.type` is `product`, `meal`,
-  `new_food` or `one_off`.
-
-Each row was checked the way saving it would check it. Clients save foods first,
-with the source's `source_url`, then swap each `new_food` item for the saved
-product. `one_off` rows go to `POST /api/logs/ad-hoc`. A turn is limited to 8
-model steps, 3 web searches and 90 seconds, so clients should wait longer than
-that. It returns `504` with `chat_timed_out` or `502` with `chat_incomplete`
-when it runs out.
 
 ### MCP
 

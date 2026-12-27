@@ -41,7 +41,6 @@ quickAmounts =
                 [ { code = "g", name = "Gram", kind = "mass" }
                 , { code = "cup", name = "Cup", kind = "serving" }
                 ]
-            , sourceUrl = Nothing
             }
 
         labels : List Quantity -> List String

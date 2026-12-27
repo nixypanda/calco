@@ -103,20 +103,6 @@ pub struct ModelUsage {
     pub output_tokens: Option<u64>,
 }
 
-impl ModelUsage {
-    pub(super) fn plus(self, other: Option<Self>) -> Self {
-        let add = |left: Option<u64>, right: Option<u64>| match (left, right) {
-            (None, None) => None,
-            (left, right) => Some(left.unwrap_or(0) + right.unwrap_or(0)),
-        };
-        let Some(other) = other else { return self };
-        Self {
-            input_tokens: add(self.input_tokens, other.input_tokens),
-            output_tokens: add(self.output_tokens, other.output_tokens),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FoodVocabulary {
     pub nutrients: Vec<SupportedNutrient>,
