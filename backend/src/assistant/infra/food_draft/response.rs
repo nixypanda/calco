@@ -64,7 +64,12 @@ pub(super) fn parse(
     content: &str,
 ) -> Result<FoodDraftTurn, AssistantError> {
     let wire: WireTurn = serde_json::from_str(content).map_err(|error| {
-        tracing::error!(content = %content, error = %error, "failed to parse model response");
+        tracing::error!(
+            response_bytes = content.len(),
+            line = error.line(),
+            column = error.column(),
+            "failed to parse model response"
+        );
         AssistantError::InvalidModelResponse
     })?;
     match wire.status {

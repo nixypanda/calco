@@ -209,7 +209,6 @@ impl FoodDraftService {
         {
             tracing::error!(
                 purpose = ?request.purpose,
-                turn = ?result.turn,
                 error = %error,
                 "assistant response failed vocabulary validation"
             );

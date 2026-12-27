@@ -99,7 +99,6 @@ impl FoodDraftAcceptancePort for CatalogVocabularyAdapter {
             .await
             .map_err(|error| {
                 tracing::error!(
-                    draft = ?draft,
                     error = %error,
                     "assistant response failed catalog validation"
                 );

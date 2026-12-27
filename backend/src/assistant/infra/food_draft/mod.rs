@@ -71,7 +71,7 @@ impl FoodDraftModel for FoodDraftLlmAdapter {
             .map_err(map_chat_error)?;
         let turn = response::parse(request.purpose, &response.content).inspect_err(|_| {
             tracing::error!(
-                provider_response = %response.content,
+                response_bytes = response.content.len(),
                 "provider response failed food draft validation"
             );
         })?;

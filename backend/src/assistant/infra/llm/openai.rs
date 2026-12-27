@@ -222,12 +222,12 @@ impl OpenAiClient {
             return if explicitly_rejects_response_format(status, &bytes) {
                 Err(CompletionFailure::UnsupportedResponseFormat)
             } else {
-                tracing::error!(status = %status, body = %String::from_utf8_lossy(&bytes), mode = ?mode, "provider request failed");
+                tracing::error!(status = %status, body_bytes = bytes.len(), mode = ?mode, "provider request failed");
                 Err(CompletionFailure::Unavailable)
             };
         }
         parse_response(&bytes).map_err(|_| {
-            tracing::error!(body = %String::from_utf8_lossy(&bytes), mode = ?mode, "provider response could not be parsed");
+            tracing::error!(body_bytes = bytes.len(), mode = ?mode, "provider response could not be parsed");
             CompletionFailure::InvalidResponse
         })
     }
