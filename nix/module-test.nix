@@ -87,6 +87,7 @@ let
       headerName = "api-key";
       apiKeyFile = "/run/secrets/calco-assistant-api-key-that-does-not-exist";
     };
+    search.apiKeyFile = "/run/secrets/calco-search-api-key-that-does-not-exist";
   };
   sqliteSystem = mkSystem { };
   sqliteRetentionSystem = mkSystem { retentionDays = 3; };
@@ -226,6 +227,9 @@ let
     done
     grep -q 'api_key_file = "/run/secrets/calco-assistant-api-key-that-does-not-exist"' "$bearerConfig"
     grep -q 'header_name = "api-key"' "$headerConfig"
+    grep -q 'api_key_file = "/run/secrets/calco-search-api-key-that-does-not-exist"' "$headerConfig"
+    grep -q 'daily_limit = 30' "$headerConfig"
+    ! grep -q 'assistant.search' "$bearerConfig"
     touch "$out"
   '';
 in

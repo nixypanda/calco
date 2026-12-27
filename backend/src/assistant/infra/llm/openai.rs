@@ -274,14 +274,10 @@ impl ProviderAuth {
     fn from_config(config: Auth) -> Result<Self, ChatError> {
         match config {
             Auth::None => Ok(Self::None),
-            Auth::BearerFile(path) => {
-                let key = read_secret_once(&path)?;
-                let wire = Zeroizing::new(format!("Bearer {}", key.as_str()));
-                Ok(Self::Header {
-                    name: AUTHORIZATION,
-                    value: sensitive_header(&wire)?,
-                })
-            }
+            Auth::BearerFile(path) => Ok(Self::Header {
+                name: AUTHORIZATION,
+                value: bearer_header_from_file(&path)?,
+            }),
             Auth::HeaderFile { name, path } => {
                 let key = read_secret_once(&path)?;
                 Ok(Self::Header {
@@ -297,6 +293,11 @@ impl ProviderAuth {
             headers.insert(name, value.clone());
         }
     }
+}
+
+pub(crate) fn bearer_header_from_file(path: &std::path::Path) -> Result<HeaderValue, ChatError> {
+    let key = read_secret_once(path)?;
+    sensitive_header(&Zeroizing::new(format!("Bearer {}", key.as_str())))
 }
 
 fn read_secret_once(path: &std::path::Path) -> Result<Zeroizing<String>, ChatError> {

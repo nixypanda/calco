@@ -172,7 +172,10 @@ async fn routes_require_user_auth_and_expose_text_only_status(pool: DbPool) {
     let (_admin, user) = bootstrap_and_user(&router).await;
 
     let status: Value = get_json(&router, "/api/ai/food-assistant/status", &user).await;
-    assert_eq!(status, json!({"enabled": true, "supports_images": false}));
+    assert_eq!(
+        status,
+        json!({"enabled": true, "supports_images": false, "supports_lookup": false})
+    );
 
     let (status, _, bytes) = send(&router, draft_request(Some(&user))).await;
     assert_eq!(status, StatusCode::OK);
@@ -189,7 +192,10 @@ async fn disabled_malformed_and_provider_failures_are_safe(pool: DbPool) {
     let disabled = app_with_assistant(pool.clone(), AssistantComponents::disabled()).await;
     let (_, user) = bootstrap_and_user(&disabled).await;
     let status: Value = get_json(&disabled, "/api/ai/food-assistant/status", &user).await;
-    assert_eq!(status, json!({"enabled": false, "supports_images": false}));
+    assert_eq!(
+        status,
+        json!({"enabled": false, "supports_images": false, "supports_lookup": false})
+    );
     let request = draft_request(Some(&user));
     let (status, _, bytes) = send(&disabled, request).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -307,7 +313,10 @@ async fn valid_photo_is_sanitized_and_reaches_the_model(pool: DbPool) {
         app_with_assistant(pool, AssistantComponents::from_food_draft_service(service)).await;
     let (_, user) = bootstrap_and_user(&router).await;
     let status: Value = get_json(&router, "/api/ai/food-assistant/status", &user).await;
-    assert_eq!(status, json!({"enabled": true, "supports_images": true}));
+    assert_eq!(
+        status,
+        json!({"enabled": true, "supports_images": true, "supports_lookup": false})
+    );
     let conversation = serde_json::to_vec(&conversation()).unwrap();
     let image = image::ImageBuffer::from_pixel(2, 3, image::Rgba([20, 30, 40, 255]));
     let mut png = Cursor::new(Vec::new());

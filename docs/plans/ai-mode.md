@@ -20,9 +20,9 @@
 ## Backend steps
 1. [x] Copy this plan to `docs/plans/ai-mode.md` and commit it, so anyone can pick it up.
 2. [x] Stop logging model answers: `llm/openai.rs`, `infra/food_draft/`, `infra/catalog.rs`, `app/food_draft.rs`.
-3. [ ] Add search config: provider, key file, daily limit, NixOS options, and lookup and chat flags on `/ai/food-assistant/status`.
+3. [x] Add search config: provider, key file, daily limit, NixOS options, and lookup and chat flags on `/ai/food-assistant/status`.
 4. [x] Migration: optional `source_url` on foods, carried through the food API and MCP.
-5. [ ] `POST /ai/food-lookup` with name, brand and country: Tavily adapter, extractor, checks, up to 3 matches.
+5. [x] `POST /ai/food-lookup` with name, brand and country: Tavily adapter, extractor, checks, up to 3 matches.
 6. [ ] Private trial script, outside the repo: about 50 known foods. Stop and talk if under 60% are usable, or over 5% are more than 20% wrong with no warning.
 7. [ ] Tool calling in the model client: malformed arguments, parallel calls, cut-off replies, reasoning passed back, limited retries.
 8. [ ] `POST /ai/chat`: tools `search_foods`, `get_food`, `list_logs`, `list_recent_items`, `find_food_online`, and `propose_changes`, which ends the turn with one list. A log row can refer to a new food in that list.

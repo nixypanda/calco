@@ -82,14 +82,14 @@ impl FoodDraftModel for FoodDraftLlmAdapter {
     }
 }
 
-fn map_usage(usage: TokenUsage) -> ModelUsage {
+pub(super) fn map_usage(usage: TokenUsage) -> ModelUsage {
     ModelUsage {
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
     }
 }
 
-fn map_chat_error(error: ChatError) -> AssistantError {
+pub(super) fn map_chat_error(error: ChatError) -> AssistantError {
     match error {
         ChatError::Unavailable => AssistantError::ModelUnavailable,
         ChatError::InvalidResponse => AssistantError::InvalidModelResponse,
