@@ -2344,6 +2344,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
         let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
         XCTAssertTrue(cell.exists)
+        // The left swipe starts at the trailing edge, where Search floats.
+        XCTAssertTrue(scrollDiaryRow(cell, clearOf: app.buttons["diary.search"]),
+                      "The history row stays under the Search button.")
         cell.swipeLeft()
         let delete = app.buttons["diary.log.delete.hist-log-001"]
         XCTAssertTrue(delete.isHittable(within: Timeout.normal),
@@ -2409,13 +2412,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay))
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
 
-        // No scrolling: the first history row must already be on screen, so the
-        // drag below starts on a row without any scroll offset change.
-        let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
-        XCTAssertTrue(row.appears(within: Timeout.normal))
-        XCTAssertTrue(row.isHittable, "The history row is not visible without scrolling.")
         let historyLabel = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(historyLabel.isEmpty, "The history calendar label is empty.")
+
+        // Position the row once, before the trips: each drag must start on a
+        // row whose scroll offset has not changed since the trip.
+        let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
+        let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
+        XCTAssertTrue(row.appears(within: Timeout.normal))
+        XCTAssertTrue(scrollDiaryRow(cell, clearOf: app.tabBars.firstMatch),
+                      "The history row stays under the tab bar.")
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
+                      "The date and the history row do not fit on screen together.")
+        let settledFrame = cell.frame
 
         enum RoundTrip: String {
             case picker = "date picker"
@@ -2455,21 +2464,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         .appears(within: Timeout.normal))
                 }
 
-                // The trip can leave the list at another offset; bring the row
-                // back before querying its cell.
-                XCTAssertNotNil(scrollToElement(
-                    "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
-                ), "The history row could not be revealed after the \(trip.rawValue) trip.")
                 // Baseline after the trip and after any read it started settles:
                 // the trip itself cannot confuse the counters.
                 XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
                     $0.logsGetInFlight == 0
                 }, "The \(trip.rawValue) trip left a logs GET in flight.")
                 let baseline = try fixtureState()
-                let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
-                XCTAssertTrue(cell.exists,
+                XCTAssertTrue(cell.appears(within: Timeout.normal),
                               "The history row cell is missing after the \(trip.rawValue) trip.")
                 let rowFrame = cell.frame
+                XCTAssertEqual(rowFrame.minY, settledFrame.minY, accuracy: 1,
+                               "The \(trip.rawValue) trip scrolled the Diary.")
                 let startX = rowFrame.minX + 0.15 * rowFrame.width
                 let travel = app.frame.maxX - 1 - startX
                 let start = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
@@ -3682,6 +3687,24 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
         return element.exists ? element : nil
+    }
+
+    /// XCTest reports a row under the floating tab bar as hittable, but a drag
+    /// that starts there switches tabs instead of reaching the row.
+    private func scrollDiaryRow(_ cell: XCUIElement, clearOf control: XCUIElement) -> Bool {
+        let list = app.collectionViews["diary.list"]
+        let limit = control.frame.minY
+        for _ in 0 ..< 4 {
+            let overlap = cell.frame.maxY - limit
+            if overlap <= 0 {
+                return true
+            }
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            // The list ignores the first few points of a drag as touch slop.
+            let end = start.withOffset(CGVector(dx: 0, dy: -(overlap + 16)))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        return cell.frame.maxY <= limit
     }
 
     private func collectHistoricalLogIDs(maxSwipes: Int = 18) -> Set<String> {
