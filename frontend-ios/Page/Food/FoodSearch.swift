@@ -684,6 +684,7 @@ public extension FoodSearch {
                         onSubmit: { store.send(.searchSubmitted) },
                         onLookup: {},
                     )
+                    .padding(.horizontal, -InlineSearchBar.sideMargin)
                     Button {
                         dismissSearchKeyboard()
                         store.send(.scanTapped)
@@ -728,10 +729,12 @@ public extension FoodSearch {
                             onSubmit: submitBarcodeLookup,
                             onLookup: submitBarcodeLookup,
                         )
+                        .padding(.horizontal, -InlineSearchBar.sideMargin)
                         barcodeContent
                     }
                     .padding(.horizontal)
                 }
+                .background(FamilyPalette.paper)
                 .navigationTitle(String(localized: "search.scanner.title"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1131,7 +1134,7 @@ public extension FoodSearch {
                 barcodeLookupContent
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
+            .padding(.vertical)
         }
 
         private var barcodeControls: some View {
@@ -1345,6 +1348,10 @@ private struct InlineSearchBar: UIViewRepresentable {
             }
         }
     }
+
+    /// UIKit's own space beside the field inside the bar. Callers cancel it, so
+    /// the field lines up with the cards below.
+    static let sideMargin: CGFloat = Spacing.s
 
     /// UIKit's own space above and below the field inside the bar.
     private static let barMargins: CGFloat = 20

@@ -2429,7 +2429,7 @@ public extension DiaryDay {
                     }
                     .redacted(reason: .placeholder)
                     .accessibilityHidden(true)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                 }
@@ -2441,7 +2441,7 @@ public extension DiaryDay {
                 .redacted(reason: .placeholder)
                 .frame(minHeight: 44)
                 .accessibilityHidden(true)
-                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
                 .listRowBackground(FamilyPalette.card)
                 .listRowSeparator(.hidden)
         }
@@ -2534,7 +2534,7 @@ public extension DiaryDay {
             if page.mode == .live {
                 logRowButton(page, log, isHighlighted: isHighlighted)
                     .id(log.id)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -2550,7 +2550,7 @@ public extension DiaryDay {
                     }
             } else {
                 logRowButton(page, log, isHighlighted: isHighlighted)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
             }
@@ -2766,7 +2766,7 @@ public extension DiaryDay {
                 }
             }
             .frame(minHeight: 44, alignment: .leading)
-            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
             .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
@@ -2785,7 +2785,7 @@ public extension DiaryDay {
                 .accessibilityLabel(DiaryLabels.addFood(for: slot))
                 .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.addFood.\(slot.rawValue)"))
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.l, bottom: 0, trailing: Spacing.l))
             .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
@@ -3039,7 +3039,7 @@ private struct DiaryMealHeroText: View {
                     .accessibilityHidden(mode == .placeholder)
             }
         }
-        .padding(Spacing.m)
+        .padding(Spacing.l)
         .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottomLeading)
         .redacted(reason: mode == .placeholder ? .placeholder : [])
     }

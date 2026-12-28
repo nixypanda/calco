@@ -191,7 +191,7 @@ struct NutritionDetailsReportContent: View {
                 labelledName(nutrient, display: display, overview: overview)
                 Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
                     .numeral(.body)
-                    .multilineTextAlignment(.trailing)
+                    .fixedSize()
                     .gridColumnAlignment(.trailing)
                     .accessibilityHidden(true)
                 Text(nutrient.unit)

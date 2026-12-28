@@ -890,6 +890,7 @@ public extension AssistantChat {
     struct Content: View {
         @Bindable private var store: StoreOf<AssistantChat>
         @FocusState private var isComposerFocused: Bool
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
         private static let bottomID = "chat.bottom"
 
@@ -992,7 +993,7 @@ public extension AssistantChat {
                 .adaptiveContentWidth(720)
                 .scrollDismissesKeyboard(.interactively)
                 .accessibilityIdentifier("chat.screen")
-                .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+                .safeAreaBar(edge: .bottom, spacing: 0) { composer }
                 .onChange(of: store.messages.last?.id) { _, _ in
                     guard let message = store.messages.last else { return }
                     withAnimation(.easeOut(duration: Motion.standard)) {
@@ -1550,50 +1551,68 @@ public extension AssistantChat {
                     Notice(message: error, tone: .error, messageIdentifier: "chat.composer.error")
                 }
                 ChatAttachments.Tray(store: attachments, isDisabled: store.isSending)
-                HStack(alignment: .bottom, spacing: Spacing.s) {
-                    ChatAttachments.AddMenu(
-                        store: attachments,
-                        supportsImages: store.supportsImages,
-                        isDisabled: store.isSending || store.isSaving,
-                    )
-                    TextField(
-                        store.card == nil
-                            ? String(localized: "chat.composer.placeholder")
-                            : String(localized: "chat.composer.followUp"),
-                        text: Binding(
-                            get: { store.composerText },
-                            set: { store.send(.composerChanged($0)) },
-                        ),
-                        axis: .vertical,
-                    )
-                    .lineLimit(1 ... 5)
-                    .focused($isComposerFocused)
-                    .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, Spacing.m)
-                    .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: CornerRadius.card))
-                    .accessibilityLabel(String(localized: "assistant.composer.label"))
-                    .accessibilityIdentifier("chat.composer")
-
-                    Button {
-                        isComposerFocused = false
-                        store.send(.sendTapped)
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .fontWeight(.semibold)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.circle)
-                    .disabled(!store.canSend)
-                    .accessibilityLabel(String(localized: "chat.send"))
-                    .accessibilityIdentifier("chat.send")
+                HStack(alignment: .bottom, spacing: FloatingBar.gap) {
+                    messageField
+                    sendButton
                 }
             }
-            .padding(.horizontal)
-            .padding(.vertical, Spacing.s)
+            // Lines up with the tab bar below it, or with the messages where there is none.
+            .padding(.horizontal, horizontalSizeClass == .regular ? Spacing.l : FloatingBar.sideMargin)
+            .padding(.vertical, FloatingBar.gap)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
-            .background(FamilyPalette.paper)
+        }
+
+        /// The plus button and the text share one pill, as wide as the tabs under it.
+        private var messageField: some View {
+            HStack(alignment: .bottom, spacing: 0) {
+                ChatAttachments.AddMenu(
+                    store: attachments,
+                    supportsImages: store.supportsImages,
+                    isDisabled: store.isSending || store.isSaving,
+                )
+                Divider()
+                    .frame(height: 24)
+                    .frame(height: FloatingBar.fieldHeight)
+                TextField(
+                    store.card == nil
+                        ? String(localized: "chat.composer.placeholder")
+                        : String(localized: "chat.composer.followUp"),
+                    text: Binding(
+                        get: { store.composerText },
+                        set: { store.send(.composerChanged($0)) },
+                    ),
+                    axis: .vertical,
+                )
+                .lineLimit(1 ... 5)
+                .focused($isComposerFocused)
+                .padding(.leading, Spacing.m)
+                .padding(.trailing, Spacing.l)
+                .padding(.vertical, Spacing.m)
+                .frame(minHeight: FloatingBar.fieldHeight)
+                .accessibilityLabel(String(localized: "assistant.composer.label"))
+                .accessibilityIdentifier("chat.composer")
+            }
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: FloatingBar.fieldHeight / 2))
+        }
+
+        private var sendButton: some View {
+            Button {
+                isComposerFocused = false
+                store.send(.sendTapped)
+            } label: {
+                Image(systemName: "arrow.up")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(store.canSend ? AnyShapeStyle(FamilyPalette.paper) : AnyShapeStyle(.tertiary))
+                    .floatingBarButton(
+                        store.canSend ? .regular.tint(.accentColor) : .regular,
+                        height: FloatingBar.fieldHeight,
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canSend)
+            .accessibilityLabel(String(localized: "chat.send"))
+            .accessibilityIdentifier("chat.send")
         }
     }
 

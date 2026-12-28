@@ -628,7 +628,7 @@ public extension MealList {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(FamilyPalette.paper)
             .navigationTitle(String(localized: "meals.list.title"))
-            .navigationBarTitleDisplayMode(isSidebar ? .inline : .large)
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: Binding(
                     get: { store.searchText },
@@ -808,6 +808,7 @@ public extension MealList {
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)
             .sidebarListStyle(isSidebar)
+            .contentMargins(.top, isSidebar ? nil : Spacing.l, for: .scrollContent)
             .refreshable { store.send(.refresh) }
             .overlay(alignment: .top) {
                 if store.phase.isRefreshing {

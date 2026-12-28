@@ -58,10 +58,10 @@ The four roles are shared. In CalCo:
 ## Navigation and editing
 
 - The tabs are Diary, Library and Settings, with AI set apart as its own round
-  button beside the bar and drawn as Ringo. That takes the `.prominent` tab role
-  on iOS 27 and the `.search` role on iOS 26. On iPad it stays a plain text tab
+  button beside the bar. Ringo's face fills it and his ring is its rim. That
+  takes the `.prominent` tab role on iOS 27 and the `.search` role on iOS 26. On iPad it stays a plain text tab
   in the top bar, by the owner's choice. Food search has no tab: a round
-  magnifying-glass button floats over the Diary and opens the same page as Add
+  clear-glass magnifying-glass button floats over the Diary and opens the same page as Add
   food, for the day on screen and with no meal chosen.
 - Food details, Nutrition Details and API keys are drill-downs, not tabs.
   Returning keeps the date, slot or query.
@@ -160,6 +160,9 @@ The four roles are shared. In CalCo:
   model text are shown as plain text, never as links or Markdown.
 - Rows open an editor. Changing a new food updates the entries that use it, and
   removing it keeps those entries as one-offs.
+- On iPhone the composer repeats the tab bar's widths, not its height, above it (`Ui/FloatingBar.swift`):
+  plus and message share a pill as wide as the tabs, and Send is as wide as the
+  AI button under it.
 - The plus button adds photos (up to 4 a message, 8 a chat) or a barcode. Photos stay
   in the chat until New chat. A barcode nothing matches goes as its number, and the
   reply then offers the photo buttons.

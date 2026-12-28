@@ -1281,6 +1281,8 @@ public extension MealForm {
                         Text(row.hasSelection ? row.displayName : String(localized: "meals.editor.searchFood"))
                         Spacer(minLength: Spacing.s)
                         Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44)
                 }

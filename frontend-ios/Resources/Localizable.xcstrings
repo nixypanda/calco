@@ -398,7 +398,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Describe a food or meal"
+            "value" : "Describe a food"
           }
         }
       }
@@ -408,7 +408,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add or change something"
+            "value" : "Add or change"
           }
         }
       }

@@ -747,6 +747,8 @@ public extension GoalSettings {
         @SwiftUI.State private var isDiscardPresented = false
         @FocusState private var focusedField: GoalSettings.GoalField?
 
+        private static let stepButtonSize: CGFloat = 44
+
         /// Fits "9999" so the steppers line up whatever each row's value is.
         @ScaledMetric(relativeTo: .title3) private var gramsWidth: CGFloat = 52
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -905,7 +907,7 @@ public extension GoalSettings {
                             .accessibilityValue(store.carbsDisplay)
                             .accessibilityIdentifier(field.identifier)
                     }
-                    .padding(.trailing, Spacing.l)
+                    .padding(.trailing, Self.stepButtonSize + Spacing.s)
                 } else {
                     HStack(spacing: Spacing.s) {
                         stepButton(field, .decrease)
@@ -927,6 +929,7 @@ public extension GoalSettings {
                     .numeral(.title3, weight: .bold)
                 Text(verbatim: "g")
                     .font(.subheadline)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
@@ -958,7 +961,7 @@ public extension GoalSettings {
                 Image(systemName: direction == .increase ? "plus" : "minus")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(FamilyPalette.accentInk)
-                    .frame(width: 44, height: 44)
+                    .frame(width: Self.stepButtonSize, height: Self.stepButtonSize)
                     .background(FamilyPalette.accentSoft, in: Circle())
             }
             // Without a style of its own, a tap anywhere in the row fires both buttons.

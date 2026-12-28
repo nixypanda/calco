@@ -793,7 +793,6 @@ public extension Library {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .listRowBackground(FamilyPalette.card)
                         .accessibilityIdentifier("library.row.\(food.id)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
@@ -814,6 +813,7 @@ public extension Library {
             .background(FamilyPalette.paper)
             .accessibilityIdentifier("library.list")
             .sidebarListStyle(isSidebar)
+            .contentMargins(.top, isSidebar ? nil : Spacing.l, for: .scrollContent)
             .searchable(
                 text: Binding(
                     get: { store.searchText },
@@ -867,7 +867,7 @@ public extension Library {
                 Text(String(localized: "editor.discard.message"))
             }
             .navigationTitle(String(localized: "library.title"))
-            .navigationBarTitleDisplayMode(isSidebar ? .inline : .automatic)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
