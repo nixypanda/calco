@@ -1,14 +1,13 @@
 # Imports
 
-Imports are handled from CLI scripts, not from a browser admin UI.
+Imports are handled from CLI scripts and an agent skill, not from a browser admin UI.
 
 The import system has three parts:
 
 - **Data sources pipeline** (`tools/importers/data-sources/`) for converting
   public food datasets into catalog rows via the backend import API.
-- **Personal data import** (`tools/importers/personal-data/`) for importing user
-  data from other apps (MyFitnessPal, etc.) via user-facing CalCo APIs. See
-  [personal-data-import.md](personal-data-import.md).
+- **MyFitnessPal import skill** (`skills/import-myfitnesspal/`), with which an
+  AI agent imports a user's own diary through user-facing CalCo APIs.
 - Backend import API for staging, validating, committing, and inspecting import
   jobs.
 
@@ -17,7 +16,7 @@ The import system has three parts:
 | Path | Purpose |
 | --- | --- |
 | `tools/importers/data-sources/` | Converts public food datasets such as USDA, IFCT, INDB, and Open Food Facts into normalized catalog import rows. |
-| `tools/importers/personal-data/` | Cleans and imports private user exports, currently MyFitnessPal data, through user-facing APIs. |
+| `skills/import-myfitnesspal/` | Instructions and scripts with which an AI agent imports a user's MyFitnessPal diary through user-facing APIs. |
 
 Operational tooling should stay CLI-oriented and reproducible, use existing
 CalCo APIs over direct database writes, and keep application behavior in
@@ -25,9 +24,7 @@ CalCo APIs over direct database writes, and keep application behavior in
 source archives, generated caches, or local scratch outputs.
 
 Use `data-sources/` when the source is a public catalog that should become
-global searchable food data. Use `personal-data/` when the source belongs to a
-single user and should create private foods, match existing foods, or import
-diary history.
+global searchable food data. Use the skill when the source is one user's diary.
 
 ## Backend Flow (Data Sources Pipeline)
 
@@ -312,17 +309,29 @@ just test-importers-e2e
 The throwaway SQLite files (including any `-wal`/`-shm` files) live under
 temporary directories and are removed afterward; `data/calco.db` is never used.
 
-## Personal Data Import
+## MyFitnessPal Import Skill
 
-The maintained MyFitnessPal workflow lives at
-`tools/importers/personal-data/`. It covers:
+`skills/import-myfitnesspal/` replaces a fixed cleaning and matching pipeline.
+Every diary is messy in its own way, so the judgement (what a food is, what a
+bowl weighs, which value is wrong) belongs to the agent and the user. The scripts
+do only what must be exact: checking and joining the files, arithmetic, and
+sending each log once. Don't add rules for particular foods to the scripts.
 
-- cleaning the raw export into reviewable pipeline CSVs
-- manual serving and food-match review
-- creating unresolved private foods through the CalCo API
-- importing the reviewed history through the logs API
+The skill is a plain folder with a `SKILL.md` and Python scripts that need only
+the standard library, so it isn't tied to one agent. An agent must be able to
+read files, run shell commands and reach the CalCo server. Copy or link the
+folder to where your agent looks for skills, or tell it to follow
+`skills/import-myfitnesspal/SKILL.md`. Keep its wording free of product names
+and of tools that only one agent has.
 
-See [personal-data-import.md](personal-data-import.md) for the active workflow.
+Diaries imported with the earlier pipeline have notes that start with
+`imported_from=myfitnesspal`. The skill doesn't manage those logs. It treats them
+as the user's own and skips their days.
+
+```bash
+just test-mfp-import       # scripts, with made-up data
+just test-mfp-import-e2e   # against a real backend and a throwaway database
+```
 
 ## Data Loss Tradeoff
 

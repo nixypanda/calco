@@ -31,7 +31,7 @@ dev:
 build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend test-sqlite-tools test-ios-scripts
+test: test-backend test-frontend test-sqlite-tools test-mfp-import test-ios-scripts
 
 # Format all source files in place.
 format: format-backend format-frontend format-frontend-ios
@@ -284,21 +284,16 @@ dry-run-data-sources:
     CALCO_DATA_DIR=/tmp/calco-import-dry-run uv run python -m calco_import --dry-run fetch ifct
     CALCO_DATA_DIR=/tmp/calco-import-dry-run uv run python -m calco_import --dry-run fetch indb
 
-# Lint, type-check, and test personal-data import tools.
-check-personal-data: check-personal-data-static test-personal-data
+# Test the MyFitnessPal import skill's scripts with made-up data.
+[working-directory("skills/import-myfitnesspal/tests")]
+test-mfp-import:
+    python3 -m unittest test_scripts
 
-[private]
-[working-directory("tools/importers/personal-data")]
-check-personal-data-static:
-    uv run ruff check .
-    uv run ty check .
+# Run the MyFitnessPal import skill against a real backend and a throwaway database.
+test-mfp-import-e2e:
+    python3 -W ignore::ResourceWarning tools/importers/tests/test_mfp_import_skill.py
 
-# Run personal-data import tests.
-[working-directory("tools/importers/personal-data")]
-test-personal-data:
-    uv run python -m unittest discover -s src -p 'test_*.py'
-
-# Run the SQLite end-to-end importer pipeline and Python tooling hygiene tests.
+# Run the SQLite end-to-end catalog import and Python tooling hygiene tests.
 # Uses temporary SQLite files; requires the Rust toolchain and uv.
 test-importers-e2e:
     python3 tools/importers/tests/test_import_pipeline.py

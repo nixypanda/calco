@@ -162,5 +162,5 @@ separately in the backend system prompt
 
 ## Imports
 
-Catalog and personal-data imports are CLI tools under `tools/importers/`. See
-[imports.md](imports.md) and [personal-data-import.md](personal-data-import.md).
+Catalog imports are CLI tools under `tools/importers/`. A MyFitnessPal diary is
+imported by an AI agent with `skills/import-myfitnesspal/`. See [imports.md](imports.md).
