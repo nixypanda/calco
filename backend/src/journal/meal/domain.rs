@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutrientAmount, Quantity};
+use crate::catalog::domain::limits::{check_entered_quantity, is_resent_amount};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode, compare_nutrient_codes};
 
@@ -102,6 +103,10 @@ impl Meal {
     ) -> Result<Self, JournalError> {
         let name = MealName::new(&name)?;
         validate_meal_components(&components)?;
+        check_component_amounts(&components, &[])?;
+        if let Some(amount) = total_quantity_amount {
+            check_entered_quantity("total quantity", amount)?;
+        }
 
         Ok(Self {
             id: MealId::new(),
@@ -132,10 +137,22 @@ impl Meal {
         let components = match components {
             Some(components) => {
                 validate_meal_components(&components)?;
+                check_component_amounts(&components, &self.components)?;
                 components
             }
             None => self.components.clone(),
         };
+        if let Some(Some(amount)) = total_quantity_amount {
+            let is_resent = self
+                .total_quantity_amount
+                .is_some_and(|stored| is_resent_amount(amount, stored))
+                && total_quantity_unit
+                    .as_ref()
+                    .is_none_or(|unit| *unit == self.total_quantity_unit);
+            if !is_resent {
+                check_entered_quantity("total quantity", amount)?;
+            }
+        }
         Ok(Self {
             id: self.id,
             user_id: self.user_id,
@@ -277,6 +294,25 @@ fn validate_meal_components(components: &[MealComponent]) -> Result<(), JournalE
         return Err(JournalError::Validation(
             "meal must have at least one component".into(),
         ));
+    }
+    Ok(())
+}
+
+fn check_component_amounts(
+    components: &[MealComponent],
+    stored: &[MealComponent],
+) -> Result<(), JournalError> {
+    for component in components {
+        let MealComponentItem::Product(product_id) = &component.item;
+        let is_resent = stored.iter().any(|stored| {
+            let MealComponentItem::Product(stored_id) = &stored.item;
+            product_id == stored_id
+                && component.quantity_unit == stored.quantity_unit
+                && is_resent_amount(component.quantity_amount, stored.quantity_amount)
+        });
+        if !is_resent {
+            check_entered_quantity("component quantity", component.quantity_amount)?;
+        }
     }
     Ok(())
 }

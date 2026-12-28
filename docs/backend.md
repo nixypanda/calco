@@ -21,6 +21,9 @@ backend/src/
 ## CalCo's rules
 
 - **Validation errors are `400`**, with code and message only.
+- **Entered amounts are capped** in `catalog/domain/limits.rs`, whatever
+  the unit. Older rows and external catalog data may exceed the caps: they must
+  still load, and an edit may resend a stored amount unchanged.
 - Aggregates: `Identity`, `UserProfile`, `Session`, `ApiKey`, `Product`,
   `FoodLog`, `Meal`, `GoalTarget`, `DiaryPrefs`, `ImportJob`. Their children
   (nutrients, servings, snapshots, components, staged rows) change only through

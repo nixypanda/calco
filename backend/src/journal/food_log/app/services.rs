@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::catalog::app::{CatalogReadPort, NutrientCatalogReadPort};
 use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::limits::{check_entered_quantity, is_resent_amount};
 use crate::catalog::domain::units::UnitConverter;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::app::MealReadPort;
@@ -196,6 +197,7 @@ impl FoodLogService {
         input: LogFoodInput,
         idempotency: Option<(IdempotencyKey, String)>,
     ) -> Result<FoodLog, JournalError> {
+        check_entered_quantity("quantity", input.quantity.amount())?;
         let builder = match input.item {
             FoodLogItemRef::Product(product_id) => {
                 let product = self
@@ -251,6 +253,15 @@ impl FoodLogService {
         input: UpdateFoodInput,
     ) -> Result<FoodLog, JournalError> {
         let existing = self.get_food_log(id, actor_id).await?;
+
+        // Clients resend the stored quantity when only the notes changed, and it
+        // may predate the cap.
+        if let Some(quantity) = &input.quantity
+            && (!is_resent_amount(quantity.amount(), existing.quantity_amount())
+                || quantity.unit() != existing.quantity_unit())
+        {
+            check_entered_quantity("quantity", quantity.amount())?;
+        }
 
         let item = input.item;
         let quantity = input.quantity.unwrap_or_else(|| {
