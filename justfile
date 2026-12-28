@@ -298,6 +298,15 @@ check-personal-data-static:
 test-personal-data:
     uv run python -m unittest discover -s src -p 'test_*.py'
 
+# Test the MyFitnessPal import skill's scripts with made-up data.
+[working-directory("skills/import-myfitnesspal/tests")]
+test-mfp-import:
+    python3 -m unittest test_scripts
+
+# Run the MyFitnessPal import skill against a real backend and a throwaway database.
+test-mfp-import-e2e:
+    python3 -W ignore::ResourceWarning tools/importers/tests/test_mfp_import_skill.py
+
 # Run the SQLite end-to-end importer pipeline and Python tooling hygiene tests.
 # Uses temporary SQLite files; requires the Rust toolchain and uv.
 test-importers-e2e:

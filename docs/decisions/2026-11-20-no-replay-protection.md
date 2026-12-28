@@ -21,6 +21,14 @@ guarantees.
 Documentation that describes the abandoned idempotency-key API is historical and
 does not override this decision.
 
+## Importers Are the Exception
+
+*Added 2026-12-28.* A tool that imports a whole diary must prevent copies itself,
+because hundreds of duplicate logs cannot reasonably be deleted by hand. It does
+this outside the service, with a local record and a fingerprint in each log's
+notes, as `skills/import-myfitnesspal/` does. The service still offers no replay
+protection.
+
 ## Abandoned Branch
 
 The branch `feat/backend-durable-log-ops` and
