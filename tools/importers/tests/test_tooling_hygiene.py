@@ -11,19 +11,9 @@ IMPORTERS_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = IMPORTERS_DIR.parents[1]
 
 EXCLUDED_PARTS = {".venv", "data", "__pycache__", ".ruff_cache", ".git"}
-ALLOWLIST = {
-    "personal-data/src/calco_db.py": (
-        "Shared codec and text-compatibility helper module (pg_trgm/float8 "
-        "emulation); the single place for DB id/timestamp/float/text "
-        "conversions."
-    ),
-}
-EXPECTED_ALLOWLIST_KEYS = frozenset({"personal-data/src/calco_db.py"})
-INLINE_SCAN_SKIP = {"personal-data/src/calco_db.py"}
-SQLITE_SCAN_SKIP = {
-    "personal-data/src/calco_db.py",
-    "tests/test_tooling_hygiene.py",
-}
+CODEC = "tests/db_codec.py"
+INLINE_SCAN_SKIP = {CODEC}
+SQLITE_SCAN_SKIP = {"tests/test_tooling_hygiene.py"}
 FORBIDDEN_PG_TOKENS = tuple(
     prefix + suffix
     for prefix, suffix in (
@@ -155,12 +145,8 @@ def _identifier_texts(tree: ast.AST) -> list[tuple[int, str]]:
 def _scan_pg_tokens(
     relative_path: str,
     source: str,
-    *,
-    allowlist: dict[str, str] = ALLOWLIST,
 ) -> list[str]:
     violations: list[str] = []
-    if relative_path in allowlist:
-        return violations
     tree = ast.parse(source)
     docstrings = _docstring_constant_ids(tree)
     frozen_headers = _frozen_header_constant_ids(tree, relative_path)
@@ -266,11 +252,9 @@ def _scan_inline_conversions(
                 f"{relative_path}:{line}: inline {target}() conversion call",
             )
         elif target == "uuid.uuid4":
-            if relative_path != "personal-data/create_foods.py":
-                violations.append(
-                    f"{relative_path}:{line}: uuid.uuid4() allowed only in "
-                    "personal-data/create_foods.py",
-                )
+            violations.append(
+                f"{relative_path}:{line}: uuid.uuid4(); the backend creates ids",
+            )
         elif target is not None and (
             target == "fromtimestamp"
             or target.endswith(".fromtimestamp")
@@ -319,12 +303,6 @@ def _scan_sqlite_matching(
 
 
 class ToolingHygieneTests(unittest.TestCase):
-    def test_allowlist_is_exact_and_documented(self) -> None:
-        assert set(ALLOWLIST) == EXPECTED_ALLOWLIST_KEYS
-        for relative_path, reason in ALLOWLIST.items():
-            assert reason.strip(), relative_path
-            assert (IMPORTERS_DIR / relative_path).is_file(), relative_path
-
     def test_no_postgres_tokens_in_importer_or_harness_code(self) -> None:
         violations: list[str] = []
         for path in _imported_python_files():
@@ -366,7 +344,7 @@ class ToolingHygieneTests(unittest.TestCase):
         )
         assert any("forbidden token" in violation for violation in violations)
 
-    def test_no_inline_conversions_outside_calco_db(self) -> None:
+    def test_no_inline_conversions_outside_the_codec(self) -> None:
         violations: list[str] = []
         for path in _imported_python_files():
             relative_path = _relative(path)
@@ -386,6 +364,7 @@ class ToolingHygieneTests(unittest.TestCase):
             "from uuid import UUID as U\nU(value)\n",
             "from bytes import fromhex as fh\nfh(data)\n",
             "bytes.fromhex(data)\n",
+            "import uuid\nuuid.uuid4()\n",
             "value.hex()\n",
             "value.timestamp()\n",
             "import datetime as dt\ndt.datetime.fromtimestamp(0)\n",
@@ -402,30 +381,9 @@ class ToolingHygieneTests(unittest.TestCase):
         for source in cases:
             assert _scan_inline_conversions("fake.py", source), source
         assert _scan_inline_conversions(
-            "personal-data/create_foods.py",
-            "import uuid\nvalue = uuid.uuid4()\n",
-        ) == []
-        assert _scan_inline_conversions(
-            "personal-data/create_foods.py",
-            "import uuid\nuuid.UUID(value)\n",
-        ), "UUID conversion is still forbidden in create_foods.py"
-        assert _scan_inline_conversions(
-            "personal-data/src/calco_db.py",
+            CODEC,
             "import uuid\nvalue = uuid.UUID(\"00000000-0000-0000-0000-000000000000\")\n",
         ) == []
-
-    def test_allowlist_cannot_hide_a_forbidden_token(self) -> None:
-        fake_path = "fake_module.py"
-        source = (
-            'QUERY = "SELECT simi' + 'larity(a) FROM p' + 'sql"\n'
-        )
-        assert _scan_pg_tokens(fake_path, source), "scanner must detect forbidden tokens"
-        assert _scan_pg_tokens(
-            fake_path,
-            source,
-            allowlist={fake_path: "test-only"},
-        ) == []
-        assert set(ALLOWLIST) == EXPECTED_ALLOWLIST_KEYS
 
     def test_no_sqlite_like_lower_matching(self) -> None:
         violations: list[str] = []
@@ -447,7 +405,7 @@ class ToolingHygieneTests(unittest.TestCase):
         )
         for source in mutations:
             found = _scan_sqlite_matching(
-                "personal-data/src/steps/generate_food_match_review.py",
+                "fake.py",
                 source,
             )
             assert found, source

@@ -1008,7 +1008,7 @@ def show(plan: Plan, importer: Importer) -> None:
 def lock(api: Api) -> Iterator[None]:
     """One import at a time per server, whichever work folder it uses."""
     user = getattr(os, "getuid", lambda: 0)()
-    # Not the temporary folder: each `nix develop` shell has its own.
+    # Not the temporary folder: two shells can have different ones.
     path = Path.home() / ".cache" / "calco-mfp-import" / f"{user}-{digest(api.server)}.lock"
     busy = Stop("Another import to this server is running. Wait for it to finish.")
     try:

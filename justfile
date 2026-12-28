@@ -284,20 +284,6 @@ dry-run-data-sources:
     CALCO_DATA_DIR=/tmp/calco-import-dry-run uv run python -m calco_import --dry-run fetch ifct
     CALCO_DATA_DIR=/tmp/calco-import-dry-run uv run python -m calco_import --dry-run fetch indb
 
-# Lint, type-check, and test personal-data import tools.
-check-personal-data: check-personal-data-static test-personal-data
-
-[private]
-[working-directory("tools/importers/personal-data")]
-check-personal-data-static:
-    uv run ruff check .
-    uv run ty check .
-
-# Run personal-data import tests.
-[working-directory("tools/importers/personal-data")]
-test-personal-data:
-    uv run python -m unittest discover -s src -p 'test_*.py'
-
 # Test the MyFitnessPal import skill's scripts with made-up data.
 [working-directory("skills/import-myfitnesspal/tests")]
 test-mfp-import:
@@ -307,7 +293,7 @@ test-mfp-import:
 test-mfp-import-e2e:
     python3 -W ignore::ResourceWarning tools/importers/tests/test_mfp_import_skill.py
 
-# Run the SQLite end-to-end importer pipeline and Python tooling hygiene tests.
+# Run the SQLite end-to-end catalog import and Python tooling hygiene tests.
 # Uses temporary SQLite files; requires the Rust toolchain and uv.
 test-importers-e2e:
     python3 tools/importers/tests/test_import_pipeline.py

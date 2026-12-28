@@ -8,7 +8,7 @@ Rust axum backend
 SQLite (single file)
 
 tools/importers/data-sources/   -> import API
-tools/importers/personal-data/  -> user APIs (foods, logs, meals)
+skills/import-myfitnesspal/     -> user APIs (foods, logs)
 ```
 
 CalCo tracks foods and meals for a day, compares them with saved goals, and

@@ -28,12 +28,18 @@
 3. **`adhoc`** for one-offs and anything not worth sharing. It keeps MFP's nutrients exactly and needs no weight.
 4. **`skip`** only when the user wants the entries gone.
 
+## Searching
+
+One search with MFP's name often misses. Before deciding that the catalog lacks a food, try the plain food without brand, amount or cooking words, other spellings, and its name in the user's language and in English ("jeera", "cumin"). Fix obvious misspellings. Vary the query, not the standard for a match.
+
 ## Weights
 
 Many MFP foods have no weight: `1 bowl`, `1 scoop`, `1 medium`.
 
 - For `custom`, estimate a realistic weight and mark it `estimated`. Logged calories stay right whatever the estimate, because the same weight is used in both directions. It matters only to someone who later logs the food in grams.
 - For `catalog`, the weight decides the calories. Use a catalog serving or a label if there is one. Otherwise ask the user, and suggest a value.
+- If the user also logged the same food in grams, those entries give the weight: calories of one unit, divided by calories per gram. Check that the result is believable.
+- Household measures (bowl, plate, katori) differ between homes. Ask once what the user's hold, then reuse the answer.
 - For `ml`, `grams_per_unit` is the weight of 1 ml: about 1 for water, milk and beer, 0.92 for oil, 1.4 for honey.
 
 ## Problems you will see
@@ -41,7 +47,8 @@ Many MFP foods have no weight: `1 bowl`, `1 scoop`, `1 medium`.
 | Flag or symptom | What to do |
 | --- | --- |
 | `no FAT_G in any entry` | MFP left it blank. Find the value from the label or a similar catalog food and propose it in `fix_fat_g`. Enter 0 only if it really is zero. |
-| calories do not fit the macros | Normal for alcohol, whose calories are not in any macro, and for high-fibre foods. Otherwise one value is wrong: propose a fix and say which value you distrust. Never scale macros just to make the sum fit. |
+| fat and protein both 0 in a food with many calories | Probably missing, not zero. Propose values from a label or a similar catalog food. |
+| calories do not fit the macros | Normal for alcohol, whose calories are not in any macro, and for high-fibre foods. Otherwise one value is wrong, more often a macro than the calories: propose a fix and say which value you distrust. Never scale macros just to make the sum fit. |
 | impossible calories per gram | The unit is not really grams, often a serving mislabelled as `g`. Prefer `adhoc`, or ask what one serving weighed. |
 | calories per amount differ between entries | MFP's food changed over time, or two foods share a name. `adhoc` keeps every entry exact. |
 | vague names ("Homemade", "Regular", "Steamed") | Ask the user what it was. Show calories, meal and typical amount as a hint. |

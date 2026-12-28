@@ -72,8 +72,7 @@ Not the goal right now:
 - [API Access](docs/api-access.md): personal API keys and MCP
 - [Local Development](docs/local-development.md): dev shell, database, env vars, tests, i18n
 - [Deployment](docs/deployment.md): NixOS module, reverse proxy, and production setup
-- [Imports](docs/imports.md): catalog CLI import pipeline and source merging
-- [Personal Data Import](docs/personal-data-import.md): MyFitnessPal export workflow
+- [Imports](docs/imports.md): catalog CLI import pipeline, and the skill with which an AI agent imports a MyFitnessPal diary
 - [Testing](docs/testing.md): automated test layout and commands
 - [Shared QA Runbook](docs/qa-runbook.md): end-to-end checks for web and native
 

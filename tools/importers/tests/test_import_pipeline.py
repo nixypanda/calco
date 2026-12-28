@@ -1,33 +1,21 @@
 #!/usr/bin/env python3
-"""End-to-end importer pipeline test.
+"""End-to-end test of the public catalog import.
 
-Creates fresh throwaway SQLite databases, boots the backend against them,
-drives the real catalog and MyFitnessPal importer CLIs, and asserts:
+Creates fresh throwaway SQLite databases, boots the backend against them, drives
+the real catalog importer CLI, and asserts:
 
-* the import is idempotent — rerunning leaves the logical snapshot unchanged,
-* two independent fresh databases produce identical logical state and
-  canonical review decisions,
-* snapshots and canonical review decisions match the committed golden
-  baseline byte-for-byte (captured before the SQLite port; see
-  golden/provenance.json),
+* the import is idempotent: rerunning leaves the logical snapshot unchanged,
+* two independent fresh databases produce identical logical state,
+* the snapshot matches the committed golden baseline,
 * the specific importer regressions this suite guards against stay fixed.
 
-Review non-idempotence is intentional pre-existing behaviour
-(verified on 02db7cb0): the first run creates private USER foods with
-visibility='global', and a rerun's step-10 search matches those created foods,
-so created_new review rows become matched_existing while the DB snapshot stays
-identical. These tests assert both the first-run golden and that documented
-second-run transformation instead of masking it.
-
-This is the single large test for the importers. It uses temporary SQLite
-files, the Rust toolchain, and the project dev shell (`just test-importers-e2e`).
+It uses temporary SQLite files, the Rust toolchain, and the project dev shell
+(`just test-importers-e2e`). The MyFitnessPal import skill has its own test,
+`test_mfp_import_skill.py`.
 """
 
 from __future__ import annotations
 
-import csv
-import hashlib
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -41,70 +29,24 @@ from harness import (
     GOLDEN_DIR,
     Backend,
     FreshSQLiteDatabase,
-    canonical_product_reference,
     fetch_rows,
-    product_reference_map,
     run_catalog_import,
-    run_personal_import,
     seeded_nutrient_diagnostics,
     snapshot,
 )
 
-from calco_db import to_db_id, to_db_ts
+from db_codec import to_db_id, to_db_ts
 
 GOLDEN_SNAPSHOT = GOLDEN_DIR / "pipeline_snapshot.txt"
-GOLDEN_REVIEW = GOLDEN_DIR / "food_match_review.jsonl"
-GOLDEN_EXISTING_MATCHES = GOLDEN_DIR / "existing_food_matches.jsonl"
 
 
 def _round_int_text(value: object) -> str:
     return str(int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)))
 
 
-def _canonical_review_text(work_dir: Path, references: dict[str, str]) -> str:
-    review_path = work_dir / "step-10-out-food-match-review.csv"
-    with review_path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    lines: list[str] = []
-    for row in rows:
-        canonical = dict(row)
-        for column in ("matched_food_id", "created_food_id", "final_food_id"):
-            value = canonical.get(column, "")
-            if value:
-                canonical[column] = canonical_product_reference(value, references)
-        lines.append(json.dumps(canonical, ensure_ascii=True) + "\n")
-    return "".join(lines)
-
-
-def _canonical_existing_matches_text(
-    work_dir: Path,
-    references: dict[str, str],
-) -> str:
-    path = work_dir / "existing_food_matches.jsonl"
-    lines: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if row.get("matched_food_id"):
-            row["matched_food_id"] = canonical_product_reference(
-                row["matched_food_id"],
-                references,
-            )
-        lines.append(json.dumps(row, ensure_ascii=True) + "\n")
-    return "".join(lines)
-
-
 class ImportPipelineE2E(unittest.TestCase):
     def test_import_is_idempotent_and_deterministic(self) -> None:
         snapshots: dict[str, str] = {}
-        reviews: dict[str, str] = {}
-        rerun_reviews: dict[str, str] = {}
-        existing_matches: dict[str, str] = {}
-        golden_snapshot = GOLDEN_SNAPSHOT.read_text(encoding="utf-8")
-        golden_review = GOLDEN_REVIEW.read_text(encoding="utf-8")
-        golden_existing = GOLDEN_EXISTING_MATCHES.read_text(encoding="utf-8")
-
         for label in ("a", "b"):
             with (
                 FreshSQLiteDatabase(label) as database,
@@ -113,105 +55,24 @@ class ImportPipelineE2E(unittest.TestCase):
             ):
                 work_dir = Path(tmp)
                 run_catalog_import(backend, work_dir)
-                run_personal_import(backend, work_dir)
-                self._assert_regressions(database.url, work_dir)
+                self._assert_regressions(database.url)
                 self._assert_diagnostics(database.url)
                 snapshots[label] = snapshot(database.url)
-                references = product_reference_map(database.url)
-                reviews[label] = _canonical_review_text(work_dir, references)
-                existing_matches[label] = _canonical_existing_matches_text(
-                    work_dir,
-                    references,
-                )
 
                 if label == "a":
-                    # Rerun the whole pipeline on the same database.
                     run_catalog_import(backend, work_dir)
-                    run_personal_import(backend, work_dir)
-                    self._assert_regressions(database.url, work_dir)
+                    self._assert_regressions(database.url)
                     self._assert_diagnostics(database.url)
                     assert snapshots[label] == snapshot(database.url), (
                         "import pipeline is not idempotent"
-                    )
-                    rerun_references = product_reference_map(database.url)
-                    rerun_reviews[label] = _canonical_review_text(
-                        work_dir,
-                        rerun_references,
                     )
 
         assert snapshots["a"] == snapshots["b"], (
             "two fresh databases produced different import results"
         )
-        assert reviews["a"] == reviews["b"], (
-            "two fresh databases produced different canonical review decisions"
-        )
-        assert existing_matches["a"] == existing_matches["b"], (
-            "two fresh databases produced different existing-food matches"
-        )
-        assert snapshots["a"] == golden_snapshot, (
+        assert snapshots["a"] == GOLDEN_SNAPSHOT.read_text(encoding="utf-8"), (
             "live SQLite snapshot differs from the committed golden baseline"
         )
-        assert reviews["a"] == golden_review, (
-            "live canonical review differs from the committed golden baseline"
-        )
-        assert existing_matches["a"] == golden_existing, (
-            "live existing-food matches differ from the committed golden baseline"
-        )
-        self._assert_documented_rerun_review(golden_review, rerun_reviews["a"])
-        # The golden snapshot text is byte-identical including its digest and
-        # five original header comment lines.
-        digest, _, joined = snapshots["a"].partition("\n")
-        assert len(digest) == 64
-        assert digest == hashlib.sha256(joined.encode()).hexdigest()
-        header_lines = [line for line in joined.splitlines() if line.startswith("-- SELECT")]
-        assert len(header_lines) == 5
-
-    def _assert_documented_rerun_review(
-        self,
-        first_review: str,
-        rerun_review: str,
-    ) -> None:
-        first_rows = {
-            row["description"]: row
-            for row in (
-                json.loads(line)
-                for line in first_review.splitlines()
-                if line.strip()
-            )
-        }
-        rerun_rows = {
-            row["description"]: row
-            for row in (
-                json.loads(line)
-                for line in rerun_review.splitlines()
-                if line.strip()
-            )
-        }
-        assert first_rows.keys() == rerun_rows.keys()
-        transformed = 0
-        for description, first_row in first_rows.items():
-            rerun_row = rerun_rows[description]
-            if first_row["final_action"] == "created_new":
-                transformed += 1
-                assert rerun_row["final_action"] == "matched_existing"
-                assert rerun_row["matched_food_id"] == first_row["final_food_id"]
-                assert rerun_row["matched_food_id"] == rerun_row["final_food_id"]
-                assert rerun_row["matched_food_name"] == first_row["final_food_name"]
-                assert rerun_row["match_confidence"] == "high"
-                assert rerun_row["match_basis"] == (
-                    "exact normalized name + macro agreement"
-                )
-                assert rerun_row["match_notes"].startswith("exact normalized name;")
-                assert rerun_row["created_food_id"] == ""
-                assert rerun_row["created_food_name"] == ""
-                assert rerun_row["final_food_id"] == first_row["final_food_id"]
-                assert rerun_row["final_food_name"] == first_row["final_food_name"]
-                for column in ("description", "reference_basis", "ready_for_log_import"):
-                    assert rerun_row[column] == first_row[column]
-            else:
-                assert rerun_row == first_row
-        assert transformed >= 2
-        assert rerun_review != first_review
 
     def _assert_diagnostics(self, database_url: str) -> None:
         nutrient_id, created_at = seeded_nutrient_diagnostics(database_url)
@@ -221,14 +82,12 @@ class ImportPipelineE2E(unittest.TestCase):
         assert "b'" not in snap and "\\x" not in snap
         assert "1767225600000000" not in snap
 
-    def _assert_regressions(self, database_url: str, work_dir: Path) -> None:
-        # Total catalog + private products: 5 merged catalog foods plus the two
-        # private foods created from the unmatched MFP rows.
+    def _assert_regressions(self, database_url: str) -> None:
         rows = fetch_rows(
             database_url,
             "SELECT count(*) FROM products WHERE deleted_at IS NULL",
         )
-        assert [str(int(rows[0][0]))] == ["7"]
+        assert [str(int(rows[0][0]))] == ["5"]
 
         # Merge deduplicates same-unit servings, keeping the first conversion.
         serving_rows = fetch_rows(
@@ -264,36 +123,6 @@ class ImportPipelineE2E(unittest.TestCase):
             "WHERE source = 'OFF' AND source_id = '8900001'",
         )
         assert [str(int(missing_off_rows[0][0]))] == ["0"]
-
-        # create_foods normalizes the legacy serving shape from the fixture.
-        created_serving_rows = fetch_rows(
-            database_url,
-            "SELECT ps.unit, ps.grams_per_unit "
-            "FROM product_servings ps JOIN products p ON p.id = ps.product_id "
-            "WHERE p.source = 'USER' AND p.name = 'Mystery Custom Food'",
-        )
-        assert [
-            f"{unit}|{_round_int_text(grams)}"
-            for unit, grams in created_serving_rows
-        ] == ["serving|200"]
-
-        # History import skips the value <= 0 row and uses the preserved serving
-        # correction (120 g) for the remaining Test Apple row.
-        log_rows = fetch_rows(
-            database_url,
-            "SELECT count(*), coalesce(sum(quantity), 0) FROM food_logs "
-            "WHERE item_name = 'Test Apple'",
-        )
-        assert [
-            f"{int(log_rows[0][0])}|{_round_int_text(log_rows[0][1])}"
-        ] == ["1|120"]
-
-        # The trailing-space description was matched to the existing serving
-        # review entry, so the manual correction survives step 9 regeneration.
-        step9 = work_dir / "step-9-out-serving-review.csv"
-        with step9.open(newline="", encoding="utf-8") as handle:
-            review = {row["description"].strip(): row for row in csv.DictReader(handle)}
-        assert review["Test Apple"]["corrected_serving_grams"] == "120"
 
 
 class FreshSQLiteDatabaseTests(unittest.TestCase):

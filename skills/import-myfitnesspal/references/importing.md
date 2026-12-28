@@ -6,7 +6,7 @@ Each imported log has a note such as `mfp-import:1a2b3c4d5e6f7a8b`. It identifie
 | --- | --- |
 | Interrupted, or "got no usable answer" | Run the dry run again. It checks the server first and offers only what is missing. Show it and get approval for its new code, as always. |
 | "Another import to this server is running" | Wait for it. Never run two at once. |
-| Days skipped because they have other logs | The user logged in CalCo that day, or an older importer did. Adding MFP's entries would count food twice. Leave them out unless the user wants both on that date: `--add-anyway 2025-03-04`. |
+| Days skipped because they have other logs | The user logged in CalCo that day, or another importer did. If the notes of those logs start with `imported_from=myfitnesspal`, they are the same MFP entries from CalCo's earlier importer: never add them again. Adding MFP's entries would count food twice. Leave them out unless the user wants both on that date: `--add-anyway 2025-03-04`. |
 | A custom food with that name exists | It may be from an answer that got lost, or another user's. Show the user the choice the script prints: `--reuse-food` or `--create-food`. |
 | A custom food "was changed in CalCo since the import" | The user edited it, so it is not overwritten. A correction, or a newer export with other amounts, gives it new values. Give it a new `food_name` and use `--create-food`. The user's version stays. |
 | A custom food "uses an existing food" | It was linked with `--reuse-food`, so the import can't change it. Give it a new `food_name` and use `--create-food`. |

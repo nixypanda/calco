@@ -1,4 +1,4 @@
-"""Harness for the end-to-end importer pipeline test.
+"""Harness for the end-to-end importer tests.
 
 Creates throwaway SQLite databases under temporary directories, boots the
 backend against them, drives the real importer CLIs, and captures a canonical
@@ -17,24 +17,20 @@ import shutil
 import socket
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from db_codec import from_db_id, from_db_ts, number_text
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 IMPORTERS_DIR = REPO_ROOT / "tools" / "importers"
 DATA_SOURCES_DIR = IMPORTERS_DIR / "data-sources"
-PERSONAL_DIR = IMPORTERS_DIR / "personal-data"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations"
-
-sys.path.insert(0, str(PERSONAL_DIR / "src"))
-
-from calco_db import from_db_id, from_db_ts, pg_float8_text, to_db_id  # noqa: E402
 
 BACKEND_BINARY = REPO_ROOT / "backend" / "target" / "debug" / "calco-backend"
 COOKIE_NAME = "calco_session"
@@ -201,7 +197,6 @@ class Backend:
         self.port = free_port()
         self.process: subprocess.Popen[bytes] | None = None
         self.admin_cookie: str | None = None
-        self.user_cookie: str | None = None
         self._log_path: Path | None = None
 
     @property
@@ -271,28 +266,6 @@ class Backend:
             raise HarnessError(f"admin bootstrap failed: {status}")
         self.admin_cookie = session
 
-        status, body, _session = http_json(
-            "POST",
-            f"{self.api_url}/admin/users",
-            cookie=self.admin_cookie,
-            payload={
-                "username": "me",
-                "display_name": "me",
-                "initial_password": "calco-import-test",
-            },
-        )
-        if status != 201:
-            raise HarnessError(f"user creation failed: {status} {body}")
-
-        status, _body, session = http_json(
-            "POST",
-            f"{self.api_url}/auth/login",
-            payload={"username": "me", "password": "calco-import-test"},
-        )
-        if status != 200 or session is None:
-            raise HarnessError(f"user login failed: {status}")
-        self.user_cookie = session
-
     def _cleanup(self) -> None:
         if self.process is not None:
             if self.process.poll() is None:
@@ -333,114 +306,6 @@ def run_catalog_import(backend: Backend, work_dir: Path) -> None:
     )
     run(_uv(DATA_SOURCES_DIR, ["calco-import", "merge"]), env=env)
     run(_uv(DATA_SOURCES_DIR, ["calco-import", "upload", "merged"]), env=env)
-
-
-def run_personal_import(backend: Backend, work_dir: Path) -> None:
-    """Run the MFP serving review, matching, food creation, and history import."""
-    step8 = work_dir / "step-8-out-canonicalize_food_descriptions.csv"
-    step9 = work_dir / "step-9-out-serving-review.csv"
-    step10 = work_dir / "step-10-out-food-match-review.csv"
-    foods_to_create = work_dir / "foods_to_create.jsonl"
-    empty_review = work_dir / "empty-review.csv"
-
-    shutil.copy(
-        FIXTURES_DIR / "personal" / "step-8-out-canonicalize_food_descriptions.csv",
-        step8,
-    )
-    empty_review.write_text("")
-
-    assert backend.user_cookie is not None
-    run(
-        _uv(
-            PERSONAL_DIR,
-            [
-                "python",
-                "generate_serving_review.py",
-                "--input",
-                str(step8),
-                "--output",
-                str(step9),
-                "--existing-review",
-                str(FIXTURES_DIR / "personal" / "existing-step-9-review.csv"),
-            ],
-        ),
-        cwd=PERSONAL_DIR,
-    )
-    run(
-        _uv(
-            PERSONAL_DIR,
-            [
-                "python",
-                "generate_food_match_review.py",
-                "--input",
-                str(step9),
-                "--output",
-                str(step10),
-                "--existing-review",
-                str(empty_review),
-                "--matches-jsonl",
-                str(work_dir / "existing_food_matches.jsonl"),
-                "--database-url",
-                backend.database_url,
-                "--no-barcode-hints",
-            ],
-        ),
-        cwd=PERSONAL_DIR,
-    )
-    run(
-        _uv(
-            PERSONAL_DIR,
-            [
-                "python",
-                "generate_foods_to_create.py",
-                "--input",
-                str(step10),
-                "--output",
-                str(foods_to_create),
-                "--selection",
-                "all-unmatched",
-            ],
-        ),
-        cwd=PERSONAL_DIR,
-    )
-    run(
-        _uv(
-            PERSONAL_DIR,
-            [
-                "python",
-                "create_foods.py",
-                "--api-url",
-                f"http://127.0.0.1:{backend.port}",
-                "--visibility",
-                "private",
-                "--input",
-                str(foods_to_create),
-                "--review-csv",
-                str(step10),
-                "--session-token",
-                backend.user_cookie,
-            ],
-        ),
-        cwd=PERSONAL_DIR,
-    )
-    run(
-        _uv(
-            PERSONAL_DIR,
-            [
-                "python",
-                "import_history.py",
-                "--api-url",
-                f"http://127.0.0.1:{backend.port}",
-                "--history-csv",
-                str(step8),
-                "--review-csv",
-                str(step10),
-                "--session-token",
-                backend.user_cookie,
-            ],
-        ),
-        cwd=PERSONAL_DIR,
-    )
 
 
 _SNAPSHOT_QUERIES = (
@@ -530,7 +395,7 @@ def _snapshot_products(database_url: str) -> list[str]:
                     "" if brand is None else str(brand),
                     "" if barcode is None else str(barcode),
                     ",".join(categories),
-                    "" if quantity is None else pg_float8_text(quantity),
+                    "" if quantity is None else number_text(quantity),
                     "" if unit is None else str(unit),
                 ]
             )
@@ -568,7 +433,7 @@ def _snapshot_product_nutrients(database_url: str) -> list[str]:
                 str(source),
                 str(source_id),
                 str(code),
-                pg_float8_text(amount),
+                number_text(amount),
             ]
         )
         for _key, (source, source_id, code, amount) in kept
@@ -599,7 +464,7 @@ def _snapshot_servings(database_url: str) -> list[str]:
                 str(source),
                 str(source_id),
                 str(unit),
-                pg_float8_text(grams),
+                number_text(grams),
             ]
         )
         for _key, (source, source_id, unit, grams) in kept
@@ -660,7 +525,7 @@ def _snapshot_food_logs(database_url: str) -> list[str]:
                     "" if meal_slot is None else str(meal_slot),
                     str(item_name),
                     "" if item_brand is None else str(item_brand),
-                    pg_float8_text(quantity),
+                    number_text(quantity),
                     str(unit),
                     "" if notes is None else str(notes),
                 ]
@@ -709,7 +574,7 @@ def _snapshot_log_nutrients(database_url: str) -> list[str]:
                     str(item_name),
                     "" if notes is None else str(notes),
                     str(code),
-                    pg_float8_text(amount),
+                    number_text(amount),
                     str(unit),
                 ]
             )
@@ -761,40 +626,3 @@ def seeded_nutrient_diagnostics(database_url: str) -> tuple[str, str]:
     if ts_text != "2026-01-01T00:00:00.000000Z":
         raise HarnessError(f"unexpected seeded nutrient timestamp: {ts_text}")
     return id_text, ts_text
-
-
-def product_reference_map(database_url: str) -> dict[str, str]:
-    """Map canonical product UUID text to a deterministic catalog reference."""
-    rows = fetch_rows(
-        database_url,
-        "SELECT id, source, source_id, name FROM products",
-    )
-    references: dict[str, str] = {}
-    reference_owners: dict[str, str] = {}
-    for product_id, source, source_id, name in rows:
-        if not isinstance(product_id, bytes):
-            raise HarnessError("unexpected product id storage type")
-        id_text = from_db_id(product_id)
-        if id_text in references:
-            message = f"duplicate product id in reference map: {id_text}"
-            raise HarnessError(message)
-        reference = (
-            f"{source}:{source_id}" if source_id else f"{source}:{name}"
-        )
-        if reference in reference_owners:
-            message = (
-                f"product reference map is not injective: {reference!r} "
-                f"belongs to {reference_owners[reference]} and {id_text}"
-            )
-            raise HarnessError(message)
-        reference_owners[reference] = id_text
-        references[id_text] = reference
-    return references
-
-
-def canonical_product_reference(product_id: str, references: dict[str, str]) -> str:
-    canonical = from_db_id(to_db_id(product_id))
-    reference = references.get(canonical)
-    if reference is None:
-        raise HarnessError(f"product id has no catalog reference: {canonical}")
-    return reference

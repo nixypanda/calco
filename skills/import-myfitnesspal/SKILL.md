@@ -5,7 +5,9 @@ description: Import a MyFitnessPal (MFP) food diary into CalCo from the CSV file
 
 # Import a MyFitnessPal diary into CalCo
 
-MFP data is messy: wrong units, missing macros, vague names, servings without a weight. Scripts do the arithmetic and the sending. You propose what each food is. The user decides.
+MFP data is messy: wrong units, missing macros, vague names, servings without a weight. Scripts do the arithmetic and the sending. You, the agent, propose what each food is. The user decides.
+
+You need to read and write files, run shell commands, and reach the user's CalCo server over the network. If your environment restricts any of these, ask the user to allow the CalCo address, the work folder and `~/.cache/calco-mfp-import`.
 
 The result is two files, `custom_foods.jsonl` and `food_logs.jsonl`, and then the import itself.
 
@@ -26,14 +28,14 @@ Tell the user, briefly:
 - Food names, dates and meals will be read by you, so they reach the user's AI provider. Account details stay in the raw files.
 - They need Python 3.12 or newer, every CSV that MFP sent, and a CalCo API key with **read_write** access (Settings, API keys).
 
-Ask them to set these in the shell you run in, before starting you or in a file they load themselves:
+The scripts read these from the environment. Ask the user to set them where your shell commands will see them, for example before starting you:
 
 ```bash
 export CALCO_API_URL="https://their-calco-address"
 export CALCO_API_KEY="..."
 ```
 
-Choose a private work folder outside any repository, such as `~/mfp-import`. `SKILL` below means this skill's folder.
+Choose a private work folder outside any repository, such as `~/mfp-import`. In the commands below, replace `SKILL` with the full path of the folder this file is in. Each command stands alone, so it doesn't matter whether your shell keeps its state.
 
 ## 1. Check the exports
 

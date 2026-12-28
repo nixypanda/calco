@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,6 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-import uuid
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -101,7 +101,7 @@ class MfpImportSkill(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name) / "work"
         self.proxy.drop = self.proxy.kill = None
-        name = f"user{uuid.uuid4().hex[:16]}"
+        name = f"user{secrets.token_hex(8)}"
         password = "calco-import-test"
         self.backend_call("POST", "/admin/users", self.backend.admin_cookie, {
             "username": name, "display_name": name, "initial_password": password})
