@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 from support import entry, meal_csv, nutrient_csv, run_script, to_csv
 
 from api import Api
+from apply import lock
 from common import Stop, read_decisions, write_decisions
 from prepare import parse_serving, parse_unit
 
@@ -75,6 +78,26 @@ class InputCheck(Case):
         lines = nutrient_csv(rows).splitlines(keepends=True)
         without_milk = "".join(line for line in lines if "Milk" not in line)
         self.assert_stopped(self.prepare(without_milk, meal_csv(rows[:1])), "do not add up", "2025-01-01")
+
+    def test_a_bad_row_does_not_hide_other_missing_entries(self) -> None:
+        rows = [entry(), entry(name="Bran", value=""), entry(name="Cake", kcal="500")]
+        without_cake = "".join(line for line in nutrient_csv(rows).splitlines(keepends=True) if "Cake" not in line)
+        self.assert_stopped(self.prepare(without_cake, meal_csv(rows[:2]), flags=("--leave-out-bad-rows",)), "do not add up")
+        accepted = self.prepare(nutrient_csv(rows), meal_csv(rows), flags=("--leave-out-bad-rows",))
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertNotIn("could not be checked", accepted.stdout)
+
+    def test_a_day_that_cannot_be_checked_is_named(self) -> None:
+        rows = [entry(), entry(name="Bran", kcal="")]
+        result = self.prepare(nutrient_csv(rows), meal_csv(rows), flags=("--leave-out-bad-rows",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 days could not be checked against MFP's calories, because of the entries left out: 2025-01-01", result.stdout)
+
+    def test_one_entry_with_other_calories_in_each_file_is_not_counted_twice(self) -> None:
+        rows = [entry(), entry(name="Bran", kcal="300")]
+        result = self.prepare(nutrient_csv(rows), meal_csv([rows[0], entry(name="Bran", kcal="310")]), flags=("--leave-out-bad-rows",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not be checked", result.stdout)
 
     def test_same_food_and_calories_twice_is_paired_only_when_unambiguous(self) -> None:
         by_macros = [entry(meal="Lunch", value="1", protein="1"), entry(meal="Dinner", value="2", protein="9")]
@@ -231,6 +254,21 @@ class Pieces(unittest.TestCase):
                 self.assertEqual(parse_serving(raw), expected)
         with self.assertRaises(ValueError):
             parse_serving("a cup")
+
+    def test_the_import_lock_holds_across_shells_with_their_own_temporary_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
+            server = {"CALCO_API_URL": "http://localhost:1", "CALCO_API_KEY": "key", "HOME": home}
+            with mock.patch.dict(os.environ, server), lock(Api.from_env()):
+                result = run_script("apply.py", "--work", other, env=server | {"TMPDIR": other})
+        self.assertIn("Another import to this server is running", result.stdout + result.stderr)
+
+    def test_an_unwritable_lock_folder_stops_with_a_message(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / ".cache").write_text("in the way")
+            result = run_script("apply.py", "--work", home, env={
+                "CALCO_API_URL": "http://localhost:1", "CALCO_API_KEY": "key", "HOME": home})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("STOPPED: Cannot write", result.stderr)
 
     def test_the_key_is_only_sent_over_https_or_to_this_machine(self) -> None:
         self.assertEqual(Api("https://Calco.example.com/api/", "k").server, "https://calco.example.com")

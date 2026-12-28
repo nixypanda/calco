@@ -17,7 +17,7 @@ from common import (
     basis_size, clean, digest, norm, number, read_decisions, read_json, run_cli, text_of, work_dir,
     write_decisions, write_json, write_jsonl, write_text,
 )
-from export import InsufficientExport, Problem, day_mismatches, describe, load_exports, request_message, valid_date
+from export import InsufficientExport, Problem, day_mismatches, describe, load_exports, readable, request_message, valid_date
 
 
 def parse_unit(raw: str) -> tuple[str, Decimal]:
@@ -197,7 +197,7 @@ def main() -> None:
         try:
             rows.append(parse_row(raw))
         except ValueError as error:
-            problems.append(Problem(clean(raw["date"]), str(error)))
+            problems.append(Problem(clean(raw["date"]), str(error), readable(raw)))
     if problems and not args.leave_out_bad_rows:
         raise InsufficientExport(
             f"{len(problems)} food entries cannot be used. Nothing was written.\n{describe(problems)}\n\n"
@@ -209,8 +209,8 @@ def main() -> None:
         raise InsufficientExport("No usable food entries remain.")
 
     parsed_totals = {valid_date(day) or day: values for day, values in totals.items()}
-    bad_days = {problem.date for problem in problems}
-    mismatches = [p for p in day_mismatches(rows, parsed_totals) if p.date not in bad_days]
+    mismatches = day_mismatches(rows, parsed_totals, problems)
+    unchecked = sorted({p.date for p in problems if p.nutrients["ENERGY_KCAL"] is None or p.date not in parsed_totals})
     if mismatches and not args.accept_day_differences:
         raise InsufficientExport(
             f"On {len(mismatches)} days the food entries do not add up to MFP's own daily totals, so entries are "
@@ -219,12 +219,19 @@ def main() -> None:
             "run again with --accept-day-differences.\n\n"
             + request_message(["every food entry for: " + ", ".join(p.date for p in mismatches[:31])])
         )
-    notes.append(
-        "Food entries add up to MFP's daily totals, apart from rounding" if totals
-        else "The export has no daily totals, so missing entries cannot be detected"
-    )
-    if mismatches:
+    if not totals:
+        notes.append("The export has no daily totals, so missing entries cannot be detected")
+    elif mismatches:
         notes.append(f"{len(mismatches)} days do not add up to MFP's totals; the user accepted this")
+    elif problems:
+        notes.append("Together with the entries left out below, food entries add up to MFP's daily totals, apart from rounding"
+                     + (" and the days named next" if unchecked else ""))
+    else:
+        notes.append("Food entries add up to MFP's daily totals, apart from rounding")
+    if totals and unchecked:
+        shown = ", ".join(day or "no date" for day in unchecked[:10]) + (" ..." if len(unchecked) > 10 else "")
+        notes.append(f"{len(unchecked)} days could not be checked against MFP's calories, because of the entries left out: {shown}. "
+                     "More entries may be missing there")
 
     add_fingerprints(rows)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)

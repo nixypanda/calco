@@ -62,6 +62,18 @@ class Export:
 class Problem:
     date: str
     reason: str
+    # What the unusable row says it holds, None where that is unclear. Lets the rest of its day still be checked.
+    nutrients: dict[str, Decimal | None] = field(default_factory=lambda: dict.fromkeys(MACROS))
+
+
+def readable(row: dict[str, str]) -> dict[str, Decimal | None]:
+    found: dict[str, Decimal | None] = {}
+    for code in MACROS:
+        try:
+            found[code] = number(row.get(code))
+        except ValueError:
+            found[code] = None
+    return found
 
 
 class InsufficientExport(Stop):
@@ -121,7 +133,7 @@ def read_export(path: Path) -> Export:
             for code in MACROS:
                 day[code] += totals[code]
         elif kind not in NOT_FOOD:
-            result.problems.append(Problem(clean(record["date"]), f"unknown kind of row: '{kind or 'blank'}'"))
+            result.problems.append(Problem(clean(record["date"]), f"unknown kind of row: '{kind or 'blank'}'", readable(record)))
     if not result.foods:
         raise InsufficientExport(f"{path.name} contains no food entries.")
     return result
@@ -229,7 +241,7 @@ def _rows_not_in(base: list[dict[str, str]], other: Export) -> list[Problem]:
         known, want = kcal[clean(row["date"]), norm(row["name"])], _calories(row)
         match = next((k for k in known if want is None or (k is not None and abs(k - want) <= 1)), "none")
         if match == "none":
-            problems.append(Problem(clean(row["date"]), "entry is only in one of the files"))
+            problems.append(Problem(clean(row["date"]), "entry is only in one of the files", readable(row)))
         else:
             known.remove(match)
     return problems
@@ -263,6 +275,7 @@ def _join(
     for key in {**left, **right}:
         day = key[0]
         rows_a, rows_b = left.get(key, []), right.get(key, [])
+        unmatched: list[Problem] = []
         while rows_a:
             cal = _calories(rows_a[0])
             within = lambda row, gap: (  # noqa: E731
@@ -279,17 +292,26 @@ def _join(
                     group_a, group_b = near_a, near_b
             pairs = _pair(group_a, group_b, adds, shared)
             if isinstance(pairs, str):
-                problems += [Problem(day, pairs)] * max(len(group_a), len(group_b))
+                found = [Problem(day, pairs, readable(row)) for row in max(group_a, group_b, key=len)]
+                problems += found
+                unmatched += [] if group_b else found
             else:
                 for one, two in pairs:
                     differing = [code for code in shared if _disagree(one[code], two[code])]
                     if differing:
-                        problems.append(Problem(day, f"the files disagree on {REQUIRED[differing[0]]} for the same entry"))
+                        problems.append(Problem(day, f"the files disagree on {REQUIRED[differing[0]]} for the same entry",
+                                                readable(one) | dict.fromkeys(differing)))
                         continue
                     paired[id(one)] = {**one, **{name: two.get(name, "") for name in adds}}
             rows_a = [r for r in rows_a if not any(r is x for x in group_a)]
             rows_b = [r for r in rows_b if not any(r is x for x in group_b)]
-        problems += [Problem(day, "entry is only in one of the files")] * len(rows_b)
+        for row in rows_b:
+            problem = Problem(day, "entry is only in one of the files", readable(row))
+            if unmatched:
+                # Probably one entry with different calories in each file. Counting both would double it.
+                unmatched.pop().nutrients = dict.fromkeys(MACROS)
+                problem.nutrients = dict.fromkeys(MACROS, Decimal(0))
+            problems.append(problem)
     return [paired[id(row)] for row in base if id(row) in paired], problems
 
 
@@ -323,10 +345,15 @@ def _pair(
     return "same food and calories logged twice that day, and it is unclear which rows belong together"
 
 
-def day_mismatches(rows: list[dict[str, Any]], totals: dict[str, dict[str, Decimal]]) -> list[Problem]:
-    """Compare parsed food rows with MFP's own daily totals."""
+def day_mismatches(
+    rows: list[dict[str, Any]], totals: dict[str, dict[str, Decimal]], unusable: list[Problem]
+) -> list[Problem]:
+    """Compare food rows, with the unusable ones as far as they are readable, with MFP's own daily totals."""
     if not totals:
         return []
+    unclear = {(problem.date, code) for problem in unusable for code, value in problem.nutrients.items() if value is None}
+    unusable_days = {problem.date for problem in unusable}
+    rows = [*rows, *({"date": p.date, "nutrients": p.nutrients} for p in unusable if valid_date(p.date))]
     sums: dict[str, dict[str, Decimal]] = defaultdict(lambda: dict.fromkeys(MACROS, Decimal(0)))
     count = Counter(row["date"] for row in rows)
     for row in rows:
@@ -335,11 +362,15 @@ def day_mismatches(rows: list[dict[str, Any]], totals: dict[str, dict[str, Decim
     problems = []
     for day in sorted({*sums, *totals}):
         if day not in totals:
+            if day in unusable_days:
+                continue
             problems.append(Problem(day, "has food entries but no daily total"))
             continue
         # Room only for whole-number rounding, so that even one small missing entry shows.
         slack = 1 + Decimal(count[day]) / 2
         for code in MACROS:
+            if (day, code) in unclear:
+                continue
             want, got = totals[day][code], sums[day][code] if day in sums else Decimal(0)
             if abs(want - got) > slack:
                 name = REQUIRED[code]

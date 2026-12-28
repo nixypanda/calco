@@ -24,6 +24,8 @@ checks documented in `../docs/imports.md` when touching Python tooling.
 
 - `importers/data-sources/` — public catalog fetch/merge/upload CLI.
 - `importers/personal-data/` — MyFitnessPal cleaning pipeline and import.
+- `../skills/import-myfitnesspal/` — agent skill that imports a user's
+  MyFitnessPal diary (`just test-mfp-import`, `just test-mfp-import-e2e`).
 - `importers/tests/` — end-to-end pipeline test against fresh SQLite
   databases (`just test-importers-e2e`) and static tooling hygiene checks.
 - `sqlite/` — dev database helpers: `shell-init.sql` (`just db-shell`) and

@@ -2,13 +2,15 @@
 
 Imports are handled from CLI scripts, not from a browser admin UI.
 
-The import system has three parts:
+The import system has four parts:
 
 - **Data sources pipeline** (`tools/importers/data-sources/`) for converting
   public food datasets into catalog rows via the backend import API.
 - **Personal data import** (`tools/importers/personal-data/`) for importing user
   data from other apps (MyFitnessPal, etc.) via user-facing CalCo APIs. See
   [personal-data-import.md](personal-data-import.md).
+- **MyFitnessPal import skill** (`skills/import-myfitnesspal/`), with which an
+  AI agent imports a user's own diary through user-facing CalCo APIs.
 - Backend import API for staging, validating, committing, and inspecting import
   jobs.
 

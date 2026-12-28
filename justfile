@@ -31,7 +31,7 @@ dev:
 build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend test-sqlite-tools test-ios-scripts
+test: test-backend test-frontend test-sqlite-tools test-mfp-import test-ios-scripts
 
 # Format all source files in place.
 format: format-backend format-frontend format-frontend-ios

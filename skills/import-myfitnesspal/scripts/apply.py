@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import tempfile
 import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -20,6 +20,7 @@ from export import valid_date
 
 BATCH_SIZE = 50
 TRIAL_DAYS = 7
+MAYBE_MOVED = "some of its new entries may be food imported on another day"
 RECHECK_SECONDS = (2, 5)
 
 
@@ -75,9 +76,26 @@ class State:
         self.data = data
         self.foods: dict[str, dict[str, Any]] = data["foods"]
         self.logs: dict[str, dict[str, Any]] = data["logs"]
+        self.known_entries: list[str] = data.setdefault("known_entries", [])
+        self.settled_logs: list[str] = data.setdefault("settled_logs", [])
+        self.retired_foods: list[dict[str, Any]] = data.setdefault("retired_foods", [])
 
     def save(self) -> None:
         write_json(self.path, self.data)
+
+
+@dataclass(eq=False)
+class Source:
+    """A log imported before that this export lacks. fp is None when the local record does not know it either."""
+
+    fp: str | None
+    day: str
+    entry: list[str] | None
+    log: dict[str, Any]
+
+
+def shorten(days: list[str]) -> str:
+    return ", ".join(days[:5]) + (f" and {len(days) - 5} more" if len(days) > 5 else "")
 
 
 @dataclass
@@ -92,6 +110,7 @@ class Plan:
     food_reuse: dict[str, dict[str, Any]] = field(default_factory=dict)
     food_delete: dict[str, str] = field(default_factory=dict)
     food_keep: list[str] = field(default_factory=list)
+    food_unconfirmed: list[str] = field(default_factory=list)
     unchanged: int = 0
     edited: list[str] = field(default_factory=list)
     differing: list[str] = field(default_factory=list)
@@ -99,6 +118,17 @@ class Plan:
     blocked: Counter[str] = field(default_factory=Counter)
     copies: int = 0
     earlier: Counter[str] = field(default_factory=Counter)
+    held: Counter[str] = field(default_factory=Counter)
+    unknown_days: Counter[str] = field(default_factory=Counter)
+    moved: dict[str, list[Source]] = field(default_factory=dict)
+    advice: list[str] = field(default_factory=list)
+    not_added: list[str] = field(default_factory=list)
+    settled: set[str] = field(default_factory=set)
+    stuck: set[str] = field(default_factory=set)
+    doubled: list[str] = field(default_factory=list)
+    replacing: set[str] = field(default_factory=set)
+    refused: dict[str, str] = field(default_factory=dict)
+    maybe_moved: set[str] = field(default_factory=set)
 
     def code(self, api: Api, scope: tuple[str, str]) -> str:
         return digest([
@@ -106,7 +136,7 @@ class Plan:
             [(log["fp"], log["hash"]) for log in self.create],
             [(old, log["fp"], log["hash"]) for old, log in self.replace],
             self.remove, self.finish, self.food_create, self.food_update, self.food_delete,
-            {key: value["id"] for key, value in self.food_reuse.items()},
+            {key: value["id"] for key, value in self.food_reuse.items()}, sorted(self.edited),
         ], 10)
 
     def writes(self) -> int:
@@ -158,13 +188,30 @@ class Importer:
             if fp:
                 self.by_fp[fp].append(log)
 
+    @cached_property
+    def custom_foods(self) -> list[dict[str, Any]]:
+        return self.api.call("GET", "/foods/custom")["items"]
+
     def owned_ids(self) -> set[str]:
         return {log_id for saved in self.state.logs.values() for log_id in (saved.get("id"), saved.get("old")) if log_id}
 
+    def _unowned(self, fp: str) -> list[dict[str, Any]]:
+        owned = self.owned_ids()
+        return [log for log in self.by_fp.get(fp, []) if log["id"] not in owned]
+
+    def _maybe_ours(self, fp: str, saved: dict[str, Any]) -> list[dict[str, Any]]:
+        """Perhaps our log whose answer was lost, after the user edited it. Copies that existed before we sent it are not."""
+        return [log for log in self._unowned(fp) if log["id"] not in saved.get("others", [])]
+
     def find_sent(self, fp: str, sent: dict[str, Any]) -> dict[str, Any] | None:
         """The log that an unanswered request created, if it did."""
-        owned = self.owned_ids()
-        return next((log for log in self.by_fp.get(fp, []) if log["id"] not in owned and is_what_we_sent(log, sent)), None)
+        return next((log for log in self._unowned(fp) if is_what_we_sent(log, sent)), None)
+
+    def _adopt_lost(self, fp: str, saved: dict[str, Any]) -> dict[str, Any] | None:
+        found = self.find_sent(fp, saved["sent"])
+        if found is None:
+            return None
+        return {name: value for name, value in saved.items() if name != "others"} | {"id": found["id"], "seen": signature(found)}
 
     def in_scope(self, day: str) -> bool:
         return self.scope[0] <= day <= self.scope[1]
@@ -192,11 +239,14 @@ class Importer:
             raise Stop("There are no logs to import between these dates.")
         self.read_server({log["log_date"] for log in scoped})
         plan = Plan()
-        fresh: list[dict[str, Any]] = []
+        unsent = [log for log in logs if log["fp"] not in self.state.logs and not self.by_fp.get(log["fp"])]
         for log in scoped:
-            self._plan_log(log, plan, fresh)
+            self._plan_log(log, plan)
+        for fp, saved in self.state.logs.items():
+            if fp not in self.entries and saved.get("id") is None and (adopted := self._adopt_lost(fp, saved)):
+                plan.adopt[fp] = adopted
         self.state.logs.update(plan.adopt)
-        self._skip_used_days(fresh, plan)
+        self._plan_new_days(unsent, plan)
         self._plan_removals({log["fp"] for log in logs}, plan)
         self._check_catalog([*plan.create, *(log for _old, log in plan.replace)])
         self._plan_foods(foods, logs, plan)
@@ -205,7 +255,7 @@ class Importer:
         plan.create.sort(key=lambda log: (log["log_date"], log["fp"]))
         return plan
 
-    def _plan_log(self, log: dict[str, Any], plan: Plan, fresh: list[dict[str, Any]]) -> None:
+    def _plan_log(self, log: dict[str, Any], plan: Plan) -> None:
         fp, saved = log["fp"], self.state.logs.get(log["fp"])
         if saved is None:
             found = self.find_sent(fp, self._sent(log))
@@ -215,23 +265,20 @@ class Importer:
                 plan.unchanged += 1
             elif self.by_fp.get(fp):
                 plan.differing.append(fp)
-            else:
-                fresh.append(log)
             return
 
         old = self.server_logs.get(saved.get("old") or "")
         current = self.server_logs.get(saved.get("id") or "")
         if saved.get("id") is None:
-            current = self.find_sent(fp, saved["sent"])
-            if current is not None:
-                saved = {**saved, "id": current["id"], "seen": signature(current)}
-                plan.adopt[fp] = saved
+            adopted = self._adopt_lost(fp, saved)
+            if adopted is not None:
+                saved = plan.adopt[fp] = adopted
+                current = self.server_logs[saved["id"]]
+            elif self._maybe_ours(fp, saved):
+                (plan.differing if old is None else plan.doubled).append(fp)
+                return
             elif old is not None:
                 plan.replace.append((old["id"], log))
-                return
-            elif any(copy["id"] not in self.owned_ids() for copy in self.by_fp.get(fp, [])) and not saved.get("old"):
-                # Perhaps our lost log after the user edited it. Sending again could make a second copy.
-                plan.differing.append(fp)
                 return
             else:
                 plan.create.append(log)
@@ -239,7 +286,16 @@ class Importer:
         if old is not None:
             plan.finish.append((fp, old["id"]))
         if current is None:
-            if saved.get("removing") or self.args.resend_deleted:
+            found, copies = self.find_sent(fp, self._sent(log)), self._unowned(fp)
+            if saved.get("removing"):
+                plan.create.append(log)
+            elif found is not None:
+                # The local record is older than what CalCo has, for example restored from a backup.
+                plan.adopt[fp] = self._record(log, found) | {"adopted": True}
+                plan.unchanged += 1
+            elif copies and (self.args.resend_deleted or any(copy["log_date"] == log["log_date"] for copy in copies)):
+                plan.differing.append(fp)
+            elif self.args.resend_deleted:
                 plan.create.append(log)
             else:
                 plan.deleted.append(fp)
@@ -252,33 +308,189 @@ class Importer:
         else:
             plan.replace.append((current["id"], log))
 
-    def _skip_used_days(self, fresh: list[dict[str, Any]], plan: Plan) -> None:
-        """Hold back new entries on days that already have logs this export does not account for."""
-        accounted = [saved for fp, saved in self.state.logs.items() if fp in self.entries or self._replaces_earlier(saved)]
-        ours = {log_id for saved in accounted for log_id in (saved.get("id"), saved.get("old")) if log_id}
-        used = {log["log_date"] for log in self.server_logs.values() if log["id"] not in ours}
-        # Sent from an earlier export whose entry has changed since. The same food would be logged twice.
-        plan.earlier = Counter(
-            saved["date"] for fp, saved in self.state.logs.items() if fp not in self.entries and not self._replaces_earlier(saved)
-        )
-        used |= set(plan.earlier)
+    def _plan_new_days(self, unsent: list[dict[str, Any]], plan: Plan) -> None:
+        """Decide together which new entries are sent and which earlier logs go."""
+        missing = {fp: saved for fp, saved in self.state.logs.items() if fp not in self.entries}
+        stuck = {fp for fp, saved in missing.items() if self._cannot_replace(fp, saved)}
+        first, last = self.export_days
         allowed = set(self.args.add_anyway)
-        for log in fresh:
-            if log["log_date"] in used and log["log_date"] not in allowed and "all" not in allowed:
-                plan.blocked[log["log_date"]] += 1
-            else:
-                plan.create.append(log)
+        # "all" is only about what this export covers, so unlike a named day it is not remembered for the next export.
+        kept = lambda day: day in self.args.keep_both or ("all" in self.args.keep_both and not first <= day <= last)  # noqa: E731
+        remembered = set(self.state.settled_logs)
+        settled = set(self.state.settled_logs)
+        imports = self._unknown_imports()
+        settled |= {log["id"] for log in imports if kept(log["log_date"])}
+        remembered |= {log["id"] for log in imports if log["log_date"] in self.args.keep_both}
+        unknown = [log for log in imports if log["id"] not in settled]
+        sources: list[Source] = []
+        for fp, saved in missing.items():
+            log = self.server_logs.get(saved.get("id") or "") or self.server_logs.get(saved.get("old") or "")
+            if log is not None:
+                if kept(saved["date"]):
+                    settled.add(log["id"])
+                if saved["date"] in self.args.keep_both:
+                    remembered.add(log["id"])
+                if log["id"] not in settled:
+                    sources.append(Source(fp, saved["date"], saved.get("entry"), log))
+        sources += [Source(None, log["log_date"], None, log) for log in unknown]
+        matches = self._same_as_missing(unsent, sources)
 
-    def _replaces_earlier(self, saved: dict[str, Any]) -> bool:
+        asked = set(self.args.remove_earlier)
+        if "all" in asked:
+            # Not the days outside the export: it may simply not cover them.
+            asked = (asked - {"all"}) | {saved["date"] for saved in missing.values() if first <= saved["date"] <= last and self.in_scope(saved["date"])}
+        plan.refused = {day: "it is outside --from and --to" for day in asked if first <= day <= last and not self.in_scope(day)}
+        replacing = asked - plan.refused.keys()
+        unknown_days = Counter(log["log_date"] for log in unknown)
+        while True:
+            goes = {fp for fp, saved in missing.items() if saved["date"] in replacing and fp not in stuck}
+            earlier = Counter(saved["date"] for fp, saved in missing.items() if fp not in goes)
+            ours = {log["id"] for log in imports if log["id"] in settled}
+            still_open = {
+                id(same): [source for source in same if source.fp not in goes] for same in {id(m): m for m in matches.values()}.values()}
+            for fp, saved in self.state.logs.items():
+                if fp in self.entries or fp in goes:
+                    ours |= {saved.get("id"), saved.get("old")}
+            used = {log["log_date"] for log in self.server_logs.values() if log["id"] not in ours}
+            create, held, moved, blocked = [], Counter(), {}, Counter()
+            unsafe: dict[str, str] = {}
+            for log in unsent:
+                day = log["log_date"]
+                open_sources = still_open[id(matches[log["fp"]])] if log["fp"] in matches else []
+                if not self.in_scope(day):
+                    continue
+                if day in earlier or day in unknown_days:
+                    # Not even --add-anyway: that accepts the user's own logs, not a second copy of an imported one.
+                    held[day] += 1
+                    unsafe[day] = "the user edited an imported log there, or it has imported logs that are not in the local record"
+                elif open_sources:
+                    moved[log["fp"]] = open_sources
+                    unsafe[day] = MAYBE_MOVED
+                elif day in used and day not in allowed and "all" not in allowed:
+                    blocked[day] += 1
+                    unsafe[day] = "the user has other logs there. If they want both, use --add-anyway for that day too"
+                else:
+                    create.append(log)
+            unsafe = {day: why for day, why in unsafe.items() if day in replacing}
+            if not unsafe:
+                break
+            plan.refused |= unsafe
+            replacing -= unsafe.keys()
+        plan.create += create
+        plan.earlier, plan.unknown_days, plan.held, plan.moved, plan.blocked = earlier, unknown_days, held, moved, blocked
+        plan.replacing, plan.maybe_moved, plan.settled = replacing, set(matches), remembered
+        plan.stuck = stuck
+        unsettled = {day for day, why in plan.refused.items() if why == MAYBE_MOVED}
+        plan.advice = self._settle_together(unsettled, unsent, matches, stuck) if unsettled else []
+        self._warn_of_loss(create, unsent, matches, goes, plan)
+
+    def _settle_together(
+        self, refused: set[str], unsent: list[dict[str, Any]], matches: dict[str, list[Source]], stuck: set[str]
+    ) -> list[str]:
+        """What to use so that the refused days, and every day their new entries may come from, are settled at once."""
+        needs: dict[str, set[str]] = defaultdict(set)
+        by_hand: set[str] = set()
+        for log in unsent:
+            for source in matches.get(log["fp"], []):
+                needs[log["log_date"]].add(source.day)
+                if source.fp is None or source.fp in stuck:
+                    by_hand.add(source.day)
+        days, queue = set(refused), list(refused)
+        while queue:
+            found = needs[queue.pop()] - days
+            days |= found
+            queue += found
+        first, last = self.export_days
+        outside = {day for day in days if not first <= day <= last}
+        by_hand &= days - outside
+        inside = sorted(days - outside - by_hand | refused)
+        flags = " ".join(f"--remove-earlier {day}" for day in inside) if len(inside) <= 31 else "--remove-earlier all"
+        advice = []
+        if by_hand:
+            advice.append(f"First settle {shorten(sorted(by_hand))}, where the user edited the imported log or the local record lacks it: "
+                          "they delete it in CalCo, or, if it was eaten then too, add --keep-both with that day")
+        advice.append(f"If this export is right about all these days, use them together: {flags}" + (" --keep-both all" if outside else ""))
+        if outside:
+            advice.append(f"--keep-both all leaves the days this export does not cover as they are: {shorten(sorted(outside))}. Only if food "
+                          "was moved or deleted on such a day, use --remove-earlier with that day instead; it removes ALL its imported logs")
+        return advice
+
+    def _warn_of_loss(
+        self, create: list[dict[str, Any]], unsent: list[dict[str, Any]], matches: dict[str, list[Source]], goes: set[str], plan: Plan
+    ) -> None:
+        """A removed log may have moved to a day where it is not added now."""
+        added = {log["fp"] for log in create}
+        targets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for log in unsent:
+            for source in matches.get(log["fp"], []):
+                if source.fp in goes:
+                    targets[source.fp].append(log)
+        for fp, logs in targets.items():
+            if not any(log["fp"] in added for log in logs):
+                days = sorted({log["log_date"] for log in logs})
+                plan.not_added.append(f"{self.state.logs[fp]['date']}: {self.entries[logs[0]['fp']]['name']}, perhaps moved to {shorten(days)}")
+
+    def _cannot_replace(self, fp: str, saved: dict[str, Any]) -> bool:
         current = self.server_logs.get(saved.get("id") or "")
-        untouched = current is None or signature(current) == saved["seen"]
-        return saved["date"] in self.args.remove_earlier and untouched
+        if current is not None:
+            return signature(current) != saved["seen"]
+        if saved.get("id") is None:
+            return bool(self._maybe_ours(fp, saved))
+        return any(log["log_date"] == saved["date"] for log in self._unowned(fp))
+
+    def _unknown_imports(self) -> list[dict[str, Any]]:
+        """Imported logs that neither this export nor the local record explains, for example after the record was lost."""
+        owned = self.owned_ids()
+        return [
+            log for fp, logs in self.by_fp.items() if fp not in self.entries for log in logs
+            if log["id"] not in owned and self.state.logs.get(fp, {}).get("id") not in self.server_logs]
+
+    def _same_as_missing(self, unsent: list[dict[str, Any]], sources: list[Source]) -> dict[str, list[Source]]:
+        """For each new entry, every imported log of the same food and amount that this export lacks.
+
+        Its date may have been corrected in MFP. Which one it was cannot be known, so the user settles them all.
+        """
+        # An entry that an earlier export already had did not move, even if it was never sent.
+        known = set(self.state.known_entries)
+        by_shape: dict[Any, list[Source]] = defaultdict(list)
+        for source in sources:
+            for shape in [tuple(source.entry)] if source.entry else self._server_shapes(source.log):
+                by_shape[shape].append(source)
+        combined: dict[Any, list[Source]] = {}
+        found = {}
+        for log in unsent:
+            if log["fp"] in known:
+                continue
+            shapes = (tuple(self._entry(log)), *self._shapes(log))
+            if shapes not in combined:
+                combined[shapes] = list(dict.fromkeys(source for shape in shapes for source in by_shape.get(shape, [])))
+            if combined[shapes]:
+                found[log["fp"]] = combined[shapes]
+        return found
+
+    def _entry(self, log: dict[str, Any]) -> list[str]:
+        # Not the key: it includes the brand, which can be missing in one export and present in the next.
+        entry = self.entries[log["fp"]]
+        return [norm(entry["name"]), entry["unit"], entry["amount"]]
+
+    def _shapes(self, log: dict[str, Any]) -> list[tuple[Any, ...]]:
+        """For logs without a local record. Names too, not only ids: a newer export can change a custom food's average."""
+        sent = self._sent(log)["signature"]
+        kind, _, key = log["ref"].partition(":")
+        name = log["name"] if kind == "adhoc" else self.foods[key]["name"] if kind == "custom" else None
+        shapes = [("id", sent[3], *sent[4:6])] if kind != "adhoc" and sent[3] else []
+        return shapes + ([("name", norm(name), *sent[4:6])] if name is not None else [])
+
+    @staticmethod
+    def _server_shapes(server_log: dict[str, Any]) -> list[tuple[Any, ...]]:
+        item, quantity = server_log["item"], signature(server_log)[4:6]
+        return [("id", item.get("id"), *quantity), ("name", norm(item["name"]), *quantity)]
 
     def _plan_removals(self, wanted: set[str], plan: Plan) -> None:
         for fp, saved in self.state.logs.items():
-            if fp in wanted or not self.in_scope(saved["date"]):
+            if fp in wanted:
                 continue
-            if fp not in self.entries and saved["date"] not in self.args.remove_earlier:
+            if saved["date"] not in plan.replacing if fp not in self.entries else not self.in_scope(saved["date"]):
                 continue
             found = {log_id for log_id in (saved.get("id"), saved.get("old")) if log_id in self.server_logs}
             if not saved.get("id"):
@@ -312,7 +524,6 @@ class Importer:
         changing = [*plan.create, *(log for _old, log in plan.replace)]
         needed = {log["ref"].removeprefix("custom:") for log in changing if log["ref"].startswith("custom:")}
         reuse = dict(self._pairs(self.args.reuse_food))
-        everyone: list[dict[str, Any]] | None = None
         questions: list[str] = []
         for key in sorted(needed):
             food, saved = foods[key], self.state.foods.get(key, {})
@@ -326,12 +537,17 @@ class Importer:
                         what = "deleted" if product is None else "given other nutrients or servings"
                         questions.append(f"{key}: its custom food was {what} in CalCo. Create a new one? --create-food {key}")
                 elif saved["hash"] != food_hash:
-                    if saved["status"] == "created":
+                    reused = saved["status"] != "created"
+                    if not reused and not self._changed_in_calco(product, saved, food):
                         plan.food_update[key] = food
+                    elif key in self.args.create_food:
+                        plan.food_create[key] = food
                     else:
+                        why = ("it uses an existing food that this import may not change" if reused
+                               else "its custom food was changed in CalCo since the import, so it is not overwritten")
                         questions.append(
-                            f"{key}: it uses an existing food that this import may not change. "
-                            "Undo the change in decisions.csv, or create a separate food with a new name"
+                            f"{key}: {why}. Your correction, or a newer export, gives it other values. Keep that food and create "
+                            f"a separate one with --create-food {key}, preferably after giving it a new food_name"
                         )
                 continue
             if key in reuse:
@@ -340,21 +556,25 @@ class Importer:
                     raise Stop(f"--reuse-food {key}: that food does not exist or has a different name or nutrients.")
                 plan.food_reuse[key] = {"id": product["id"], "status": "reused", "hash": food_hash, "food": food}
                 continue
+            twins = [p for p in self.custom_foods if norm(p["name"]) == norm(food["name"]) and norm(p["brand"]) == norm(food["brand"])]
+            unconfirmed = saved.get("status") == "creating"
             if key in self.args.create_food:
-                plan.food_create[key] = food
-                continue
-            if everyone is None:
-                everyone = self.api.call("GET", "/foods/custom")["items"]
-            twins = [p for p in everyone if norm(p["name"]) == norm(food["name"]) and norm(p["brand"]) == norm(food["brand"])]
+                # The same command may be repeated after a lost answer, when the food it asks for already exists.
+                twins = [twin for twin in twins if unconfirmed and same_food(twin, food)]
             if not twins:
                 plan.food_create[key] = food
                 continue
             for twin in twins:
                 same = same_food(twin, food)
-                choice = f"reuse it with --reuse-food {key}={twin['id']}, or " if same else ""
+                reuse_it = f"reuse it with --reuse-food {key}={twin['id']}, "
+                create = f"create another with --create-food {key}"
+                if same and unconfirmed:
+                    choice = f"{reuse_it}because an earlier run probably created it"
+                else:
+                    choice = f"{reuse_it}or {create}" if same else create
                 questions.append(
                     f"{key}: CalCo already has a custom food '{twin['name']}' from {twin['created_at'][:10]} with "
-                    f"{'the same' if same else 'different'} nutrients. {choice}create another with --create-food {key}"
+                    f"{'the same' if same else 'different'} nutrients. {choice}"
                 )
         if questions:
             raise Stop("Ask the user about these custom foods first. Nothing was sent.\n  " + "\n  ".join(questions))
@@ -364,17 +584,34 @@ class Importer:
         still_used |= {saved["food"] for fp, saved in self.state.logs.items() if saved.get("food") and fp not in going}
         self._plan_food_deletes([key for key in self.state.foods if key not in still_used], plan)
 
+    @staticmethod
+    def _changed_in_calco(product: dict[str, Any], saved: dict[str, Any], food: dict[str, Any]) -> bool:
+        """Whether _update_food would refuse, so that the dry run can say so before anything is sent."""
+        if same_food(product, food):
+            return False
+        return not same_food(product, saved["food"]) or saved.get("updated_at") not in (None, product["updated_at"])
+
     def _plan_food_deletes(self, keys: list[str], plan: Plan) -> None:
-        """Delete only foods this import created, and only if the user has not logged them too."""
+        """Delete only foods this import created, and only if nothing else uses them."""
+        # Two keys can share one food after --reuse-food.
+        staying = {saved.get("id") for key, saved in self.state.foods.items() if key not in keys}
+        staying |= {saved["id"] for saved in plan.food_reuse.values()}
         owned = self.owned_ids()
         others = {log["item"].get("id") for log in self.server_logs.values() if log["id"] not in owned}
         for key in keys:
             saved = self.state.foods[key]
             if not saved.get("id"):
+                # Only reported: a matching food may just as well be another user's.
+                if any(same_food(product, saved["food"]) for product in self.custom_foods):
+                    plan.food_unconfirmed.append(key)
+                continue
+            if saved["id"] in staying:
                 continue
             if saved["status"] == "created" and saved["id"] not in others:
                 plan.food_delete[key] = saved["id"]
-            else:
+        for key in keys:
+            saved = self.state.foods[key]
+            if saved.get("id") and saved["id"] not in staying and saved["id"] not in plan.food_delete.values():
                 plan.food_keep.append(saved["food"]["name"])
 
     @staticmethod
@@ -401,6 +638,7 @@ class Importer:
 
     def _record(self, log: dict[str, Any], server_log: dict[str, Any] | None) -> dict[str, Any]:
         record: dict[str, Any] = {"id": None, "hash": log["hash"], "date": log["log_date"], "sent": self._sent(log)}
+        record["entry"] = self._entry(log)
         if log["ref"].startswith("custom:"):
             record["food"] = log["ref"].removeprefix("custom:")
         if server_log is not None:
@@ -409,14 +647,30 @@ class Importer:
 
     def commit(self, plan: Plan) -> None:
         self.state.foods.update(plan.food_reuse)
+        self.state.known_entries[:] = sorted({*self.state.known_entries, *self.entries} - plan.maybe_moved)
+        self.state.settled_logs[:] = sorted(plan.settled)
         self.state.save()
         for key, food in plan.food_create.items():
+            before = self.state.foods.get(key)
+            retired = before is not None and before.get("id") and before["status"] == "created"
+            if retired:
+                self.state.retired_foods.append(before)
             self.state.foods[key] = {"id": None, "status": "creating", "hash": digest(food), "food": food}
             self.state.save()
             try:
                 food_id = self.api.call("POST", "/foods/custom", food)["id"]
             except Uncertain as error:
                 raise Stop(f"{error}\nThe custom food {key} may or may not exist now. Run the dry run again; it will check.") from None
+            except ApiError:
+                # Refused, so no food exists.
+                if before is None:
+                    self.state.foods.pop(key)
+                else:
+                    self.state.foods[key] = before
+                if retired:
+                    self.state.retired_foods.pop()
+                self.state.save()
+                raise
             self.state.foods[key] = {"id": food_id, "status": "created", "hash": digest(food), "food": food}
             self.state.save()
             self._remember_version(key)
@@ -469,6 +723,9 @@ class Importer:
                 saved[name] = None
         if not saved.get("id") and not saved.get("old"):
             self.state.logs.pop(fp)
+            if fp in self.state.known_entries:
+                # If a later export has it again, its date may have been corrected back.
+                self.state.known_entries.remove(fp)
         self.state.save()
 
     def _remember_version(self, key: str) -> None:
@@ -495,7 +752,8 @@ class Importer:
         for batch in batches:
             before = {log["fp"]: self.state.logs.get(log["fp"]) for log in batch}
             for log in batch:
-                self.state.logs[log["fp"]] = self._record(log, None) | self._old(log, old_ids)
+                self.state.logs[log["fp"]] = self._record(log, None) | self._old(log, old_ids) | {
+                    "others": [copy["id"] for copy in self._unowned(log["fp"])]}
             self.state.save()
             try:
                 if batch[0]["ref"] == "adhoc":
@@ -589,6 +847,10 @@ class Importer:
         self._plan_food_deletes(list(self.state.foods), plan)
         known = {saved["food"] for saved in self.state.logs.values() if saved.get("food")} - self.state.foods.keys()
         plan.food_keep += sorted(known)
+        for food in self.state.retired_foods:
+            product = self.api.find(f"/foods/{food['id']}")
+            if product is not None:
+                plan.food_keep.append(product["name"])
         owned = self.owned_ids()
         plan.copies = sum(log["id"] not in owned for copies in self.by_fp.values() for log in copies)
         return plan
@@ -601,7 +863,11 @@ class Importer:
             self.state.foods.pop(key)
             self.state.save()
         self.state.logs.clear()
-        self.state.foods.clear()
+        self.state.retired_foods.clear()
+        self.state.known_entries.clear()
+        self.state.settled_logs.clear()
+        for key in self.state.foods.keys() - set(plan.food_unconfirmed):
+            self.state.foods.pop(key)
         self.state.save()
 
     # --- output ----------------------------------------------------------
@@ -645,7 +911,10 @@ def listing(title: str, fps: list[str], importer: Importer) -> None:
             if entry:
                 print(f"  - {entry['date']} {entry['meal']}: {entry['name']}")
             else:
-                print(f"  - {importer.state.logs[fp]['date']}: an entry that is no longer in the export")
+                saved = importer.state.logs[fp]
+                log = importer.server_logs.get(saved.get("id") or "") or importer.server_logs.get(saved.get("old") or "")
+                name = log["item"]["name"] if log else "an entry"
+                print(f"  - {saved['date']}: {name}, no longer in the export")
         if len(fps) > 10:
             print(f"  ... and {len(fps) - 10} more")
 
@@ -656,8 +925,12 @@ def show_foods(plan: Plan, importer: Importer) -> None:
         for key in plan.food_delete:
             print(f"  - {importer.state.foods[key]['food']['name']}")
     if plan.food_keep:
-        print("Custom foods that stay, because this import did not create them or the user logged them too: "
+        print("Custom foods that stay, because this import did not create them, or the user changed or logged them: "
               + ", ".join(plan.food_keep))
+    if plan.food_unconfirmed:
+        names = ", ".join(importer.state.foods[key]["food"]["name"] for key in plan.food_unconfirmed)
+        print("Custom foods that an interrupted run may have left behind. CalCo has a food with the same name and nutrients, "
+              f"visible to every user. If the user does not want it, they can delete it in CalCo: {names}")
     if plan.copies:
         print(f"Logs with an import note that this import did not send, such as copies made in CalCo; left alone: {plan.copies}")
 
@@ -666,7 +939,7 @@ def show(plan: Plan, importer: Importer) -> None:
     print(f"Days: {importer.scope[0]} to {importer.scope[1]}")
     print(f"Logs to add: {len(plan.create)}")
     listing("Logs to replace, because a decision changed", [log["fp"] for _old, log in plan.replace], importer)
-    listing("Logs to remove, because a decision changed", [fp for fp, _id in plan.remove], importer)
+    listing("Logs to remove, because a decision changed or --remove-earlier was used", [fp for fp, _id in plan.remove], importer)
     print(f"Already in CalCo: {plan.unchanged}")
     for title, foods in (
         ("Custom foods to create, visible to EVERY CalCo user", plan.food_create),
@@ -682,12 +955,46 @@ def show(plan: Plan, importer: Importer) -> None:
     listing("Changed by the user in CalCo, left alone", plan.edited, importer)
     listing("Deleted by the user in CalCo, not sent again", plan.deleted, importer)
     listing("Already in CalCo with other values, left alone", plan.differing, importer)
+    listing("An interrupted run may have left two logs in CalCo for each of these, the older one and one the user has since "
+            "edited. Nothing is sent; ask the user to delete the one they don't want", plan.doubled, importer)
+    if plan.refused:
+        print("--remove-earlier was NOT applied to:")
+        for day, why in sorted(plan.refused.items())[:15]:
+            print(f"  - {day}: {why}")
+        if len(plan.refused) > 15:
+            print(f"  ... and {len(plan.refused) - 15} more days")
+        for line in plan.advice:
+            print(f"  {line}")
+        print("  If the user edited an imported log on such a day, they must delete it in CalCo first")
+    if plan.not_added:
+        print(f"To be removed, while an entry it may have become is NOT added in this run: {len(plan.not_added)}")
+        for line in plan.not_added[:15]:
+            print(f"  - {line}")
+    if plan.moved:
+        print(f"Held back, because imported logs of the same food and amount are missing from this export, so the date may "
+              f"have been corrected: {len(plan.moved)}")
+        for fp, sources in list(plan.moved.items())[:15]:
+            days = shorten(sorted({source.day for source in sources}))
+            print(f"  - {importer.entries[fp]['date']}: {importer.entries[fp]['name']}, imported on {days}")
+        days = {source.day: source.fp is None or source.fp in plan.stuck for sources in plan.moved.values() for source in sources}
+        print(f"  They wait until each of these {len(days)} imported days is settled:")
+        for day, by_hand in sorted(days.items())[:15]:
+            print(f"  - {day}" + (": only the user can remove that log, by deleting it in CalCo" if by_hand else ""))
+        print("  If the food was moved or deleted in MFP: --remove-earlier with the imported day. If it was eaten then too: "
+              "--keep-both with the imported day. If this export just doesn't reach back to the imported days: --keep-both all, "
+              "which covers only days outside it")
+    if plan.unknown_days:
+        print(f"Days with imported logs that neither this export nor the local record knows: {len(plan.unknown_days)}")
+        for day in sorted(plan.unknown_days)[:15]:
+            print(f"  - {day}: {plan.unknown_days[day]} logs, {plan.held[day]} new entries held back")
+        print("  Restore import-state.json if there is a backup, or ask the user to compare the day and delete the old logs in "
+              "CalCo. If the new entries are really different food: --keep-both with that day")
     if plan.earlier:
         print(f"Imported from an earlier export, but missing or changed in this one: {sum(plan.earlier.values())} logs")
         for day, count in sorted(plan.earlier.items())[:15]:
-            print(f"  - {day}: {count} logs")
+            print(f"  - {day}: {count} logs, {plan.held[day]} new entries held back")
         print("  They stay, and new entries on those days are held back. To use this export for such a day instead: "
-              "--remove-earlier DATE")
+              "--remove-earlier DATE (or 'all' for every day within this export)")
     if plan.blocked:
         print(f"Skipped, because the day already has other logs: {sum(plan.blocked.values())} logs on {len(plan.blocked)} days")
         for day, count in sorted(plan.blocked.items())[:15]:
@@ -701,9 +1008,15 @@ def show(plan: Plan, importer: Importer) -> None:
 def lock(api: Api) -> Iterator[None]:
     """One import at a time per server, whichever work folder it uses."""
     user = getattr(os, "getuid", lambda: 0)()
-    path = Path(tempfile.gettempdir()) / f"calco-mfp-import-{user}-{digest(api.server)}.lock"
+    # Not the temporary folder: each `nix develop` shell has its own.
+    path = Path.home() / ".cache" / "calco-mfp-import" / f"{user}-{digest(api.server)}.lock"
     busy = Stop("Another import to this server is running. Wait for it to finish.")
-    with path.open("a+") as handle:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a+")
+    except OSError as error:
+        raise Stop(f"Cannot write {path}, which stops two imports from running at once ({error.strerror}). Allow writing there.") from None
+    with handle:
         try:
             if os.name == "nt":
                 import msvcrt
@@ -736,11 +1049,15 @@ def main() -> None:
     parser.add_argument("--add-anyway", action="append", default=[], metavar="DATE", help="import a day that has other logs")
     parser.add_argument("--remove-earlier", action="append", default=[], metavar="DATE",
                         help="replace this day's logs from an earlier export with this export's")
+    parser.add_argument("--keep-both", action="append", default=[], metavar="DATE",
+                        help="('all': every day outside this export) logs imported on this day stay, and new entries elsewhere are not copies of them")
     parser.add_argument("--resend-deleted", action="store_true", help="bring back imported logs the user deleted")
     parser.add_argument("--create-food", action="append", default=[], metavar="KEY")
     parser.add_argument("--reuse-food", action="append", default=[], metavar="KEY=FOOD_ID")
     parser.add_argument("--new-key", action="store_true", help="this is a new key for the same account")
     args = parser.parse_args()
+    if args.undo and (args.start or args.end):
+        raise Stop("--undo removes the whole import, so it can't be combined with --from or --to. Nothing was sent.")
 
     work = work_dir(args.work)
     api = Api.from_env()
