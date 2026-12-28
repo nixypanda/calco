@@ -468,6 +468,7 @@ stat theme =
         , Element.spacing space2
         , Element.padding space12
         , Background.color theme.inset
+        , Border.rounded radiusControl
         , skeletonRegion
         , testId "stat"
         ]

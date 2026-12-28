@@ -754,13 +754,13 @@ hiInTranslations tid =
             "श्रेणी जोड़ें"
 
         TidFoodEditorAddNutrient ->
-            "+ पोषक तत्व जोड़ें"
+            "पोषक तत्व जोड़ें"
 
         TidFoodEditorAddRowHint ->
             "सहेजने के लिए कैलोरी और मैक्रो (प्रति 100g) दर्ज करें।"
 
         TidFoodEditorAddServing ->
-            "+ सर्विंग जोड़ें"
+            "सर्विंग जोड़ें"
 
         TidFoodEditorAmountForPortion ->
             "इस हिस्से के लिए मात्रा"
@@ -1132,7 +1132,7 @@ hiInTranslations tid =
             "लॉग इन करें"
 
         TidMealAddComponent ->
-            "+ घटक जोड़ें"
+            "घटक जोड़ें"
 
         TidMealComponentRequired ->
             "चुने गए उत्पाद वाला कम से कम एक घटक आवश्यक है"
@@ -1153,7 +1153,7 @@ hiInTranslations tid =
             "भोजन हटाएँ?"
 
         TidMealListCreate ->
-            "+ भोजन बनाएँ"
+            "भोजन बनाएँ"
 
         TidMealNotes ->
             "नोट्स"
@@ -1627,7 +1627,7 @@ hiInTranslations tid =
             hole0 ++ " (" ++ hole1 ++ ")"
 
         TidUsersCreateUser ->
-            "+ उपयोगकर्ता बनाएँ"
+            "उपयोगकर्ता बनाएँ"
 
         TidUsersCredentials ->
             "क्रेडेंशियल"

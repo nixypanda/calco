@@ -30,7 +30,6 @@ import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
-import Ui.Icon as Icon
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
@@ -388,10 +387,11 @@ nextProductNameRequest completedId loaded =
 componentNameView : Theme -> LoadedModel -> String -> Element Msg
 componentNameView theme loaded id =
     if ItemNameLookup.isLoaded (ItemNameLookup.productRef id) loaded.productNames then
-        Element.el [ Typography.body, Font.color theme.text ]
-            (Element.text
+        Element.paragraph
+            [ Typography.body, Font.color theme.text, UiCommon.uiClass "ui-text-wrap" ]
+            [ Element.text
                 (ItemNameLookup.nameFor "" (ItemNameLookup.productRef id) loaded.productNames)
-            )
+            ]
 
     else
         Skeleton.bar theme
@@ -576,27 +576,13 @@ view env model =
     UiPage.pageContainer
         (case model of
             Loaded loaded ->
-                [ Surface.section env.theme
-                    { header = Just (headerView env model)
-                    , body =
-                        [ case loaded.meal.notes of
-                            Just notes ->
-                                Typography.mutedParagraph env.theme notes
-
-                            Nothing ->
-                                Element.none
-                        ]
-                    , footer = Nothing
-                    }
+                [ headerView env
+                , nameCard env loaded.meal
                 , loadedView env loaded
                 ]
 
             LoadFailed failed ->
-                [ Surface.section env.theme
-                    { header = Just (headerView env model)
-                    , body = []
-                    , footer = Nothing
-                    }
+                [ headerView env
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
@@ -608,7 +594,8 @@ view env model =
                 ]
 
             Loading _ ->
-                [ Skeleton.busy
+                [ headerView env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
@@ -625,60 +612,38 @@ modalView env model =
             Nothing
 
 
-headerView : Env -> Model -> Element Msg
-headerView env model =
-    case model of
-        Loaded loaded ->
-            UiPage.pageHeader env.theme
-                { leading =
-                    Just
-                        (Element.row [ Element.spacing DesignTokens.space8 ]
-                            [ backButton env
-                            , loaded.meal.nutritionSummary
-                                |> Maybe.map
-                                    (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
-                                |> Maybe.withDefault Element.none
-                            ]
-                        )
-                , title = responsiveTitle env loaded.meal.name
-                , subtitle = Nothing
-                , actions = []
-                }
-
-        _ ->
-            UiPage.pageHeader env.theme
-                { leading = Just (backButton env)
-                , title =
-                    if UiCommon.isSmall env.device then
-                        Element.none
-
-                    else
-                        Typography.pageTitle env.theme (I18n.t env.language TidTitleMeal)
-                , subtitle = Nothing
-                , actions = []
-                }
+headerView : Env -> Element Msg
+headerView env =
+    UiPage.titledHeader env
+        { back = Just { title = I18n.t env.language TidNavBack, onPress = BackClicked }
+        , title = I18n.t env.language TidTitleMeal
+        , actions = []
+        }
 
 
-{-| The Phone top bar already names the page, so the meal name drops to the
-section level there instead of a second h1.
--}
-responsiveTitle : Env -> String -> Element msg
-responsiveTitle env title =
-    if UiCommon.isSmall env.device then
-        Typography.sectionTitle env.theme title
+nameCard : Env -> Meal -> Element msg
+nameCard env meal =
+    Surface.section env.theme
+        { header =
+            Just
+                (UiPage.pageHeader env.theme
+                    { leading =
+                        meal.nutritionSummary
+                            |> Maybe.map
+                                (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
+                    , title = Typography.truncatedHeader env.theme meal.name
+                    , subtitle = Nothing
+                    , actions = []
+                    }
+                )
+        , body =
+            case meal.notes of
+                Just notes ->
+                    [ Typography.mutedParagraph env.theme notes ]
 
-    else
-        Typography.pageTitle env.theme title
-
-
-backButton : Env -> Element Msg
-backButton env =
-    Button.iconButton env.device
-        env.theme
-        { icon = Icon.ChevronLeft
-        , title = I18n.t env.language TidNavBack
-        , onPress = Just BackClicked
-        , tone = Button.Primary
+                Nothing ->
+                    []
+        , footer = Nothing
         }
 
 
@@ -737,7 +702,11 @@ componentView env loaded component =
             ]
             macroDot
         , Element.column
-            [ Element.width Element.fill, Element.spacing DesignTokens.space4, Element.alignTop ]
+            [ Element.width Element.fill
+            , Element.spacing DesignTokens.space4
+            , Element.alignTop
+            , UiCommon.minWidthZero
+            ]
             [ componentNameView env.theme loaded component.item.id
             , Element.el [ Font.color env.theme.muted ] (Element.text quantityText)
             ]
@@ -751,7 +720,7 @@ nutritionView env loaded =
         input =
             nutritionInput loaded.nutrition
     in
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ Surface.formSection env.theme
             (I18n.t env.language TidFoodShowPortion)
             [ View.QuantityInput.dropdown env
@@ -803,10 +772,10 @@ deleteModalView env loaded =
 {-| The page body below `UiPage.pageContainer`. `Page.bootstrapView` calls the
 same function, so the date-gate and page-local loading frames cannot drift.
 
-The header body is `Element.none`, mirroring the loaded page when the meal has no
-notes. A meal with notes grows the body by paragraph lines, which pushes the
-components section down; notes are variable content, so the components section
-top is only asserted for a no-notes seed.
+The name card has no body, mirroring the loaded page when the meal has no notes.
+A meal with notes grows the body by paragraph lines, which pushes the components
+section down; notes are variable content, so the components section top is only
+asserted for a no-notes seed.
 
 -}
 skeletonView : Env -> Element msg
@@ -817,7 +786,7 @@ skeletonView env =
         ]
         [ Surface.section env.theme
             { header = Just (headerSkeleton env.theme)
-            , body = [ Element.none ]
+            , body = []
             , footer = Nothing
             }
         , Surface.section env.theme
@@ -832,7 +801,7 @@ skeletonView env =
             , footer = Nothing
             }
         , Element.column
-            [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+            [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
             [ Surface.formSection env.theme
                 (I18n.t env.language TidFoodShowPortion)
                 [ View.QuantityInput.dropdownSkeleton env.theme ]
@@ -842,7 +811,7 @@ skeletonView env =
         ]
 
 
-{-| Mirrors `headerView`: a 4x24 macro dot and a 23px title line
+{-| Mirrors `nameCard`: a 4x24 macro dot and a 23px title line
 (`Typography.truncatedHeader` measures 23px for its 22px paragraph). The loaded
 header has no subtitle or actions. The dot is data-derived in the loaded page
 (only shown when a nutrition summary exists); the skeleton renders the common

@@ -170,7 +170,8 @@ bodyView env model =
                         ]
 
                     else
-                        List.intersperse (Surface.hairline env.theme) (List.map (mealRow env) meals)
+                        List.intersperse (Surface.hairline env.theme)
+                            (List.map (mealRow env { reservesDot = List.any hasDot meals }) meals)
                 , footer = Nothing
                 }
 
@@ -183,16 +184,26 @@ bodyView env model =
                 [ skeletonView env ]
 
 
-mealRow : Env -> Meal -> Element Msg
-mealRow env meal =
+hasDot : Meal -> Bool
+hasDot meal =
+    meal.nutritionSummary /= Nothing
+
+
+mealRow : Env -> { reservesDot : Bool } -> Meal -> Element Msg
+mealRow env { reservesDot } meal =
     let
         macroDot : List (Element Msg)
         macroDot =
-            Maybe.withDefault []
-                (Maybe.map
-                    (List.singleton << View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
-                    meal.nutritionSummary
-                )
+            case meal.nutritionSummary of
+                Just summary ->
+                    [ View.Nutrients.macroDot env (Nutrition.summaryToNutrients summary) ]
+
+                Nothing ->
+                    if reservesDot then
+                        [ Element.none ]
+
+                    else
+                        []
     in
     Surface.listRow
         { onSelect = OpenMealClicked meal.id

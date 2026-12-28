@@ -174,7 +174,7 @@ authBar env session themeMenu onLang =
     Element.row (barAttrs env)
         ([ brandImage
          , Element.el [ Element.width Element.fill, Element.clip ]
-            (Typography.pageTitle env.theme "CalCo")
+            (Typography.screenTitle env.theme "CalCo")
          ]
             ++ (if offersLanguageSwitch session then
                     [ languageToggle env onLang ]

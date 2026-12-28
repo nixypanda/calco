@@ -361,7 +361,7 @@ updateFormField msg form =
 
 viewFormFields : Env -> (FormFieldMsg -> msg) -> FormFields -> Element msg
 viewFormFields env toMsg form =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ Surface.formSection env.theme
             (I18n.t env.language TidFoodEditorBasicInfo)
             [ UiInput.input env.theme
@@ -423,7 +423,7 @@ cannot nest status regions.
 -}
 skeletonView : Env -> Element msg
 skeletonView env =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ Surface.formSection env.theme
             (I18n.t env.language TidFoodEditorBasicInfo)
             [ Skeleton.field env.theme { labelWidth = Element.px 80 }
@@ -467,7 +467,7 @@ componentRowSkeleton theme =
             ]
             [ Skeleton.field theme { labelWidth = Element.px 80 }
             , Skeleton.selectField theme { labelWidth = Element.px 80 }
-            , Element.el [ Element.centerY ] (Skeleton.icon theme)
+            , Element.el [ Element.alignBottom ] (Skeleton.icon theme)
             ]
         ]
 
@@ -777,7 +777,7 @@ componentRowView env toMsg units row =
                 , isOpen = row.unitOpen
                 , onToggle = toMsg (ComponentUnitToggled row.rowId)
                 }
-            , Element.el [ Element.centerY ]
+            , Element.el [ Element.alignBottom ]
                 (Button.iconButton env.device
                     env.theme
                     { icon = Icon.Close
