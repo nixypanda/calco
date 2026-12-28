@@ -74,6 +74,10 @@ final class FoodEditorTests {
             $0.nutrientEditor = NutrientEditorState(
                 definitions: LibraryTestFixtures.definitions, initial: loadedFood?.nutrientsPer100g ?? [],
             )
+            if loadedFood != nil {
+                let saved = $0.formValues()
+                $0.savedValues = saved
+            }
         }
     }
 

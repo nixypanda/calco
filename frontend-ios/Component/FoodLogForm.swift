@@ -4,6 +4,7 @@ import SwiftUI
 enum LogFormValidationError: Equatable, Sendable {
     case amountRequired
     case amountInvalid
+    case amountTooLarge
 }
 
 /// Strictly bounded positive decimal input shared by the log form, builders,
@@ -13,12 +14,17 @@ enum LogFormValidationError: Equatable, Sendable {
 func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     guard let value = CatalogDecimal.parseNonNegative(raw),
           value > 0,
-          value <= Decimal(1_000_000),
+          value <= CatalogDecimal.maximumQuantity,
           !hasMoreThanSixFractionDigits(value)
     else {
         return nil
     }
     return value
+}
+
+func exceedsMaximumQuantity(_ raw: String) -> Bool {
+    guard let value = CatalogDecimal.parseNonNegative(raw) else { return false }
+    return value > CatalogDecimal.maximumQuantity
 }
 
 /// The server only reads a decimal point; some keypads type a comma.
@@ -77,6 +83,7 @@ extension LogFormValidationError {
         switch self {
         case .amountRequired: String(localized: "foodDetail.error.amountRequired")
         case .amountInvalid: String(localized: "foodDetail.error.amountInvalid")
+        case .amountTooLarge: String(localized: "amount.error.tooLarge")
         }
     }
 }
@@ -85,6 +92,9 @@ func validateLogAmount(_ amount: String) -> LogFormValidationError? {
     let trimmed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty {
         return .amountRequired
+    }
+    if exceedsMaximumQuantity(trimmed) {
+        return .amountTooLarge
     }
     guard parsePositiveLogAmount(trimmed) != nil else {
         return .amountInvalid
@@ -122,6 +132,7 @@ struct FoodLogForm: View {
 
     @SwiftUI.State private var amountSelection: TextSelection?
     @SwiftUI.State private var typedAmount: String?
+    @SwiftUI.State private var focusTapDeadline: Date?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Focused editing shows the raw stored string; unfocused shows the
@@ -223,7 +234,22 @@ struct FoodLogForm: View {
         .onChange(of: amountFocused) { _, isFocused in
             if isFocused, typedAmount != amount {
                 selectAmount()
+                // iPhone focuses the field by itself, so an early tap there
+                // is a deliberate caret. An iPad sheet has a compact size
+                // class, so that can't tell them apart.
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    focusTapDeadline = Date.now.addingTimeInterval(1.5)
+                }
             }
+        }
+        // On iPad, a tap beside the digits focuses the field and then moves
+        // the caret almost a second later, dropping the selection. A caret
+        // placed after the deadline is the user's own.
+        .onChange(of: amountSelection) { _, selection in
+            guard let focusTapDeadline, Date.now < focusTapDeadline,
+                  amountFocused, typedAmount != amount, selection?.isInsertion == true
+            else { return }
+            selectAmount()
         }
         .onChange(of: amount) { _, newAmount in
             if amountFocused, typedAmount != newAmount {

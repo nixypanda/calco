@@ -473,9 +473,13 @@ final class FoodLogCreateTests {
             ("33.3333333", false), ("1.1234567", false),
             ("1.500", true), ("", false), ("0", false), ("-1", false),
             ("abc", false), ("1.2.3", false), ("NaN", false), ("Infinity", false),
+            ("1000000", true), ("1000000.000001", false),
         ] {
             #expect((validateLogAmount(value) == nil) == isValid, Comment(rawValue: value))
         }
+
+        #expect(validateLogAmount("1000001") == .amountTooLarge)
+        #expect(validateLogAmount("0") == .amountInvalid)
 
         let service = DetailServiceFake()
         let store = makeStore(service: service)

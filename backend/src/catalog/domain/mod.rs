@@ -1,4 +1,5 @@
 pub mod calculation;
+pub mod limits;
 pub mod nutrient_codes;
 pub mod nutrient_order;
 pub mod search_ranking;
@@ -15,6 +16,9 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
+use crate::catalog::domain::limits::{
+    check_entered_nutrient, check_entered_quantity, is_resent_amount,
+};
 use crate::catalog::domain::search_ranking::{CategoryCount, ProductSearchFields, SearchRecency};
 use crate::catalog::domain::units::UnitConverter;
 
@@ -695,6 +699,46 @@ struct ValidatedCustomFood {
     servings: Vec<ProductServing>,
 }
 
+impl ValidatedCustomFood {
+    fn check_amounts(&self, stored: Option<&Product>) -> Result<(), CatalogError> {
+        for nutrient in &self.nutrients {
+            let amount = nutrient.amount_per_100g.value();
+            let is_resent = stored.is_some_and(|stored| {
+                stored.nutrients.iter().any(|stored| {
+                    stored.nutrient_code == nutrient.nutrient_code
+                        && is_resent_amount(amount, stored.amount_per_100g.value())
+                })
+            });
+            if !is_resent {
+                check_entered_nutrient(&nutrient.nutrient_code.0, amount)?;
+            }
+        }
+        for serving in &self.servings {
+            let is_resent = stored.is_some_and(|stored| {
+                stored.servings.iter().any(|stored| {
+                    stored.unit == serving.unit
+                        && is_resent_amount(serving.grams_per_unit, stored.grams_per_unit)
+                })
+            });
+            if !is_resent {
+                check_entered_quantity("serving grams per unit", serving.grams_per_unit)?;
+            }
+        }
+        if let Some(default) = &self.default_quantity {
+            let is_resent = stored.is_some_and(|stored| {
+                stored.default_unit.as_ref() == Some(&default.unit)
+                    && stored
+                        .default_quantity
+                        .is_some_and(|stored| is_resent_amount(default.amount, stored))
+            });
+            if !is_resent {
+                check_entered_quantity("default quantity", default.amount)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The database keeps microseconds. Without this, `updated_at` from a write's own
 /// response would not match the stored one, and the next edit would conflict.
 fn stored_now() -> DateTime<Utc> {
@@ -748,6 +792,7 @@ impl Product {
         nutrient_catalog: &NutrientCatalog,
     ) -> Result<Self, CatalogError> {
         let validated = validate_custom_food(input, nutrient_catalog)?;
+        validated.check_amounts(None)?;
 
         let now = Utc::now();
         Ok(Self {
@@ -781,6 +826,7 @@ impl Product {
             ));
         };
         let validated = validate_custom_food(input, nutrient_catalog)?;
+        validated.check_amounts(Some(self))?;
 
         Ok(Self {
             origin: ProductOrigin::Custom {

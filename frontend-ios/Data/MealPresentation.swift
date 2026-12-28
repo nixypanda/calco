@@ -104,8 +104,10 @@ public enum MealEditorValidationError: Equatable, Sendable {
     case componentUnselected
     case componentMissing
     case quantityInvalid
+    case quantityTooLarge
     case unitRequired
     case totalQuantityInvalid
+    case totalQuantityTooLarge
 
     public var message: String {
         switch self {
@@ -114,8 +116,10 @@ public enum MealEditorValidationError: Equatable, Sendable {
         case .componentUnselected: String(localized: "meals.editor.error.componentUnselected")
         case .componentMissing: String(localized: "meals.editor.error.componentMissing")
         case .quantityInvalid: String(localized: "meals.editor.error.quantityInvalid")
+        case .quantityTooLarge: String(localized: "amount.error.tooLarge")
         case .unitRequired: String(localized: "meals.editor.error.unitRequired")
         case .totalQuantityInvalid: String(localized: "meals.editor.error.totalInvalid")
+        case .totalQuantityTooLarge: String(localized: "meals.editor.error.totalTooLarge")
         }
     }
 }
@@ -151,11 +155,12 @@ enum MealNutrientDisplay {
 
     static func kcal(_ summary: NutritionSummary?) -> String? {
         guard let amount = summary?.energyKcal,
-              let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines))
+              let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines)),
+              value.isFinite
         else {
             return nil
         }
-        return String(format: String(localized: "meals.value.kcal"), Int(value.rounded()))
+        return String(format: String(localized: "meals.value.kcal"), DiaryValueFormat.amount(value))
     }
 
     static func quantity(_ quantity: NutritionQuantity?) -> String? {

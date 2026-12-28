@@ -39,13 +39,11 @@ enum CatalogDecimal {
         NSDecimalNumber(decimal: round(value, scale: scale)).stringValue
     }
 
-    /// Mirrors `Amount::MAX_ABS` in `backend/src/shared/amount.rs`
-    /// (`79228162514264337593543950335`, the decimal type's maximum): the
-    /// largest magnitude the backend accepts for a stored amount.
-    static let maximumAmountMagnitude = Decimal(
-        string: "79228162514264337593543950335",
-        locale: Locale(identifier: "en_US_POSIX"),
-    ) ?? .greatestFiniteMagnitude
+    /// Mirror `MAX_QUANTITY` and `MAX_NUTRIENT_AMOUNT` in
+    /// `backend/src/catalog/domain/limits.rs`. Rows saved before the limits may
+    /// exceed them, so apply these to input only, never when reading.
+    static let maximumQuantity = Decimal(1_000_000)
+    static let maximumNutrientAmount = Decimal(1_000_000_000)
 }
 
 public enum CustomFoodNutrientCodes {

@@ -5,6 +5,7 @@ import Foundation
 public enum NutrientEditorValidationError: Error, Equatable, Sendable {
     case missingRequired([String])
     case invalidAmount(code: String)
+    case amountTooLarge(code: String)
     case unknownNutrient(code: String)
     case duplicateNutrient(code: String)
 }
@@ -147,7 +148,11 @@ public struct NutrientEditorState: Equatable, Sendable {
         rows.removeAll { $0.code == code }
     }
 
-    public func validated() -> Result<[NutrientAmountValue], NutrientEditorValidationError> {
+    /// `saved` holds the stored rows of an edited food. One saved before the
+    /// limits may keep its amounts until they change.
+    public func validated(
+        saved: NutrientEditorState? = nil,
+    ) -> Result<[NutrientAmountValue], NutrientEditorValidationError> {
         var seen = Set<String>()
         var values: [NutrientAmountValue] = []
         var missing: [String] = []
@@ -176,6 +181,11 @@ public struct NutrientEditorState: Equatable, Sendable {
             else {
                 return .failure(.invalidAmount(code: row.code))
             }
+            guard amount <= CatalogDecimal.maximumNutrientAmount
+                || saved?.rows.contains(where: { $0.code == row.code && $0.amount == row.amount }) == true
+            else {
+                return .failure(.amountTooLarge(code: row.code))
+            }
             values.append(
                 NutrientAmountValue(
                     code: row.code,
@@ -191,8 +201,10 @@ public struct NutrientEditorState: Equatable, Sendable {
         return .success(values)
     }
 
-    public func validatedDecimals() -> Result<[ValidatedNutrient], NutrientEditorValidationError> {
-        switch validated() {
+    public func validatedDecimals(
+        saved: NutrientEditorState? = nil,
+    ) -> Result<[ValidatedNutrient], NutrientEditorValidationError> {
+        switch validated(saved: saved) {
         case let .failure(error):
             return .failure(error)
         case let .success(values):
@@ -234,11 +246,13 @@ public enum CustomFoodServingValidationError: Error, Equatable, Sendable {
     case unitRequired
     case unitDuplicate(unit: String)
     case gramsInvalid(unit: String)
+    case gramsTooLarge(unit: String)
 }
 
 public enum CustomFoodServingValidator {
     public static func validate(
         _ servings: [CustomFoodServingInput],
+        saved: [CustomFoodServingInput] = [],
     ) -> Result<[CustomFoodServingWrite], CustomFoodServingValidationError> {
         var servingWrites: [CustomFoodServingWrite] = []
         var servingUnits = Set<String>()
@@ -254,6 +268,9 @@ public enum CustomFoodServingValidator {
             }
             guard let grams = CatalogDecimal.parseNonNegative(gramsText), grams > 0 else {
                 return .failure(.gramsInvalid(unit: unit))
+            }
+            guard grams <= CatalogDecimal.maximumQuantity || saved.contains(serving) else {
+                return .failure(.gramsTooLarge(unit: unit))
             }
             servingWrites.append(
                 CustomFoodServingWrite(
@@ -271,9 +288,11 @@ public enum CustomFoodFormError: Error, Equatable, Sendable {
     case nutrients(NutrientEditorValidationError)
     case servingUnitRequired
     case servingGramsInvalid(unit: String)
+    case servingGramsTooLarge(unit: String)
     case servingUnitDuplicate(unit: String)
     case defaultPortionIncomplete
     case defaultAmountInvalid
+    case defaultAmountTooLarge
     case defaultUnitUnsupported(unit: String)
 }
 
@@ -298,12 +317,14 @@ public struct CustomFoodFormValues: Equatable, Sendable {
         return values
     }
 
-    public func validate() -> Result<CustomFoodWriteRequest, CustomFoodFormError> {
+    public func validate(
+        saved: CustomFoodFormValues? = nil,
+    ) -> Result<CustomFoodWriteRequest, CustomFoodFormError> {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return .failure(.nameRequired) }
 
         let validatedNutrients: [ValidatedNutrient]
-        switch nutrientEditor.validatedDecimals() {
+        switch nutrientEditor.validatedDecimals(saved: saved?.nutrientEditor) {
         case let .failure(error):
             return .failure(.nutrients(error))
         case let .success(values):
@@ -311,7 +332,7 @@ public struct CustomFoodFormValues: Equatable, Sendable {
         }
 
         let servingWrites: [CustomFoodServingWrite]
-        switch CustomFoodServingValidator.validate(servings) {
+        switch CustomFoodServingValidator.validate(servings, saved: saved?.servings ?? []) {
         case let .failure(error):
             switch error {
             case .unitRequired:
@@ -320,6 +341,8 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                 return .failure(.servingUnitDuplicate(unit: unit))
             case let .gramsInvalid(unit):
                 return .failure(.servingGramsInvalid(unit: unit))
+            case let .gramsTooLarge(unit):
+                return .failure(.servingGramsTooLarge(unit: unit))
             }
         case let .success(writes):
             servingWrites = writes
@@ -340,6 +363,11 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                   amount > 0
             else {
                 return .failure(.defaultAmountInvalid)
+            }
+            guard amount <= CatalogDecimal.maximumQuantity
+                || (defaultQuantity == saved?.defaultQuantity && defaultUnit == saved?.defaultUnit)
+            else {
+                return .failure(.defaultAmountTooLarge)
             }
             if defaultUnitText != "g",
                !servingWrites.contains(where: { $0.unit == defaultUnitText })
@@ -393,6 +421,11 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                 format: String(localized: "library.editor.error.servingGrams"),
                 unit,
             )
+        case let .servingGramsTooLarge(unit):
+            return String(
+                format: String(localized: "library.editor.error.servingGramsTooLarge"),
+                unit,
+            )
         case let .servingUnitDuplicate(unit):
             return String(
                 format: String(localized: "library.editor.error.servingDuplicate"),
@@ -402,6 +435,8 @@ public struct CustomFoodFormValues: Equatable, Sendable {
             return String(localized: "library.editor.error.defaultIncomplete")
         case .defaultAmountInvalid:
             return String(localized: "library.editor.error.defaultAmount")
+        case .defaultAmountTooLarge:
+            return String(localized: "library.editor.error.defaultAmountTooLarge")
         case let .defaultUnitUnsupported(unit):
             return String(
                 format: String(localized: "library.editor.error.defaultUnit"),
@@ -430,6 +465,11 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                 format: String(localized: "library.nutrient.invalid"),
                 resolved[code] ?? code,
             )
+        case let .amountTooLarge(code):
+            return String(
+                format: String(localized: "library.nutrient.tooLarge"),
+                resolved[code] ?? code,
+            )
         case let .unknownNutrient(code):
             return String(
                 format: String(localized: "library.nutrient.unknown"),
@@ -447,13 +487,16 @@ public struct CustomFoodFormValues: Equatable, Sendable {
 public enum AdHocLogFormError: Error, Equatable, Sendable {
     case nameRequired
     case quantityInvalid
+    case quantityTooLarge
     case unitRequired
     case nutrients(NutrientEditorValidationError)
     case portionWeightRequired
     case portionWeightInvalid
+    case portionWeightTooLarge
     case servingUnitRequired
     case servingUnitDuplicate(unit: String)
     case servingGramsInvalid(unit: String)
+    case servingGramsTooLarge(unit: String)
 
     public func message(definitions: [NutrientDefinition]) -> String {
         let names = Dictionary(
@@ -465,6 +508,8 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
             return String(localized: "library.adHoc.error.name")
         case .quantityInvalid:
             return String(localized: "library.adHoc.error.quantity")
+        case .quantityTooLarge:
+            return String(localized: "amount.error.tooLarge")
         case .unitRequired:
             return String(localized: "library.adHoc.error.unit")
         case let .nutrients(error):
@@ -478,6 +523,11 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
             case let .invalidAmount(code):
                 return String(
                     format: String(localized: "library.nutrient.invalid"),
+                    names[code] ?? code,
+                )
+            case let .amountTooLarge(code):
+                return String(
+                    format: String(localized: "library.nutrient.tooLarge"),
                     names[code] ?? code,
                 )
             case let .unknownNutrient(code):
@@ -495,6 +545,8 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
             return String(localized: "library.adHoc.error.portionWeightRequired")
         case .portionWeightInvalid:
             return String(localized: "library.adHoc.error.portionWeight")
+        case .portionWeightTooLarge:
+            return String(localized: "library.adHoc.error.portionWeightTooLarge")
         case .servingUnitRequired:
             return String(localized: "library.editor.error.servingUnit")
         case let .servingUnitDuplicate(unit):
@@ -505,6 +557,11 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
         case let .servingGramsInvalid(unit):
             return String(
                 format: String(localized: "library.editor.error.servingGrams"),
+                unit,
+            )
+        case let .servingGramsTooLarge(unit):
+            return String(
+                format: String(localized: "library.editor.error.servingGramsTooLarge"),
                 unit,
             )
         }
@@ -529,6 +586,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             amount.trimmingCharacters(in: .whitespacesAndNewlines),
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
+        }
+        guard quantity <= CatalogDecimal.maximumQuantity else {
+            return .failure(.quantityTooLarge)
         }
         let nutrients: [NutrientAmountValue]
         switch nutrientEditor.validated() {
@@ -574,6 +634,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
         }
+        guard quantity <= CatalogDecimal.maximumQuantity else {
+            return .failure(.quantityTooLarge)
+        }
         let nutrients: [ValidatedNutrient]
         switch nutrientEditor.validatedDecimals() {
         case let .failure(error):
@@ -596,6 +659,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             else {
                 return .failure(.portionWeightInvalid)
             }
+            guard parsedWeight <= CatalogDecimal.maximumQuantity else {
+                return .failure(.portionWeightTooLarge)
+            }
             portionWeight = parsedWeight
         }
         guard portionWeight > 0 else { return .failure(.portionWeightInvalid) }
@@ -606,9 +672,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         var per100g: [CustomFoodNutrientWrite] = []
         for nutrient in nutrients {
             let amountPer100g = CatalogDecimal.round(nutrient.amount * 100 / portionWeight)
-            guard amountPer100g.isFinite,
-                  abs(amountPer100g) <= CatalogDecimal.maximumAmountMagnitude
-            else { return .failure(.portionWeightInvalid) }
+            guard amountPer100g.isFinite, amountPer100g <= CatalogDecimal.maximumNutrientAmount else {
+                return .failure(.nutrients(.amountTooLarge(code: nutrient.code)))
+            }
             per100g.append(
                 CustomFoodNutrientWrite(code: nutrient.code, amountPer100g: amountPer100g),
             )
@@ -624,6 +690,8 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 return .failure(.servingUnitDuplicate(unit: unit))
             case let .gramsInvalid(unit):
                 return .failure(.servingGramsInvalid(unit: unit))
+            case let .gramsTooLarge(unit):
+                return .failure(.servingGramsTooLarge(unit: unit))
             }
         case let .success(writes):
             suppliedServings = writes
@@ -635,6 +703,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         {
             let gramsPerUnit = CatalogDecimal.round(portionWeight / quantity)
             guard gramsPerUnit > 0 else { return .failure(.portionWeightInvalid) }
+            guard gramsPerUnit <= CatalogDecimal.maximumQuantity else {
+                return .failure(.portionWeightTooLarge)
+            }
             resultingServings.append(
                 CustomFoodServingWrite(unit: trimmedUnit, gramsPerUnit: gramsPerUnit),
             )
@@ -664,6 +735,9 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             amount.trimmingCharacters(in: .whitespacesAndNewlines),
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
+        }
+        guard quantity <= CatalogDecimal.maximumQuantity else {
+            return .failure(.quantityTooLarge)
         }
         let notesText = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         return .success(

@@ -1,4 +1,5 @@
 mod ad_hoc_log_lifecycle;
+mod amount_limits;
 mod api_key_lifecycle;
 mod array_child_tables;
 mod auth_lifecycle;

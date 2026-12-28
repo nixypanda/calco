@@ -176,6 +176,8 @@ final class LibraryTests {
             $0.path[id: editorID, case: \.editor]?.nutrientEditor = .init(
                 definitions: LibraryTestFixtures.definitions, initial: food.nutrientsPer100g,
             )
+            let saved = $0.path[id: editorID, case: \.editor]?.formValues()
+            $0.path[id: editorID, case: \.editor]?.savedValues = saved
         }
     }
 

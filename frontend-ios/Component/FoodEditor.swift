@@ -77,6 +77,7 @@ public struct FoodEditor {
         public var sourceURL: String?
         public var barcode: String?
         public var nutrientEditor = NutrientEditorState(definitions: [])
+        var savedValues: CustomFoodFormValues?
 
         public init(
             mode: CustomFoodEditorMode,
@@ -274,6 +275,7 @@ public struct FoodEditor {
                             definitions: payload.definitions,
                             initial: food.nutrientsPer100g,
                         )
+                        state.savedValues = state.formValues()
                     } else {
                         state.nutrientEditor = NutrientEditorState(
                             definitions: payload.definitions,
@@ -299,7 +301,7 @@ public struct FoodEditor {
                 state.submitError = nil
                 let values = state.formValues()
                 let request: CustomFoodWriteRequest
-                switch values.validate() {
+                switch values.validate(saved: state.savedValues) {
                 case let .failure(error):
                     state.submitError = values.errorMessage(
                         error, definitions: state.nutrientEditor.definitions,

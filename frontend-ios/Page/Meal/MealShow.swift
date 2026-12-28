@@ -133,6 +133,9 @@ public struct MealShow {
             else {
                 return String(localized: "meals.error.amountInvalid")
             }
+            if exceedsMaximumQuantity(trimmedAmount) {
+                return String(localized: "amount.error.tooLarge")
+            }
             let trimmedUnit = portionUnit.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedUnit.isEmpty {
                 return String(localized: "meals.error.unitRequired")

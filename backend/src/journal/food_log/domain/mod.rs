@@ -6,6 +6,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, Quantity};
+use crate::catalog::domain::limits::{check_entered_nutrient, check_entered_quantity};
 use crate::catalog::domain::nutrient_codes::REQUIRED_MACROS;
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCatalog, NutrientCode, Product, ProductId, UnitCode};
@@ -284,6 +285,10 @@ impl FoodLogBuilder {
             ));
         }
         validate_ad_hoc_nutrients(&nutrient_snapshots)?;
+        check_entered_quantity("quantity", quantity.amount())?;
+        for snapshot in &nutrient_snapshots {
+            check_entered_nutrient(&snapshot.nutrient_code.0, snapshot.amount)?;
+        }
         Ok(Self {
             user_id,
             log_date,

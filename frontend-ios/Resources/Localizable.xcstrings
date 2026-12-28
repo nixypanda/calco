@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "amount.error.tooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This amount is too large. The most you can enter is 1,000,000."
+          }
+        }
+      }
+    },
     "chat.title" : {
       "localizations" : {
         "en" : {
@@ -5395,6 +5405,16 @@
         }
       }
     },
+    "meals.editor.error.totalTooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The total amount is too large. The most you can enter is 1,000,000."
+          }
+        }
+      }
+    },
     "meals.editor.error.unitRequired" : {
       "localizations" : {
         "en" : {
@@ -5940,7 +5960,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld kcal"
+            "value" : "%@ kcal"
           }
         }
       }
@@ -6043,6 +6063,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a valid portion weight."
+          }
+        }
+      }
+    },
+    "library.adHoc.error.portionWeightTooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The portion weight is too large."
           }
         }
       }
@@ -6677,6 +6707,16 @@
         }
       }
     },
+    "library.editor.error.defaultAmountTooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default amount is too large."
+          }
+        }
+      }
+    },
     "library.editor.error.defaultIncomplete" : {
       "localizations" : {
         "en" : {
@@ -6723,6 +6763,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a valid gram weight for %@."
+          }
+        }
+      }
+    },
+    "library.editor.error.servingGramsTooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The gram weight for %@ is too large."
           }
         }
       }
@@ -6823,6 +6873,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a valid amount for %@."
+          }
+        }
+      }
+    },
+    "library.nutrient.tooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The amount for %@ is too large."
           }
         }
       }

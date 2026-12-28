@@ -95,7 +95,8 @@ enum DiarySectionMacros {
         case .grams:
             return String(
                 format: String(localized: "diary.section.macros"),
-                grams(protein), grams(carbs), grams(fat),
+                DiaryValueFormat.groupedAmount(protein), DiaryValueFormat.groupedAmount(carbs),
+                DiaryValueFormat.groupedAmount(fat),
             )
         case .percent:
             return String(
@@ -105,14 +106,6 @@ enum DiarySectionMacros {
                 percent(fat, target: goal?.fatTargetG),
             )
         }
-    }
-
-    private static func grams(_ value: Double) -> String {
-        let rounded = value.rounded()
-        if abs(rounded) < 9_000_000_000_000_000 {
-            return Int64(rounded).formatted(.number)
-        }
-        return String(format: "%.0f", rounded)
     }
 
     private static func percent(_ value: Double, target: Double?) -> String {

@@ -47,6 +47,22 @@ final class FoodLogNutritionTests {
         }
     }
 
+    @Test func aLogSavedAboveTheLimitStaysEditableUntilItsAmountChanges() {
+        var state = FoodLogEntry.State(
+            log: DiaryLog(
+                id: "log-1", title: "Oats", calories: 5.2e22,
+                quantity: NutritionQuantity(amount: "10000000000000000000000", unit: "g"),
+            ),
+            date: LocalDiaryDate(year: 2026, month: 9, day: 14),
+            accountID: "account", sessionGeneration: 1,
+        )
+        state.notes = "typo"
+        #expect(state.canSave)
+        state.amount = "2000000"
+        #expect(!state.canSave)
+        #expect(state.validationMessage == LogFormValidationError.amountTooLarge.message)
+    }
+
     @Test func quickAmountsOfferTheTwoUsualPortionsOrTheFoodsOwn() {
         func quantity(_ amount: String, _ unit: String) -> NutritionQuantity {
             NutritionQuantity(amount: amount, unit: unit)

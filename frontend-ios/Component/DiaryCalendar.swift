@@ -768,7 +768,7 @@ extension DiaryCalendar {
                 return String(
                     format: String(localized: "diary.calendar.day.logged"),
                     dateText,
-                    roundedKcalText(summary.energyKcal),
+                    DiaryValueFormat.groupedAmount(NSDecimalNumber(decimal: summary.energyKcal).doubleValue),
                 )
             }
             return String(
@@ -791,14 +791,6 @@ extension DiaryCalendar {
             return foundationDate.formatted(
                 .dateTime.weekday(.wide).day().month(.wide).year(),
             )
-        }
-
-        private func roundedKcalText(_ kcal: Decimal) -> String {
-            var source = kcal
-            var rounded = Decimal()
-            NSDecimalRound(&rounded, &source, 0, .plain)
-            let value = NSDecimalNumber(decimal: rounded).int64Value
-            return value.formatted(.number)
         }
     }
 }

@@ -201,4 +201,13 @@ final class DiarySummaryPresentationTests {
                     + "Protein 0 of 120 grams. Carbs 0 of 230 grams. Fat 22 of 67 grams."),
         )
     }
+
+    @Test func groupedAmountSurvivesHugeAndNonFiniteValues() {
+        #expect(DiaryValueFormat.groupedAmount(1234.6) == "1,235")
+        #expect(DiaryValueFormat.groupedAmount(-0.4) == "0")
+        #expect(DiaryValueFormat.groupedAmount(5.2e19) == "52000000000000000000")
+        #expect(DiaryValueFormat.groupedAmount(5.2e22) == "52000000000000000000000")
+        #expect(DiaryValueFormat.groupedAmount(.nan) == "—")
+        #expect(DiaryValueFormat.groupedAmount(.infinity) == "—")
+    }
 }
