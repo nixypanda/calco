@@ -126,7 +126,9 @@ public struct FoodLogEntry {
         }
 
         public var validationMessage: String? {
-            validateLogAmount(amount)?.message
+            // A log saved before the amount limit must stay editable.
+            guard amount != initialAmount || unit != initialUnit else { return nil }
+            return validateLogAmount(amount)?.message
         }
 
         public var nutritionPreview: [NutrientAmount]? {

@@ -362,35 +362,58 @@ final class FoodEditorValidationTests {
         #expect(result == .failure(.quantityInvalid))
     }
 
-    @Test func adHocWriteRequestRejectsDerivedPer100gBeyondBackendRange() {
-        // A tiny portion weight inflates the per-100 g value past the
-        // backend's `Amount::MAX_ABS`.
-        let over = formValues(
-            unit: "cup",
-            amount: "1",
-            energy: "1000000000000000000000000000",
-        ).makeCustomFoodWriteRequest(
-            portionWeightText: "0.001",
-            categoriesText: "",
-            servings: [],
+    @Test func adHocWriteRequestRejectsDerivedPer100gAboveTheLimit() {
+        // A tiny portion weight inflates the per-100 g value past the limit.
+        let over = formValues(unit: "cup", amount: "1", energy: "100000").makeCustomFoodWriteRequest(
+            portionWeightText: "0.001", categoriesText: "", servings: [],
         )
-        #expect(over == .failure(.portionWeightInvalid))
+        #expect(over == .failure(.nutrients(.amountTooLarge(code: "ENERGY_KCAL"))))
+        // One cup would weigh 2,000,000 g.
+        let heavyCup = formValues(unit: "cup", amount: "0.5").makeCustomFoodWriteRequest(
+            portionWeightText: "1000000", categoriesText: "", servings: [],
+        )
+        #expect(heavyCup == .failure(.portionWeightTooLarge))
+    }
 
-        // The maximum itself is accepted.
-        let boundary = formValues(
-            energy: "79228162514264337593543950335",
-        ).makeCustomFoodWriteRequest(
-            portionWeightText: "",
-            categoriesText: "",
-            servings: [],
-        )
-        guard case let .success(request) = boundary else {
-            Issue.record("The backend's maximum amount must be accepted: \(boundary)")
-            return
+    @Test func formsAcceptAmountsAtTheLimitAndRejectThemAboveIt() {
+        func adHocError(_ values: AdHocLogFormValues) -> AdHocLogFormError? {
+            guard case let .failure(error) = values.validate(timeZone: "UTC") else { return nil }
+            return error
         }
-        #expect(
-            request.nutrients.first { $0.code == "ENERGY_KCAL" }?.amountPer100g ==
-                CatalogDecimal.maximumAmountMagnitude,
-        )
+        #expect(adHocError(formValues(amount: "1000000", energy: "1000000000")) == nil)
+        #expect(adHocError(formValues(amount: "1000001")) == .quantityTooLarge)
+        #expect(adHocError(formValues(energy: "1000000001")) == .nutrients(.amountTooLarge(code: "ENERGY_KCAL")))
+
+        func foodError(quantity: String, grams: String) -> CustomFoodFormError? {
+            var values = CustomFoodFormValues(nutrientEditor: formValues().nutrientEditor)
+            values.name = "Millet"
+            values.defaultQuantity = quantity
+            values.defaultUnit = "g"
+            values.servings = [serving("cup", grams)]
+            guard case let .failure(error) = values.validate() else { return nil }
+            return error
+        }
+        #expect(foodError(quantity: "1000000", grams: "1000000") == nil)
+        #expect(foodError(quantity: "1000001", grams: "1") == .defaultAmountTooLarge)
+        #expect(foodError(quantity: "1", grams: "1000001") == .servingGramsTooLarge(unit: "cup"))
+    }
+
+    @Test func aFoodSavedAboveTheLimitsKeepsItsAmountsUntilTheyChange() {
+        var saved = CustomFoodFormValues(nutrientEditor: formValues(energy: "2000000000").nutrientEditor)
+        saved.name = "Millet"
+        saved.defaultQuantity = "2000000"
+        saved.defaultUnit = "g"
+        saved.servings = [serving("cup", "2000000")]
+        func error(_ change: (inout CustomFoodFormValues) -> Void) -> CustomFoodFormError? {
+            var values = saved
+            change(&values)
+            guard case let .failure(error) = values.validate(saved: saved) else { return nil }
+            return error
+        }
+        #expect(error { $0.name = "Renamed" } == nil)
+        #expect(error { $0.nutrientEditor.setAmount("2000000001", for: "ENERGY_KCAL") }
+            == .nutrients(.amountTooLarge(code: "ENERGY_KCAL")))
+        #expect(error { $0.servings = [self.serving("cup", "2000001")] } == .servingGramsTooLarge(unit: "cup"))
+        #expect(error { $0.defaultQuantity = "2000001" } == .defaultAmountTooLarge)
     }
 }

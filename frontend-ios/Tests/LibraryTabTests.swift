@@ -151,6 +151,8 @@ final class LibraryTabTests {
             $0.library.path[id: 1, case: \.editor]?.nutrientEditor = .init(
                 definitions: LibraryTestFixtures.definitions, initial: food.nutrientsPer100g,
             )
+            let saved = $0.library.path[id: 1, case: \.editor]?.formValues()
+            $0.library.path[id: 1, case: \.editor]?.savedValues = saved
         }
         await store.send(.library(.path(.element(id: 1, action: .editor(.nameChanged("Discard")))))) {
             $0.library.path[id: 1, case: \.editor]?.name = "Discard"

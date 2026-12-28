@@ -252,14 +252,16 @@ enum MealQuantityRules {
         massUnitCodes.contains(code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
+    /// Accepts one decimal comma, which some regions' keypads type instead of
+    /// a point. The result always uses the point the server expects.
     static func normalizedPositiveDecimal(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 32 else { return nil }
-        let pattern = #"^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"#
+        let pattern = #"^(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)$"#
         guard trimmed.range(of: pattern, options: .regularExpression) != nil else {
             return nil
         }
-        var normalized = trimmed
+        var normalized = trimmed.replacingOccurrences(of: ",", with: ".")
         if normalized.hasPrefix(".") {
             normalized = "0" + normalized
         }

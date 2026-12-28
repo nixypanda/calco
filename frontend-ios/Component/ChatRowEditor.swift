@@ -280,6 +280,13 @@ public struct ChatRowEditor {
                 )))
             }
         }
+        if state.canEditValues,
+           let field = state.nutrients.first(where: { ($0.value ?? 0) > CatalogDecimal.maximumNutrientAmount })
+        {
+            return .failure(ValidationError(message: String(
+                format: String(localized: "library.nutrient.tooLarge"), logNutritionLabel(for: field.code),
+            )))
+        }
         let trimmedBrand = state.brand.trimmingCharacters(in: .whitespacesAndNewlines)
         let brand = trimmedBrand.isEmpty ? nil : trimmedBrand
 
@@ -340,6 +347,11 @@ public struct ChatRowEditor {
 
         var portion: String?
         if !state.defaultQuantity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard !exceedsMaximumQuantity(state.defaultQuantity) else {
+                return .failure(ValidationError(
+                    message: String(localized: "library.editor.error.defaultAmountTooLarge"),
+                ))
+            }
             guard let amount = parsePositiveLogAmount(state.defaultQuantity) else {
                 return .failure(ValidationError(message: String(localized: "library.editor.error.defaultAmount")))
             }

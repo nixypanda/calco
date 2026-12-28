@@ -542,3 +542,41 @@ final class AssistantChatTests {
         #expect(store.state.attachments.barcode == nil)
     }
 }
+
+@MainActor
+@Suite(.isolatedDependencies)
+final class ChatRowEditorTests {
+    private let today = LocalDiaryDate(year: 2026, month: 12, day: 27)
+
+    private func editor(item: String) throws -> TestStoreOf<ChatRowEditor> {
+        let log = try JSONDecoder().decode(ChatCardLog.self, from: Data("""
+        {
+          "id": "log_1", "log_date": "2026-12-27", "meal_slot": null, "item": \(item),
+          "name": "Roti", "brand": null, "quantity": {"amount": "1", "unit": "piece"},
+          "nutrients": [{"code": "ENERGY_KCAL", "amount": "2000", "unit": "kcal"}], "assumptions": []
+        }
+        """.utf8))
+        let context = RequestContext(accountID: "account", generation: 1, presentationID: UUID(0))
+        let store = TestStore(
+            initialState: ChatRowEditor.State(log: log, today: today, requestContext: context),
+        ) { ChatRowEditor() } withDependencies: { $0.dismiss = DismissEffect {} }
+        store.exhaustivity = .off
+        return store
+    }
+
+    @Test func scalingAOneOffPastTheNutrientLimitIsRejected() async throws {
+        let store = try editor(item: #"{"type": "one_off"}"#)
+        await store.send(.amountChanged("1000000"))
+        await store.send(.doneTapped)
+        #expect(store.state.error == String(
+            format: String(localized: "library.nutrient.tooLarge"), logNutritionLabel(for: "ENERGY_KCAL"),
+        ))
+    }
+
+    @Test func aFoodLogIsNotHeldToTheEnteredNutrientLimit() async throws {
+        let store = try editor(item: #"{"type": "new_food", "food_id": "food_1"}"#)
+        await store.send(.amountChanged("1000000"))
+        await store.send(.doneTapped)
+        #expect(store.state.error == nil)
+    }
+}

@@ -6758,6 +6758,28 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try mockCounts().chatRequests, 1)
     }
 
+    func testTypingReplacesThePrefilledAmountAfterFocusingTheField() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(openSearch(), "The Diary search button is not reachable.")
+        let recent = app.buttons["search.recent.product:qa-apple"]
+        XCTAssertTrue(recent.isHittable(within: Timeout.long))
+        recent.tap()
+        let amount = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amount.appears(within: Timeout.long))
+        XCTAssertEqual(amount.value as? String, "100")
+
+        if app.frame.width < 700 {
+            XCTAssertTrue(app.keyboards.firstMatch.appears(within: Timeout.normal),
+                          "The compact portion sheet did not focus the amount.")
+        } else {
+            // The digits are trailing-aligned, so this is the field's empty part.
+            amount.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        }
+        amount.typeText("50")
+        XCTAssertEqual(amount.value as? String, "50", "Typing did not replace the filled-in amount.")
+    }
+
     func testSearchRecentLogsToTheDayAndCatalogCancelStaysOnSearch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())

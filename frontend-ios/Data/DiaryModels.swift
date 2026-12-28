@@ -367,6 +367,12 @@ enum DiaryValueFormat {
         }
         return String(format: "%.0f", rounded)
     }
+
+    static func groupedAmount(_ value: Double) -> String {
+        let rounded = value.rounded()
+        guard abs(rounded) < 9_000_000_000_000_000 else { return amount(value) }
+        return Int64(rounded).formatted(.number)
+    }
 }
 
 public enum DiaryMacroDisplayMode: String, Equatable, Sendable {

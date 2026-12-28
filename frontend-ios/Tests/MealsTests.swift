@@ -818,6 +818,10 @@ final class MealsTests {
         #expect(probe.amountValidationMessage == String(localized: "meals.error.amountInvalid"))
         probe.portionAmount = "33.333333"
         #expect(probe.amountValidationMessage == nil)
+        probe.portionAmount = "1000000"
+        #expect(probe.amountValidationMessage == nil)
+        probe.portionAmount = "1000001"
+        #expect(probe.amountValidationMessage == String(localized: "amount.error.tooLarge"))
         probe.portionAmount = "100"
         probe.portionUnit = "  "
         #expect(probe.amountValidationMessage == String(localized: "meals.error.unitRequired"))
@@ -1300,6 +1304,57 @@ final class MealsTests {
         #expect(state.makeRequest()?.totalQuantity?.amount == "250.123456")
     }
 
+    @Test func mealFormSendsDecimalCommasAsPoints() {
+        var state = readyState()
+        state.components[0].amount = "12,5"
+        state.totalAmount = "250,25"
+        let request = state.makeRequest()
+        #expect(request?.components.first?.quantity.amount == "12.5")
+        #expect(request?.totalQuantity?.amount == "250.25")
+    }
+
+    @Test func mealFormRejectsAmountsAboveTheLimit() {
+        var state = readyState()
+        state.components[0].amount = "1000000"
+        state.totalAmount = "1000000"
+        #expect(state.makeRequest() != nil)
+
+        state.components[0].amount = "1000001"
+        #expect(state.validationErrors == [.quantityTooLarge])
+        #expect(state.makeRequest() == nil)
+
+        state.components[0].amount = "100"
+        state.totalAmount = "1000001"
+        #expect(state.validationErrors == [.totalQuantityTooLarge])
+        #expect(state.makeRequest() == nil)
+    }
+
+    @Test func aMealSavedAboveTheLimitKeepsItsAmountsUntilTheyChange() {
+        var state = readyState()
+        state.components[0].amount = "2000000"
+        state.totalAmount = "2000000"
+        state.baseline = state.currentSnapshot
+        state.name = "Renamed"
+        #expect(state.validationErrors.isEmpty)
+        #expect(state.makeRequest() != nil)
+
+        state.components[0].amount = "2000001"
+        state.totalAmount = "2000001"
+        #expect(state.validationErrors == [.quantityTooLarge, .totalQuantityTooLarge])
+        #expect(state.makeRequest() == nil)
+    }
+
+    @Test func mealCaloriesSurviveHugeAndNonFiniteValues() {
+        func kcal(_ amount: String) -> String? {
+            MealNutrientDisplay.kcal(NutritionSummary(energyKcal: amount))
+        }
+        #expect(kcal("1234.6") == "1235 kcal")
+        #expect(kcal("52000000000000000000") == "52000000000000000000 kcal")
+        #expect(kcal("5.2e22") == "52000000000000000000000 kcal")
+        #expect(kcal("nan") == nil)
+        #expect(kcal("inf") == nil)
+    }
+
     @Test func mealFormEditLoadPreservesPreciseAmountsOnUntouchedSave() async throws {
         let preciseMeal = makeMeal(
             total: NutritionQuantity(amount: "250.123456", unit: "g"),
@@ -1451,7 +1506,10 @@ final class MealsTests {
         #expect(MealQuantityRules.normalizedPositiveDecimal(".5") == "0.5")
         #expect(MealQuantityRules.normalizedPositiveDecimal("0") == nil)
         #expect(MealQuantityRules.normalizedPositiveDecimal("-1") == nil)
-        #expect(MealQuantityRules.normalizedPositiveDecimal("1,5") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("12,5") == "12.5")
+        #expect(MealQuantityRules.normalizedPositiveDecimal(",5") == "0.5")
+        #expect(MealQuantityRules.normalizedPositiveDecimal("1,2,3") == nil)
+        #expect(MealQuantityRules.normalizedPositiveDecimal("1.2,3") == nil)
         #expect(MealQuantityRules.normalizedPositiveDecimal("1e3") == nil)
         #expect(MealQuantityRules.normalizedPositiveDecimal("abc") == nil)
 

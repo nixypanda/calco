@@ -98,12 +98,30 @@ public struct MealForm {
             validationMessage ?? saveErrorMessage
         }
 
+        /// A meal saved before the limits may keep its amounts until they change.
+        private var isTotalTooLarge: Bool {
+            let current = currentSnapshot
+            return exceedsMaximumQuantity(totalAmount)
+                && (current.totalAmount != baseline.totalAmount || current.totalUnit != baseline.totalUnit)
+        }
+
+        private func isTooLarge(_ row: MealComponentRow) -> Bool {
+            exceedsMaximumQuantity(row.amount) && !baseline.components.contains {
+                $0.productID == row.productID
+                    && $0.amount == row.amount.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && $0.unit == row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
         public var totalQuantityHelperText: String? {
             guard !totalAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
             guard MealQuantityRules.isValidSixDecimalAmount(totalAmount) else {
                 return String(localized: "meals.editor.error.totalInvalid")
+            }
+            if isTotalTooLarge {
+                return MealEditorValidationError.totalQuantityTooLarge.message
             }
             if !MealQuantityRules.isMassUnit(totalUnit) {
                 return String(localized: "meals.editor.totalNonMass")
@@ -132,6 +150,9 @@ public struct MealForm {
             }) {
                 errors.append(.quantityInvalid)
             }
+            if selected.contains(where: isTooLarge) {
+                errors.append(.quantityTooLarge)
+            }
             if selected.contains(where: {
                 $0.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }) {
@@ -142,6 +163,9 @@ public struct MealForm {
                !MealQuantityRules.isValidSixDecimalAmount(trimmedTotal)
             {
                 errors.append(.totalQuantityInvalid)
+            }
+            if isTotalTooLarge {
+                errors.append(.totalQuantityTooLarge)
             }
             if !trimmedTotal.isEmpty,
                totalUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -219,6 +243,7 @@ public struct MealForm {
             var writeComponents: [MealComponentWriteRequest] = []
             for row in components where row.hasSelection {
                 guard MealQuantityRules.isValidSixDecimalAmount(row.amount),
+                      !isTooLarge(row),
                       let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount)
                 else {
                     return nil
@@ -238,6 +263,7 @@ public struct MealForm {
             var total: NutritionQuantity?
             if !trimmedTotal.isEmpty {
                 guard MealQuantityRules.isValidSixDecimalAmount(trimmedTotal),
+                      !isTotalTooLarge,
                       let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal)
                 else {
                     return nil

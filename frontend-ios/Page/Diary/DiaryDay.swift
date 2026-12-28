@@ -916,9 +916,9 @@ enum DiaryMealPresentation {
         case .grams:
             return String(
                 format: String(localized: "diary.section.macros.compact"),
-                grams(totals.protein),
-                grams(totals.carbs),
-                grams(totals.fat),
+                DiaryValueFormat.groupedAmount(totals.protein),
+                DiaryValueFormat.groupedAmount(totals.carbs),
+                DiaryValueFormat.groupedAmount(totals.fat),
             )
         case .percent:
             return String(
@@ -938,14 +938,6 @@ enum DiaryMealPresentation {
         guard [protein, carbs, fat].allSatisfy(\.isFinite),
               [protein, carbs, fat].map({ $0.rounded() }).contains(where: { $0 != 0 }) else { return nil }
         return (protein, carbs, fat)
-    }
-
-    private static func grams(_ value: Double) -> String {
-        let rounded = value.rounded()
-        if abs(rounded) < 9_000_000_000_000_000 {
-            return Int64(rounded).formatted(.number)
-        }
-        return String(format: "%.0f", rounded)
     }
 
     private static func percent(_ value: Double, target: Double?) -> String {
@@ -1057,11 +1049,6 @@ public extension DiaryDay {
 
         private var briefSurfaceFill: Color {
             FamilyPalette.card
-        }
-
-        private func briefNumber(_ value: Double) -> String {
-            guard value.isFinite else { return DiaryValueFormat.amount(value) }
-            return Int64(value.rounded()).formatted(.number)
         }
 
         private func spokenDate(_ page: PageContext) -> String {
@@ -2099,7 +2086,7 @@ public extension DiaryDay {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.xs))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s))
                 layout {
-                    HeroNumeral(briefNumber(presentation.eaten))
+                    HeroNumeral(DiaryValueFormat.groupedAmount(presentation.eaten))
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .contentTransition(.opacity)
@@ -2376,14 +2363,14 @@ public extension DiaryDay {
 
         private func macroCurrentText(_ progress: DiaryGoalProgress) -> String {
             switch diary.macroMode {
-            case .grams: briefNumber(progress.current)
+            case .grams: DiaryValueFormat.groupedAmount(progress.current)
             case .percent: DiaryMacroDisplay.text(for: progress, mode: .percent)
             }
         }
 
         private func macroTargetText(_ progress: DiaryGoalProgress) -> String {
             guard diary.macroMode == .grams, progress.hasTarget else { return "" }
-            return " / \(briefNumber(progress.target)) g"
+            return " / \(DiaryValueFormat.groupedAmount(progress.target)) g"
         }
 
         @ViewBuilder
