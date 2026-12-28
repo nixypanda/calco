@@ -344,10 +344,6 @@ impl CatalogService {
         self.nutrient_repo.list_all().await
     }
 
-    pub async fn get_nutrient(&self, code: &str) -> Result<Option<Nutrient>, CatalogError> {
-        self.nutrient_repo.find_by_code(code).await
-    }
-
     pub async fn list_units(&self) -> Result<Vec<(UnitCode, String, String)>, CatalogError> {
         self.unit_repo.list_all().await
     }
@@ -624,10 +620,6 @@ mod tests {
                 unit: UnitCode("g".into()),
                 category: "macro".into(),
             }])
-        }
-
-        async fn find_by_code(&self, _code: &str) -> Result<Option<Nutrient>, CatalogError> {
-            Ok(None)
         }
     }
 

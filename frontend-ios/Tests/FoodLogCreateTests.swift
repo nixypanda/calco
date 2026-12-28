@@ -500,11 +500,11 @@ final class FoodLogCreateTests {
     @Test func logAmountDisplayFormattingCapsTwoFractionDigitsButValidationAllowsSix() {
         // Display-only formatting rounds to two decimals; stored state keeps
         // the raw wire string and validation accepts up to six decimals.
-        #expect(normalizedLogAmountText("33.3333333") == "33.33")
-        #expect(normalizedLogAmountText("2.50") == "2.5")
-        #expect(normalizedLogAmountText("100") == "100")
-        #expect(normalizedLogAmountText("0.005") == "0.01")
-        #expect(normalizedLogAmountText("abc") == "abc")
+        #expect(FocusAwareAmountText.display("33.3333333", isFocused: false) == "33.33")
+        #expect(FocusAwareAmountText.display("2.50", isFocused: false) == "2.5")
+        #expect(FocusAwareAmountText.display("100", isFocused: false) == "100")
+        #expect(FocusAwareAmountText.display("0.005", isFocused: false) == "0.01")
+        #expect(FocusAwareAmountText.display("abc", isFocused: false) == "abc")
         #expect(!hasMoreThanSixFractionDigits("1.234"))
         #expect(!hasMoreThanSixFractionDigits("1.23"))
         #expect(!hasMoreThanSixFractionDigits("1.500"))

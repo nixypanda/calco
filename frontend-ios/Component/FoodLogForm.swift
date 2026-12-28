@@ -72,12 +72,6 @@ enum FocusAwareAmountText {
     }
 }
 
-/// Display-only formatting for unfocused fields; never assign its result
-/// back into state (use `FocusAwareAmountText` bindings instead).
-func normalizedLogAmountText(_ raw: String) -> String {
-    FocusAwareAmountText.display(raw, isFocused: false)
-}
-
 extension LogFormValidationError {
     var message: String {
         switch self {

@@ -29,28 +29,6 @@ tests =
                         , expected
                         , Result.fromMaybe fallback (Text.blankToMaybe raw)
                         )
-        , fuzz commaInput
-            "commaSeparatedUniqueLower normalizes, deduplicates, and keeps first-seen order"
-          <|
-            \raw ->
-                let
-                    entries : List String
-                    entries =
-                        Text.commaSeparatedUniqueLower raw
-
-                    expected : List String
-                    expected =
-                        raw |> String.split "," |> List.filterMap normalizeToken |> firstUnique
-                in
-                Expect.all
-                    [ \_ -> entries |> Expect.equal expected
-                    , \_ ->
-                        entries
-                            |> String.join ","
-                            |> Text.commaSeparatedUniqueLower
-                            |> Expect.equal entries
-                    ]
-                    ()
         , fuzz separatorFuzzer
             "splitQuotedWhitespace is lossless and preserves separators and quoted whitespace"
           <|
@@ -97,45 +75,6 @@ tests =
                 in
                 ( quoted, Text.stripBoundingQuotes quoted ) |> Expect.equal ( expected, value )
         ]
-
-
-commaInput : Fuzzer String
-commaInput =
-    Fuzz.frequency
-        [ ( 1, Fuzz.string )
-        , ( 3
-          , Fuzz.listOfLengthBetween 0 8 (Fuzz.stringOfLengthBetween 0 6)
-                |> Fuzz.map (String.join ",")
-          )
-        ]
-
-
-normalizeToken : String -> Maybe String
-normalizeToken raw =
-    let
-        trimmed : String
-        trimmed =
-            String.trim raw
-    in
-    if String.isEmpty trimmed then
-        Nothing
-
-    else
-        Just (String.toLower trimmed)
-
-
-firstUnique : List String -> List String
-firstUnique values =
-    List.foldl
-        (\value unique ->
-            if List.member value unique then
-                unique
-
-            else
-                unique ++ [ value ]
-        )
-        []
-        values
 
 
 separatorFuzzer : Fuzzer String

@@ -32,13 +32,6 @@ enum RingoPose: String, CaseIterable, Sendable {
 enum RingoRing: Equatable, Sendable {
     case decorative
     case macros(fat: Double, protein: Double, carbs: Double)
-
-    /// The macro fractions, clamped to 0...1. `nil` for `.decorative`, whose
-    /// fractions depend on the pose.
-    var clampedMacros: (fat: Double, protein: Double, carbs: Double)? {
-        guard case let .macros(fat, protein, carbs) = self else { return nil }
-        return (fat.clampedUnit, protein.clampedUnit, carbs.clampedUnit)
-    }
 }
 
 /// Ringo's body shape. `fat` is calories over target, 0...1.

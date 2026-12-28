@@ -5,7 +5,6 @@ import Api.Foods exposing (SearchResponse, SearchResult, SearchScope)
 import Api.Meals exposing (Meal)
 import Component.Meal.Form as Common
 import Data.ItemRef as ItemRef
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -272,7 +271,7 @@ searchResult id name =
     , name = name
     , brand = Nothing
     , categories = []
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     }
 
 

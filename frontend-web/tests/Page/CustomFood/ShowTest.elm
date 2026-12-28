@@ -2,13 +2,13 @@ module Page.CustomFood.ShowTest exposing (tests)
 
 import Api.Client as Client
 import Api.Foods exposing (ProductDetail, UnitItem)
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
 import Html.Attributes
 import Page.CustomFood.Show as CustomFoodShow
 import Support.ErrorState as ErrorState
+import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
@@ -166,7 +166,7 @@ food =
     , categories = [ "fruit" ]
     , defaultQuantity = Nothing
     , defaultUnit = Nothing
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients = []
     , servings = []
     , allowedUnits = []

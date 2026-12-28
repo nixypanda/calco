@@ -125,10 +125,6 @@ public struct GoalSnapshot: Codable, Equatable, Sendable {
         self.exactTargets = exactTargets
     }
 
-    public var isSaved: Bool {
-        source == .saved
-    }
-
     private enum CodingKeys: String, CodingKey {
         case requestedDate = "requested_date"
         case effectiveFrom = "effective_from"

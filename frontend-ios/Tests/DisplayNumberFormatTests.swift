@@ -60,8 +60,6 @@ final class DisplayNumberFormatTests {
         #expect(FocusAwareAmountText.display("-1.234", isFocused: false) == "-1.23")
         #expect(FocusAwareAmountText.display("abc", isFocused: false) == "abc")
         #expect(FocusAwareAmountText.display("", isFocused: false) == "")
-        #expect(normalizedLogAmountText("-1.234") == "-1.23")
-        #expect(normalizedLogAmountText("abc") == "abc")
     }
 
     @Test func focusAwareShouldStoreIgnoresBlurSyncArtifactButAcceptsTyping() {

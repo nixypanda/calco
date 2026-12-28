@@ -37,7 +37,6 @@ pub fn catalog_routes(state: AppState) -> Router {
             put(update_custom_food_handler).delete(delete_custom_food_handler),
         )
         .route("/nutrients", get(list_nutrients_handler))
-        .route("/nutrients/{code}", get(get_nutrient_handler))
         .route("/units", get(list_units_handler))
         .with_state(state)
 }
@@ -330,20 +329,6 @@ async fn list_nutrients_handler(
             let items: Vec<NutrientItemDto> =
                 nutrients.into_iter().map(nutrient_to_item_dto).collect();
             Json(NutrientListResponse { items }).into_response()
-        }
-        Err(e) => internal_error(e).into_response(),
-    }
-}
-
-async fn get_nutrient_handler(
-    _auth: ReadUser,
-    State(state): State<CatalogModule>,
-    Path(code): Path<String>,
-) -> impl IntoResponse {
-    match state.services.get_nutrient(&code).await {
-        Ok(Some(n)) => Json(nutrient_to_item_dto(n)).into_response(),
-        Ok(None) => {
-            error_response("not_found", format!("nutrient {code} not found")).into_response()
         }
         Err(e) => internal_error(e).into_response(),
     }

@@ -8,7 +8,6 @@ import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.ItemRef as ItemRef
 import Data.LocalCtx exposing (LocalCtx)
 import Data.MealSlot as MealSlot exposing (MealSlot(..))
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Expect
 import Lib.Date as LocalDate exposing (LocalDate)
@@ -220,7 +219,7 @@ food =
     , categories = [ "fruit" ]
     , defaultQuantity = Just "2"
     , defaultUnit = Just "serving"
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients =
         [ { code = "ENERGY_KCAL"
           , amountPer100g = "120"
@@ -251,7 +250,7 @@ recentItem =
     , lastUsedDate = Fixtures.date "2026-05-28"
     , mealSlot = Just Lunch
     , quantity = { amount = "250", unit = "g" }
-    , nutritionSummary = Nutrition.emptySummary
+    , nutritionSummary = Fixtures.emptySummary
     , topQuantities = []
     }
 

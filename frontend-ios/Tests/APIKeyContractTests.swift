@@ -284,13 +284,9 @@ final class APIKeyContractTests {
 
         for choice in APIKeyExpiryChoice.allCases {
             if let days = choice.expiresInDays {
-                #expect(APIKeyExpiryChoice.isValidExpiryDays(days))
+                #expect((1 ... 3650).contains(days))
             }
         }
-        #expect(!APIKeyExpiryChoice.isValidExpiryDays(0))
-        #expect(!APIKeyExpiryChoice.isValidExpiryDays(3651))
-        #expect(APIKeyExpiryChoice.isValidExpiryDays(1))
-        #expect(APIKeyExpiryChoice.isValidExpiryDays(3650))
     }
 
     @Test func timestampParsingAndExpiredMetadata() throws {

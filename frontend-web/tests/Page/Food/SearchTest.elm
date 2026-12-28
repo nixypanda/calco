@@ -6,7 +6,6 @@ import Api.Logs as Logs
 import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.LocalCtx exposing (LocalCtx)
 import Data.MealSlot exposing (MealSlot(..))
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -491,7 +490,7 @@ apple =
     , name = "Apple"
     , brand = Just "Local"
     , categories = [ "fruit" ]
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     }
 
 
@@ -502,7 +501,7 @@ recentProduct =
     , lastUsedDate = Fixtures.date "2026-05-28"
     , mealSlot = Just Lunch
     , quantity = { amount = "2", unit = "serving" }
-    , nutritionSummary = Nutrition.emptySummary
+    , nutritionSummary = Fixtures.emptySummary
     , topQuantities =
         [ { quantity = { amount = "2", unit = "serving" }, logCount = 3 }
         , { quantity = { amount = "1", unit = "serving" }, logCount = 1 }
@@ -569,7 +568,7 @@ barcodeFood =
     , categories = [ "snack" ]
     , defaultQuantity = Nothing
     , defaultUnit = Nothing
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients = []
     , servings = []
     , allowedUnits = []

@@ -31,14 +31,6 @@ public struct LoginSession: Codable, Equatable, Sendable {
     public let identity: AuthIdentity
     public let profile: AuthProfile?
 
-    public var isAdmin: Bool {
-        identity.role == .admin
-    }
-
-    public var isRegularUser: Bool {
-        identity.role == .user
-    }
-
     public var displayName: String {
         profile?.displayName ?? identity.username
     }

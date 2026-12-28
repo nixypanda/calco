@@ -1194,7 +1194,6 @@ impl CatalogPolicy {
 #[async_trait]
 pub trait NutrientRepo: Send + Sync {
     async fn list_all(&self) -> Result<Vec<Nutrient>, CatalogError>;
-    async fn find_by_code(&self, code: &str) -> Result<Option<Nutrient>, CatalogError>;
 }
 
 #[async_trait]

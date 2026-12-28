@@ -7,7 +7,6 @@ import Component.FoodLogForm as FoodLogForm
 import Data.Food exposing (ProductDetail)
 import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.MealSlot exposing (MealSlot(..))
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -203,7 +202,7 @@ editedFood =
     , categories = []
     , defaultQuantity = Nothing
     , defaultUnit = Nothing
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients =
         [ { code = "ENERGY_KCAL"
           , amountPer100g = "50"
@@ -224,7 +223,7 @@ recentItem =
     , lastUsedDate = sampleDate
     , mealSlot = Just Lunch
     , quantity = { amount = "3", unit = "serving" }
-    , nutritionSummary = Nutrition.emptySummary
+    , nutritionSummary = Fixtures.emptySummary
     , topQuantities = [ { quantity = { amount = "3", unit = "serving" }, logCount = 2 } ]
     }
 

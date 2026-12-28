@@ -256,7 +256,6 @@ type Msg
     | AddFoodClicked MealSlot
     | SearchClicked
     | LogClicked String
-    | MealsClicked
     | MealSlotsClicked
     | TodayChanged LocalDate
     | CelebrationEnded
@@ -464,9 +463,6 @@ update msg model =
             , Cmd.none
             , Navigate (FoodLogEntry id (Just model.currentDate) model.calendarMonth)
             )
-
-        MealsClicked ->
-            ( model, Cmd.none, Navigate MealList )
 
         MealSlotsClicked ->
             ( model, Cmd.none, Navigate DiarySettings )

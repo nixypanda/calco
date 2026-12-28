@@ -5,7 +5,7 @@ import Expect
 import Fuzz exposing (Fuzzer)
 import Lib.Date as LocalDate exposing (LocalDate)
 import Support.Fuzz as SupportFuzz
-import Test exposing (Test, describe, fuzz, fuzz2, fuzz3)
+import Test exposing (Test, describe, fuzz, fuzz3)
 
 
 tests : Test
@@ -37,26 +37,6 @@ tests =
           <|
             \period ->
                 expectMonthBounds period
-        , fuzz2 (Fuzz.intRange -3 24)
-            shiftablePeriodFuzzer
-            "monthsDescending returns count months, or none for non-positive counts"
-          <|
-            \count period ->
-                let
-                    months : List String
-                    months =
-                        Calendar.monthsDescending count period
-                in
-                if count <= 0 then
-                    months |> Expect.equal []
-
-                else
-                    Expect.all
-                        [ \_ -> List.length months |> Expect.equal count
-                        , \_ -> List.head months |> Expect.equal (Just period)
-                        , \_ -> expectDescending months
-                        ]
-                        ()
         , fuzz (SupportFuzz.monthPeriod |> Fuzz.andThen periodAndDayFuzzer)
             "dayKey zero-pads single-digit days and parses back to the same date"
           <|
@@ -326,10 +306,3 @@ countLeadingNothing cells =
 countTrailingNothing : List (Maybe Int) -> Int
 countTrailingNothing cells =
     countLeadingNothing (List.reverse cells)
-
-
-expectDescending : List String -> Expect.Expectation
-expectDescending months =
-    List.map2 (\later earlier -> Calendar.shiftMonth 1 earlier == later) months (List.drop 1 months)
-        |> List.all identity
-        |> Expect.equal True

@@ -260,20 +260,6 @@ final class RingoMotionTests {
         #expect(transform.scaleAnchor == CGPoint(x: 100, y: 132))
     }
 
-    @Test func macroFractionsClamp() {
-        let clamped = RingoRing.macros(fat: 1.4, protein: -0.2, carbs: 0.5).clampedMacros
-        #expect(clamped?.fat == 1)
-        #expect(clamped?.protein == 0)
-        #expect(clamped?.carbs == 0.5)
-
-        let exact = RingoRing.macros(fat: 0, protein: 1, carbs: 0.25).clampedMacros
-        #expect(exact?.fat == 0)
-        #expect(exact?.protein == 1)
-        #expect(exact?.carbs == 0.25)
-
-        #expect(RingoRing.decorative.clampedMacros == nil)
-    }
-
     // MARK: - Sizes
 
     @Test func sizeThresholds() {

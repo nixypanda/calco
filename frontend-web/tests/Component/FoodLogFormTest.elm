@@ -34,7 +34,7 @@ quickAmounts =
             , categories = []
             , defaultQuantity = Nothing
             , defaultUnit = Nothing
-            , nutritionSummary = { per100g = Nutrition.emptySummary }
+            , nutritionSummary = { per100g = Fixtures.emptySummary }
             , nutrients = []
             , servings = [ { unit = "cup", gramsPerUnit = "245" } ]
             , allowedUnits =

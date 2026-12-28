@@ -477,9 +477,6 @@ enUsTranslations tid =
         TidCommonCancel ->
             "Cancel"
 
-        TidCommonClose ->
-            "Close"
-
         TidCommonCreated ->
             "Created"
 
@@ -494,12 +491,6 @@ enUsTranslations tid =
 
         TidCommonNewVersionAvailable ->
             "New version available"
-
-        TidCommonNoneSuggested ->
-            "None suggested"
-
-        TidCommonNotSpecified ->
-            "Not specified"
 
         TidCommonPassword ->
             "Password"
@@ -681,23 +672,11 @@ enUsTranslations tid =
         TidDiaryEditGoals ->
             "Edit goals"
 
-        TidDiaryGoalMet ->
-            "Goal met"
-
         TidDiaryKcal hole0 ->
             hole0 ++ " kcal"
 
-        TidDiaryKcalEaten ->
-            "kcal eaten"
-
-        TidDiaryKcalLeft hole0 ->
-            hole0 ++ " kcal left"
-
         TidDiaryKcalLeftUnit ->
             "kcal left"
-
-        TidDiaryKcalOver hole0 ->
-            hole0 ++ " kcal over"
 
         TidDiaryKcalOverUnit ->
             "kcal over"
@@ -707,12 +686,6 @@ enUsTranslations tid =
 
         TidDiaryLogging ->
             "Logging..."
-
-        TidDiaryMacroGrams hole0 ->
-            hole0 ++ " g"
-
-        TidDiaryMacroGramsWithTarget hole0 hole1 ->
-            hole0 ++ " / " ++ hole1 ++ " g"
 
         TidDiaryMacroLineGrams hole0 hole1 hole2 ->
             "Protein " ++ hole0 ++ " g · Carbs " ++ hole1 ++ " g · Fat " ++ hole2 ++ " g"
@@ -725,12 +698,6 @@ enUsTranslations tid =
 
         TidDiaryMacroModePercent ->
             "Percent"
-
-        TidDiaryMacroSummaryGrams hole0 hole1 hole2 ->
-            "carbs " ++ hole0 ++ "g ⋅ protein " ++ hole1 ++ "g ⋅ fat " ++ hole2 ++ "g"
-
-        TidDiaryMacroSummaryPercent hole0 hole1 hole2 ->
-            "carbs " ++ hole0 ++ "% ⋅ protein " ++ hole1 ++ "% ⋅ fat " ++ hole2 ++ "%"
 
         TidDiaryMacros ->
             "Macros"
@@ -974,9 +941,6 @@ enUsTranslations tid =
 
         TidFoodLogDeleteConfirmTitle ->
             "Delete log?"
-
-        TidFoodLogInvalidDeviceDate ->
-            "Could not read device date."
 
         TidFoodLogLogged hole0 ->
             "Logged " ++ hole0
@@ -1239,35 +1203,17 @@ enUsTranslations tid =
         TidNavAi ->
             "AI"
 
-        TidNavApiKeys ->
-            "API keys"
-
         TidNavBack ->
             "Back"
 
         TidNavDiary ->
             "Diary"
 
-        TidNavFoods ->
-            "Foods"
-
         TidNavLibrary ->
             "Library"
 
         TidNavLogout ->
             "Logout"
-
-        TidNavMeals ->
-            "Meals"
-
-        TidNavMenu ->
-            "Menu"
-
-        TidNavMyFoods ->
-            "My foods"
-
-        TidNavMyMeals ->
-            "My meals"
 
         TidNavSearch ->
             "Search"

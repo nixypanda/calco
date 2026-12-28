@@ -179,7 +179,6 @@ tests =
                     afterCreate : Journey
                     afterCreate =
                         afterToday
-                            |> send (Page.GotDiaryMsg DiaryDay.MealsClicked)
                             |> apply MealList
                             |> send (Page.GotMealsMsg MealList.CreateMealClicked)
                             |> apply MealCreate

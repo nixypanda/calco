@@ -5,7 +5,6 @@ module Data.Calendar exposing
     , monthKey
     , monthLabel
     , monthStart
-    , monthsDescending
     , shiftMonth
     )
 
@@ -41,15 +40,6 @@ shiftMonth offset period =
 
         Nothing ->
             period
-
-
-monthsDescending : Int -> String -> List String
-monthsDescending count first =
-    if count <= 0 then
-        []
-
-    else
-        List.range 0 (count - 1) |> List.map (\offset -> shiftMonth -offset first)
 
 
 monthCells : String -> List (Maybe Int)

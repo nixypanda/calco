@@ -47,26 +47,6 @@ public struct NutritionSummary: Codable, Equatable, Hashable, Sendable {
 
     public static let empty = NutritionSummary()
 
-    public var energyKcalValue: Double {
-        NutritionMath.safeAmount(energyKcal)
-    }
-
-    public var proteinGValue: Double {
-        NutritionMath.safeAmount(proteinG)
-    }
-
-    public var carbsGValue: Double {
-        NutritionMath.safeAmount(carbsG)
-    }
-
-    public var fatGValue: Double {
-        NutritionMath.safeAmount(fatG)
-    }
-
-    public var fiberGValue: Double {
-        NutritionMath.safeAmount(fiberG)
-    }
-
     public var isEmpty: Bool {
         energyKcal == nil
             && proteinG == nil
