@@ -18,7 +18,7 @@ use calco_backend::db::DbPool;
 use calco_backend::{build_app_state, build_router_from_state};
 use serde_json::{Value, json};
 
-use super::food_lookup_http::{FakeExtractor, FakeSearch, LABEL};
+use super::food_lookup::{FakeExtractor, FakeSearch, LABEL};
 use crate::common::*;
 
 /// Plays back one reply per step and records what the model was shown.
@@ -641,7 +641,7 @@ async fn status_says_what_this_server_can_do(pool: DbPool) {
         let status: Value = get_json(router, "/api/ai/status", &user).await;
         assert_eq!(
             status,
-            json!({"enabled": enabled, "supports_images": supports_images, "supports_lookup": false})
+            json!({"enabled": enabled, "supports_images": supports_images})
         );
     }
     let (status, reply) = send_chat(&off, Some(&user), &turn("hi"), &[]).await;

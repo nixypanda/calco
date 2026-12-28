@@ -11,7 +11,6 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use super::chat::chat_handler;
-use super::lookup::food_lookup_handler;
 use crate::AppState;
 use crate::assistant::app::{AssistantError, ModelUsage};
 use crate::assistant::composition::AssistantComponents;
@@ -23,16 +22,11 @@ use crate::assistant::infra::AdmissionRejection;
 use crate::auth::api::http::SessionUser;
 use crate::catalog::domain::Barcode;
 
-const MAX_LOOKUP_REQUEST_BYTES: usize = 4 * 1024;
 const MAX_REQUEST_BYTES: usize = 42 * 1024 * 1024;
 
 pub fn assistant_routes(state: AppState) -> Router {
     Router::new()
         .route("/ai/status", get(status_handler))
-        .route(
-            "/ai/food-lookup",
-            post(food_lookup_handler).layer(DefaultBodyLimit::max(MAX_LOOKUP_REQUEST_BYTES)),
-        )
         .route("/ai/chat", post(chat_handler))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(state)
@@ -42,7 +36,6 @@ pub fn assistant_routes(state: AppState) -> Router {
 struct AssistantStatusResponse {
     enabled: bool,
     supports_images: bool,
-    supports_lookup: bool,
 }
 
 #[derive(Deserialize)]
@@ -161,7 +154,6 @@ async fn status_handler(
     Json(AssistantStatusResponse {
         enabled: components.is_enabled(),
         supports_images: components.supports_images(),
-        supports_lookup: components.food_lookup_service().is_some(),
     })
 }
 

@@ -136,7 +136,6 @@ impl OpenAiClient {
         Self::with_timeouts(config, DEFAULT_CONNECT_TIMEOUT, DEFAULT_REQUEST_TIMEOUT)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     fn with_timeouts(
         config: OpenAiConfig,
         connect_timeout: Duration,

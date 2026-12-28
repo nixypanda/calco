@@ -1,4 +1,4 @@
-//! Custom-food drafting bounded context with optional image input.
+//! AI chat bounded context: proposes foods and diary entries, with optional photos and web lookup.
 
 pub mod api;
 pub mod app;
