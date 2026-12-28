@@ -1224,7 +1224,7 @@ validationErrorMessage error =
 
 view : Env -> List NutrientItem -> List UnitItem -> FormModel -> Element Msg
 view env nutrients units form =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ submitErrorBanner env form.submit
         , basicInfoCard env True form
         , nutrientsCard env Per100Grams form nutrients
@@ -1239,7 +1239,7 @@ status regions.
 -}
 skeletonView : Env -> Element msg
 skeletonView env =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ basicInfoSkeleton env
         , nutrientsSkeleton env
         , servingsSkeleton env
@@ -1429,7 +1429,7 @@ defaultPortionFieldsSkeleton env =
 
 viewForCreate : Env -> List NutrientItem -> FormModel -> Element Msg
 viewForCreate env nutrients form =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ submitErrorBanner env form.submit
         , basicInfoCard env True form
         , nutrientsCard env Per100Grams form nutrients

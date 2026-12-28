@@ -391,7 +391,8 @@ extension UsersLogin {
                             .disabled(store.isSubmitting)
                             .accessibilityIdentifier("auth.login.submit")
                         }
-                        .listRowBackground(FamilyPalette.card)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                     .scrollContentBackground(.hidden)
                     .background { FamilyPalette.paper.ignoresSafeArea(.all) }

@@ -211,9 +211,12 @@ public extension WindowRoot {
         }
 
         /// iOS 26 sets only the search tab apart from the others. iOS 27 draws
-        /// that one inside the bar and has a role of its own for this.
-        private static var setApartRole: TabRole {
-            if #available(iOS 27, *) {
+        /// that one inside the bar and has a role of its own for this. A regular
+        /// width has a top bar, where the role would drop the title.
+        private var assistantRole: TabRole? {
+            if horizontalSizeClass == .regular {
+                nil
+            } else if #available(iOS 27, *) {
                 .prominent
             } else {
                 .search
@@ -245,7 +248,7 @@ public extension WindowRoot {
                     }
                     .accessibilityIdentifier("app.tab.settings")
 
-                    Tab(value: .assistant, role: Self.setApartRole) {
+                    Tab(value: .assistant, role: assistantRole) {
                         AssistantChat.Content(store: store.scope(state: \.assistantTab, action: \.assistantTab))
                     } label: {
                         Label {

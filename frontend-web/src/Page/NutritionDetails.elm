@@ -540,6 +540,7 @@ overviewItem env nutrient =
         , Element.spacing DesignTokens.space2
         , Element.padding DesignTokens.space12
         , Background.color env.theme.inset
+        , Border.rounded DesignTokens.radiusControl
         , UiCommon.testId "stat"
         ]
         [ Element.paragraph [ Font.color env.theme.muted, Typography.caption ]

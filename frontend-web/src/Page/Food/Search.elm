@@ -879,7 +879,7 @@ contentView env model =
     Element.column
         [ Element.width Element.fill
         , Element.height Element.fill
-        , Element.spacing DesignTokens.space24
+        , Element.spacing DesignTokens.space16
         ]
         (UiPage.titledHeader env
             { back = Nothing
@@ -904,7 +904,7 @@ skeletonView env =
     Element.column
         [ Element.width Element.fill
         , Element.height Element.fill
-        , Element.spacing DesignTokens.space24
+        , Element.spacing DesignTokens.space16
         ]
         [ if UiCommon.isSmall env.device then
             Element.none
@@ -920,7 +920,7 @@ searchControlsSkeleton : Env -> Element msg
 searchControlsSkeleton env =
     Element.column
         [ Element.width Element.fill
-        , Element.spacing DesignTokens.space24
+        , Element.spacing DesignTokens.space16
         , UiCommon.testId "search-controls"
         ]
         [ scopeControlSkeleton env.theme
@@ -1006,15 +1006,15 @@ recentsSectionSkeleton env =
 
 {-| A recent item row plus its quick-add chip row. The loaded row is a 47px
 list row with a 13px caption line (14px line box), followed by a 52px chip block
-(44px buttons with 4px padding). `Surface.staticRow` still reserves the 12px
-leading slot even with no dot, matching the loaded `macroDotGhost`.
+(44px buttons with 4px padding). The empty leading element reserves the slot the
+loaded `macroDotGhost` fills.
 -}
 recentRowSkeleton : Theme -> Element msg
 recentRowSkeleton theme =
     Element.column
         [ Element.width Element.fill, UiCommon.testId "recent-item" ]
         [ Skeleton.row
-            { leading = []
+            { leading = [ Element.none ]
             , title =
                 Skeleton.elLine theme
                     { size = Skeleton.lineBox Typography.sizeBody
@@ -1187,7 +1187,7 @@ searchInputView : Env -> Model -> Element Msg
 searchInputView env model =
     Element.column
         [ Element.width Element.fill
-        , Element.spacing DesignTokens.space24
+        , Element.spacing DesignTokens.space16
         , UiCommon.testId "search-controls"
         ]
         [ scopeControl env model.scope
@@ -1669,9 +1669,9 @@ quickAddChipRow env model item =
         , Element.spacing DesignTokens.space8
         , Element.paddingEach
             { top = 0
-            , right = DesignTokens.space16
+            , right = 0
             , bottom = DesignTokens.space16
-            , left = DesignTokens.space16
+            , left = 0
             }
         ]
         (List.map (quickAddChip env model item) (quickAddQuantities item))

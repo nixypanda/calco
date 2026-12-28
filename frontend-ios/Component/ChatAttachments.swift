@@ -241,7 +241,7 @@ public extension ChatAttachments {
             } label: {
                 Image(systemName: "plus")
                     .fontWeight(.semibold)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 48, height: FloatingBar.fieldHeight)
                     .contentShape(Rectangle())
             }
             .disabled(isDisabled)

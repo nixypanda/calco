@@ -33,7 +33,6 @@ import Ui.DesignTokens
         , radiusPill
         , space12
         , space16
-        , space2
         , space4
         , space8
         )
@@ -369,9 +368,9 @@ listRow config =
         , label =
             listRowContent []
                 [ Element.row listRowLabelAttrs
-                    [ listRowLeading config.leading
-                    , listRowText config.title config.subtitle
-                    ]
+                    (listRowLeading config.leading
+                        ++ [ listRowText config.title config.subtitle ]
+                    )
                 , listRowTrailing config.trailing
                 ]
         }
@@ -390,16 +389,18 @@ staticRow :
 staticRow config =
     listRowContent [ testId "list-row" ]
         [ Element.row listRowLabelAttrs
-            [ listRowLeading config.leading
-            , listRowText config.title config.subtitle
-            ]
+            (listRowLeading config.leading
+                ++ [ listRowText config.title config.subtitle ]
+            )
         , listRowTrailing config.trailing
         ]
 
 
 {-| `wrappedRow` moves half of its spacing into child margins and cancels it with
 an equal negative row margin, so its own padding is visually lost in this
-elm-ui version. Put the regular row inset on an outer element instead.
+elm-ui version. Put the regular row inset on an outer element instead. The inset
+is vertical only: the card already pads the sides, so rows line up with the
+card's header and hairlines.
 -}
 listRowInset : Int
 listRowInset =
@@ -409,7 +410,7 @@ listRowInset =
 listRowContent : List (Element.Attribute msg) -> List (Element msg) -> Element msg
 listRowContent extraAttrs children =
     Element.el
-        ([ Element.width Element.fill, Element.padding listRowInset ] ++ extraAttrs)
+        ([ Element.width Element.fill, Element.paddingXY 0 listRowInset ] ++ extraAttrs)
         (Element.wrappedRow listRowAttrs children)
 
 
@@ -440,28 +441,27 @@ listRowTrailing trailing =
         Element.none
 
     else
-        Element.row [ Element.padding space8, Element.spacing space12, Element.alignTop ] trailing
+        Element.row [ Element.paddingXY 0 space8, Element.spacing space12, Element.alignTop ]
+            trailing
 
 
-{-| Rows always reserve the icon slot, even without an icon, so rows sharing a
-list keep the same text inset. Panels that stack text above a control must
-align their own leading edge instead of moving every row.
+{-| No leading content means no slot, so a list without icons starts at the
+card's edge. A list where only some rows have one passes `Element.none` for the
+others, which keeps the slot and the shared text inset.
 -}
-listRowLeading : List (Element msg) -> Element msg
+listRowLeading : List (Element msg) -> List (Element msg)
 listRowLeading leading =
-    Element.el
-        [ Element.width (Element.px 12)
-        , Element.paddingEach
-            { top = space2, right = 0, bottom = 0, left = 0 }
-        , Element.alignTop
-        ]
-        (case leading of
-            first :: _ ->
-                first
+    leading
+        |> List.take 1
+        |> List.map
+            (Element.el
+                [ Element.width (Element.shrink |> Element.minimum 12)
+                , Element.alignTop
 
-            [] ->
-                Element.none
-        )
+                -- Without this a 20px icon is squeezed into the 12px minimum.
+                , Element.htmlAttribute (Html.Attributes.style "flex-shrink" "0")
+                ]
+            )
 
 
 detailRow : Theme -> Language -> String -> Element msg -> Element msg

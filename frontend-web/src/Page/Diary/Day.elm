@@ -855,7 +855,7 @@ dateCard : Env -> Model -> Element Msg
 dateCard env model =
     Element.column
         [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
+        , Element.spacing DesignTokens.space16
         , UiCommon.testId "diary-date-card"
         ]
         [ headerView env model
@@ -871,7 +871,7 @@ failedDateHeader : Env -> Model -> Element Msg
 failedDateHeader env model =
     Element.column
         [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
+        , Element.spacing DesignTokens.space16
         , UiCommon.testId "diary-date-card"
         ]
         [ headerView env model ]
@@ -1828,7 +1828,7 @@ skeletonView : Env -> Maybe DiaryPrefs -> Element msg
 skeletonView env maybePrefs =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ skeletonDateCard env
-        , Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+        , Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
             (Skeleton.button env.theme
                 :: List.map (\_ -> skeletonMealSlot env) (skeletonSlots maybePrefs)
             )
@@ -1853,7 +1853,7 @@ skeletonDateCard : Env -> Element msg
 skeletonDateCard env =
     Element.column
         [ Element.width Element.fill
-        , Element.spacing DesignTokens.space12
+        , Element.spacing DesignTokens.space16
         , UiCommon.testId "diary-date-card"
         ]
         [ skeletonDateHeader env
@@ -2187,7 +2187,7 @@ type alias SlotSection =
 
 logGroupsView : Env -> Model -> List FoodLog -> Element Msg
 logGroupsView env model logs =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         (manageMealSlotsButton env
             :: List.map (slotView env model) (visibleSlotSections model.prefs logs)
         )

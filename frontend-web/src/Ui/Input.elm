@@ -202,7 +202,7 @@ searchInput theme config =
         ( labelElement, placeholderElement ) =
             case config.label of
                 LabelAbove label ->
-                    ( Input.labelAbove [ body, Font.medium ] (Element.text label), Nothing )
+                    ( Input.labelAbove [] (fieldLabel theme label), Nothing )
 
                 LabelInside label ->
                     ( Input.labelHidden label

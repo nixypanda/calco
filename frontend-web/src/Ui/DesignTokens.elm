@@ -49,7 +49,7 @@ heroHeaderPaddingBottom =
 
 heroHeaderPaddingXWide : Int
 heroHeaderPaddingXWide =
-    34
+    space20
 
 
 heroHeaderPaddingXSmall : Int

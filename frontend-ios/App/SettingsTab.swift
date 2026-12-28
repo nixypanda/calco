@@ -447,6 +447,7 @@ public extension SettingsTab {
                     if let connectedServer {
                         LabeledContent(String(localized: "settings.server.connected"),
                                        value: connectedServer.absoluteString)
+                            .sidebarSelection(false, onSidebar: usesSelectionOpen)
                             .accessibilityIdentifier("settings.server.connected")
                     }
                 } header: {
@@ -473,8 +474,8 @@ public extension SettingsTab {
                     } message: {
                         Text(String(localized: "settings.signOut.confirmMessage"))
                     }
+                    .sidebarSelection(false, onSidebar: usesSelectionOpen)
                 }
-                .listRowBackground(FamilyPalette.card)
             }
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)
@@ -495,7 +496,10 @@ public extension SettingsTab {
                     Label(title, systemImage: icon)
                     Spacer()
                     if showsChevron {
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(minHeight: 44)

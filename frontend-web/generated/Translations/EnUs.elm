@@ -754,13 +754,13 @@ enUsTranslations tid =
             "Add category"
 
         TidFoodEditorAddNutrient ->
-            "+ Add nutrient"
+            "Add nutrient"
 
         TidFoodEditorAddRowHint ->
             "Enter calories and macros (per 100g) to save."
 
         TidFoodEditorAddServing ->
-            "+ Add serving"
+            "Add serving"
 
         TidFoodEditorAmountForPortion ->
             "Amount for this portion"
@@ -1132,7 +1132,7 @@ enUsTranslations tid =
             "Log in"
 
         TidMealAddComponent ->
-            "+ Add component"
+            "Add component"
 
         TidMealComponentRequired ->
             "At least one component with a selected product is required"
@@ -1153,7 +1153,7 @@ enUsTranslations tid =
             "Delete meal?"
 
         TidMealListCreate ->
-            "+ Create meal"
+            "Create meal"
 
         TidMealNotes ->
             "Notes"
@@ -1627,7 +1627,7 @@ enUsTranslations tid =
             hole0 ++ " (" ++ hole1 ++ ")"
 
         TidUsersCreateUser ->
-            "+ Create user"
+            "Create user"
 
         TidUsersCredentials ->
             "Credentials"

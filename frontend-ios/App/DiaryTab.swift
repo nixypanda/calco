@@ -565,7 +565,7 @@ public extension DiaryTab {
         }
 
         /// Room under the last row, so the floating button never covers it.
-        private static let searchButtonClearance = 60 + Spacing.l * 2
+        private static let searchButtonClearance = FloatingBar.height + Spacing.l * 2
 
         private var searchButton: some View {
             Button {
@@ -573,11 +573,12 @@ public extension DiaryTab {
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.title3.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                    .foregroundStyle(.primary)
+                    .floatingBarButton()
             }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .padding(Spacing.l)
+            .buttonStyle(.plain)
+            .padding(.horizontal, FloatingBar.sideMargin)
+            .padding(.vertical, Spacing.l)
             .accessibilityLabel(String(localized: "diary.search"))
             .accessibilityIdentifier("diary.search")
         }
