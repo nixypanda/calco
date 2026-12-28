@@ -34,6 +34,20 @@ def parse_unit(raw: str) -> tuple[str, Decimal]:
     return unit or "serving", Decimal(1)
 
 
+def parse_serving(raw: str) -> tuple[Decimal, str]:
+    """Split a serving such as '100.0 g', '1,000 g' or '1 1/2 cup' into its size and unit."""
+    text = clean(raw)
+    fraction = re.match(r"(?:(\d+) )?(\d+)/([1-9]\d*)(?=\s|$)", text)
+    if fraction:
+        whole, top, bottom = (Decimal(part or 0) for part in fraction.groups())
+        return whole + top / bottom, text[fraction.end():].strip()
+    plain = re.match(r"\d[\d,]*(?:\.\d+)?(?=\s|$)", text)
+    size = number(plain.group(0)) if plain else None
+    if size is None:
+        raise ValueError("serving does not start with a number")
+    return size, text[plain.end():].strip()
+
+
 def parse_row(row: dict[str, str]) -> dict[str, Any]:
     """Turn one joined row into typed values. ValueError explains a bad row."""
     day = valid_date(row["date"])
@@ -48,10 +62,10 @@ def parse_row(row: dict[str, str]) -> dict[str, Any]:
     if value is None:
         raise ValueError("amount is blank")
     # MFP splits the amount eaten: 'value' servings of the size in 'serving'.
-    size = re.match(r"\s*(\d+(?:\.\d+)?)(?=\s|$)", row["serving"])
-    if size is None:
-        raise ValueError("serving does not start with a number")
-    unit, factor = parse_unit(row["unit"])
+    size, size_unit = parse_serving(row["serving"])
+    unit, factor = parse_unit(row["unit"] or size_unit)
+    if norm(row["unit"]) and norm(size_unit) and norm(row["unit"]) != norm(size_unit) and parse_unit(size_unit) != (unit, factor):
+        raise ValueError("the unit and the serving name different units")
     nutrients: dict[str, Decimal | None] = {}
     for code, (_unit, _aliases, daily_value) in NUTRIENTS.items():
         if code not in row:
@@ -64,7 +78,7 @@ def parse_row(row: dict[str, str]) -> dict[str, Any]:
         raise ValueError("calories are blank")
     return {
         "date": day, "meal": meal, "name": name, "brand": clean(row.get("brand")),
-        "unit": unit, "amount": value * Decimal(size.group(1)) * factor, "nutrients": nutrients,
+        "unit": unit, "amount": value * size * factor, "nutrients": nutrients,
     }
 
 
@@ -206,7 +220,7 @@ def main() -> None:
             + request_message(["every food entry for: " + ", ".join(p.date for p in mismatches[:31])])
         )
     notes.append(
-        "Food entries were checked against MFP's daily totals" if totals
+        "Food entries add up to MFP's daily totals, apart from rounding" if totals
         else "The export has no daily totals, so missing entries cannot be detected"
     )
     if mismatches:

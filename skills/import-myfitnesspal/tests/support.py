@@ -48,7 +48,11 @@ def meal_csv(entries) -> str:
          e["protein"] or "None", e["carbs"] or "None", e["fat"] or "None"] for e in entries])
 
 
-def run_script(name: str, *args: object, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def run_script(name: str, *args: object, env: dict[str, str] | None = None, started=None) -> subprocess.CompletedProcess[str]:
     clean = {k: v for k, v in os.environ.items() if not k.startswith("CALCO_")}
-    return subprocess.run([sys.executable, str(SCRIPTS / name), *map(str, args)],
-                          capture_output=True, text=True, env=clean | (env or {}))
+    command = [sys.executable, str(SCRIPTS / name), *map(str, args)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=clean | (env or {})) as process:
+        if started:
+            started(process)
+        stdout, stderr = process.communicate()
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)

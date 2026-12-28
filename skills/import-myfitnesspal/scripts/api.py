@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from http.client import HTTPException
@@ -33,7 +34,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Api:
     def __init__(self, url: str, key: str) -> None:
-        parts = urlsplit(url.strip())
+        if not re.fullmatch(r"[!-~]+", key):
+            raise Stop("CALCO_API_KEY contains spaces, line breaks or unusual characters. Copy the key again.")
+        try:
+            parts = urlsplit(url.strip())
+            _ = parts.port
+        except ValueError:
+            raise Stop("CALCO_API_URL is not a valid address.") from None
         local = parts.hostname in ("localhost", "127.0.0.1", "::1")
         if parts.scheme != "https" and not (parts.scheme == "http" and local):
             raise Stop("CALCO_API_URL must start with https:// (http:// is allowed only for localhost).")

@@ -202,7 +202,8 @@ def main() -> None:
     for key, d in decisions.items():
         target = decisions.get(d.same_as)
         if d.same_as and (target is None or target.action != "custom" or target.same_as or target is d):
-            errors.append(f"{key}: same_as must name another food whose action is 'custom' and that has no same_as")
+            errors.append(f"{key}: same_as points to a food that is not in this export; decide on this food by itself"
+                          if d.same_as in rows and target is None else f"{key}: same_as must name another food whose action is 'custom' and that has no same_as")
 
     api: Api | None = None
     products: dict[str, dict[str, Any]] = {}

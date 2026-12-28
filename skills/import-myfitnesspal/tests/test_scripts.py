@@ -7,11 +7,11 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from support import entry, meal_csv, nutrient_csv, run_script
+from support import entry, meal_csv, nutrient_csv, run_script, to_csv
 
 from api import Api
 from common import Stop, read_decisions, write_decisions
-from prepare import parse_unit
+from prepare import parse_serving, parse_unit
 
 
 class Case(unittest.TestCase):
@@ -89,6 +89,33 @@ class InputCheck(Case):
         self.assert_stopped(self.prepare(whole[:-30], meal_csv([entry()])), "damaged or cut off")
         self.assert_stopped(self.prepare("a,b\n1,2\n"), "not a usable MFP food export")
 
+    def test_files_for_different_periods_are_joined(self) -> None:
+        jan, feb = [entry("2025-01-01")], [entry("2025-02-01")]
+        texts = [nutrient_csv(jan, totals=False), nutrient_csv(feb, totals=False), meal_csv(feb), meal_csv(jan)]
+        self.assertEqual(self.prepare(*texts).returncode, 0)
+        self.assertEqual({row["date"] for row in self.entries()}, {"2025-01-01", "2025-02-01"})
+        self.work = self.dir / "overlap"
+        self.assert_stopped(self.prepare(texts[0], nutrient_csv(jan + feb, totals=False), meal_csv(jan + feb)), "share 1 days")
+
+    def test_an_unused_file_may_not_know_more_entries(self) -> None:
+        rows = [entry(), entry(name="Milk")]
+        titles = ["date", "food", "meal", "value", "unit", "serving", "calories", "protein", "carbs", "fat"]
+        complete = to_csv("diary", titles, [[e["day"], e["name"], e["meal"], e["value"], e["unit"], f"{e['size']} {e['unit']}",
+                                             e["kcal"], e["protein"], e["carbs"], e["fat"]] for e in rows[:1]])
+        self.assert_stopped(self.prepare(complete, nutrient_csv(rows, totals=False)), "only in one of the files")
+
+    def test_disagreeing_macros_units_and_unknown_rows_stop(self) -> None:
+        self.assert_stopped(self.prepare(nutrient_csv([entry()]), meal_csv([entry(protein="60")])), "disagree on protein")
+        cups = meal_csv([entry()]).replace("100.0 g", "1.0 cup")
+        self.assert_stopped(self.prepare(nutrient_csv([entry()]), cups), "different units")
+        quick = nutrient_csv([entry(), entry(name="Snack")], totals=False).replace("Foods,2025-01-01,Snack", "Quick Add,2025-01-01,Snack")
+        self.assert_stopped(self.prepare(quick, meal_csv([entry()])), "unknown kind of row")
+
+    def test_one_small_missing_entry_shows_in_the_daily_total(self) -> None:
+        rows = [entry(kcal="2000"), entry(name="Tea", kcal="38", protein="0", carbs="0", fat="0")]
+        without_tea = "".join(line for line in nutrient_csv(rows).splitlines(keepends=True) if "Tea" not in line)
+        self.assert_stopped(self.prepare(without_tea, meal_csv(rows[:1])), "do not add up")
+
     def test_work_folder_inside_a_repository_is_refused(self) -> None:
         (self.dir / ".git").mkdir()
         result = self.prepare(nutrient_csv([entry()]), meal_csv([entry()]))
@@ -98,12 +125,12 @@ class InputCheck(Case):
 
 class Fingerprints(Case):
     def test_repeats_stay_separate_and_file_order_does_not_matter(self) -> None:
-        rows = [entry(), entry(), entry(day="2025-01-02")]
-        self.prepare(nutrient_csv(rows), meal_csv(rows))
+        rows = [entry(kcal="190.501"), entry(kcal="190.501"), entry(day="2025-01-02", kcal="190.501")]
+        self.prepare(nutrient_csv(rows), meal_csv(rows).replace("190.501", "190.5"))
         first = {row["fp"] for row in self.entries()}
         self.assertEqual(len(first), 3)
         self.work = self.dir / "again"
-        self.prepare(meal_csv(rows[::-1]), nutrient_csv(rows[::-1]))
+        self.prepare(meal_csv(rows[::-1]).replace("190.501", "190.5"), nutrient_csv(rows[::-1]))
         self.assertEqual({row["fp"] for row in self.entries()}, first)
 
     def test_a_new_run_keeps_decisions(self) -> None:
@@ -197,12 +224,23 @@ class Pieces(unittest.TestCase):
             with self.subTest(raw):
                 self.assertEqual(parse_unit(raw), expected)
 
+    def test_servings(self) -> None:
+        for raw, expected in {"1,000.0 g": (1000, "g"), "1/2 cup": (Decimal("0.5"), "cup"), "1 1/2 cup": (Decimal("1.5"), "cup"),
+                              '1.0 medium (7" long)': (1, 'medium (7" long)')}.items():
+            with self.subTest(raw):
+                self.assertEqual(parse_serving(raw), expected)
+        with self.assertRaises(ValueError):
+            parse_serving("a cup")
+
     def test_the_key_is_only_sent_over_https_or_to_this_machine(self) -> None:
         self.assertEqual(Api("https://Calco.example.com/api/", "k").server, "https://calco.example.com")
         self.assertEqual(Api("http://127.0.0.1:3001", "k").server, "http://127.0.0.1:3001")
-        for url in ("http://calco.example.com", "calco.example.com", "https://u:p@calco.example.com", "http://localhost.evil.com"):
+        for url in ("http://calco.example.com", "calco.example.com", "https://u:p@calco.example.com", "http://localhost.evil.com", "http://[::1"):
             with self.subTest(url), self.assertRaises(Stop):
                 Api(url, "k")
+        with self.assertRaises(Stop) as raised:
+            Api("https://calco.example.com", "secret\nkey")
+        self.assertNotIn("secret", str(raised.exception))
 
 
 if __name__ == "__main__":
