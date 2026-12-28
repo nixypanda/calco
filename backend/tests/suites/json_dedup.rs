@@ -9,7 +9,7 @@ use calco_backend::db::{DbPool, DbTimestamp};
 use calco_backend::import::domain::{
     ImportError, ImportErrorRecord, ImportId, ImportJob, ImportRepo, StagedImportProduct,
 };
-use calco_backend::import::infra::db::{SqliteImportRepo, validate_raw_payload_text};
+use calco_backend::import::infra::db::SqliteImportRepo;
 use calco_backend::shared::json_canonical::canonicalize_json_text;
 use serde_json::Value;
 use uuid::Uuid;
@@ -296,18 +296,16 @@ async fn import_payload_write_path_rejects_unsupported_json(pool: DbPool) {
             .expect("count staged products");
     assert_eq!(staged_count, 0);
 
-    // Numbers beyond the canonicalizer's digit limits are rejected by the
-    // shared raw-payload validator; boundary values are accepted.
+    // Numbers beyond the canonicalizer's digit limits are rejected; boundary
+    // values are accepted.
     for raw in ["1e131072", "-1e131072", "1e-16384"] {
-        let error = validate_raw_payload_text(raw)
-            .expect_err("out-of-range numeric raw payload must be rejected");
         assert!(
-            matches!(error, ImportError::Validation(_)),
-            "expected ImportError::Validation for {raw}, got {error:?}"
+            canonicalize_json_text(raw).is_err(),
+            "{raw} should be rejected"
         );
     }
     for raw in ["1e131071", "-1e131071", "1e-16383", r#"{"n":1.0}"#] {
-        validate_raw_payload_text(raw)
+        canonicalize_json_text(raw)
             .unwrap_or_else(|error| panic!("{raw} should be accepted: {error}"));
     }
 }

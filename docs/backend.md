@@ -204,7 +204,6 @@ POST   /foods/custom
 PUT    /foods/custom/{id}
 DELETE /foods/custom/{id}
 GET    /nutrients
-GET    /nutrients/{code}
 GET    /units
 ```
 
@@ -390,39 +389,12 @@ Browser session only:
 ```text
 GET  /ai/status
 POST /ai/chat
-POST /ai/food-lookup
 ```
 
-`GET /ai/status` returns `enabled`, `supports_images` from the configured
-provider, and `supports_lookup`, true when web search is configured too. The AI
-routes share a per-user rate limit and a global in-flight limit, which return
-`429` with `Retry-After`. Disabled AI returns `503`, and provider failures are
-mapped to opaque `502` responses.
-
-`POST /ai/food-lookup` accepts JSON: a `name`, an optional `brand` (each up to
-100 characters) and an optional `country` from a fixed list of ISO codes that
-favours local pages. Nothing else about the user reaches the search provider,
-and `search_text` in the response is exactly what was sent. The response has up
-to three `matches`. Each holds a `draft` in the custom-food shape and named
-after the request, the page's own `matched_name`, its `source_url`, the quotes
-that back each number, and `warnings`:
-
-| Warning | Meaning |
-| --- | --- |
-| `name_differs` | the page's product name lacks a word from the request |
-| `ambiguous_column` | a quoted row has several numbers and no usable header |
-| `energy_mismatch` | the calories don't fit the protein, carbs and fat |
-| `converted_from_serving` | the page only had per-serving values |
-| `basis_assumed` | the page never says what its amounts are per; they are taken as per 100 g because no single serving would hold that much |
-| `sources_disagree` | pages differ by more than 15% in calories, protein, carbs or fat |
-| `found_by_barcode` | chat only: found from a barcode, so the page names the product |
-
-Matches that other pages back up come first, then those with fewer warnings.
-
-An empty list means no page had numbers that passed the checks. Lookup saves
-nothing; clients submit a match through `POST /api/foods/custom` with its
-`source_url`. It also returns `429` with
-`lookup_limit_reached` when the instance's daily searches are used up.
+`GET /ai/status` returns `enabled` and `supports_images` from the configured
+provider. Chat has a per-user rate limit and a global in-flight limit, which
+return `429` with `Retry-After`. Disabled AI returns `503`, and provider failures
+are mapped to opaque `502` responses.
 
 `POST /ai/chat` runs one chat turn and saves nothing. The client keeps the
 conversation, the photos and the card, and sends them each time as
@@ -434,7 +406,7 @@ every photo in the chat, oldest first.
 | `conversation_id` | random UUID, the same for every turn of a conversation |
 | `turns` | at most 20 `{ role, text, photos, barcode }` turns, the last from the user |
 | `today`, `local_time` | the user's date and optional `HH:MM` time |
-| `country` | optional, as for lookup |
+| `country` | optional, from a fixed list of ISO codes; web search favours local pages |
 | `card` | the unsaved card on screen with the user's edits, if any |
 
 A turn's `photos` is how many photos came with it, and `barcode` is a scanned
@@ -450,15 +422,31 @@ value replaces it. A card has up to 10 `foods` and 20 `logs`:
 
 - A food has an `id`, a `draft` with every field of a custom food, `assumptions`
   to show the user, and a `source` whose `kind` is `web`, `photo`, `user`,
-  `estimate`, `saved` or `copy`. A `web` source has the same fields as a lookup
-  match. Send `source` back unchanged. `changed_codes` lists nutrients that no
-  longer come from the source; add a code when the user edits its value.
+  `estimate`, `saved` or `copy`. Send `source` back unchanged. `changed_codes`
+  lists nutrients that no longer come from the source; add a code when the user
+  edits its value.
 - A food with `edits` changes a saved custom food. `edits.before` is that food as
   the chat read it. If it changes elsewhere, the next turn moves the card's edits
   onto the new version. Foods the user doesn't own can only be copied.
 - A log has an `id`, `assumptions` and the fields of `POST /api/logs` or
   `POST /api/logs/ad-hoc`, with every nutrient total for the portion. Its
   `item.type` is `product`, `meal`, `new_food` or `one_off`.
+
+A `web` source has the page's own `matched_name`, its `source_url`, the quotes
+that back each number, and `warnings`:
+
+| Warning | Meaning |
+| --- | --- |
+| `name_differs` | the page's product name lacks a word from the request |
+| `ambiguous_column` | a quoted row has several numbers and no usable header |
+| `energy_mismatch` | the calories don't fit the protein, carbs and fat |
+| `converted_from_serving` | the page only had per-serving values |
+| `basis_assumed` | the page never says what its amounts are per; they are taken as per 100 g because no single serving would hold that much |
+| `sources_disagree` | pages differ by more than 15% in calories, protein, carbs or fat |
+| `found_by_barcode` | found from a barcode, so the page names the product |
+
+Matches that other pages back up are preferred, then those with fewer warnings.
+A search sends only the food's name and brand, or its barcode, and `country`.
 
 The model sends only the fields it changes, and the server merges them, so it
 can't drop a nutrient it didn't mention. Each row was checked the way saving it

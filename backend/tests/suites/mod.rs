@@ -9,7 +9,7 @@ mod deterministic_ordering;
 mod diary_lifecycle;
 mod diary_prefs_lifecycle;
 mod error_mapping;
-mod food_lookup_http;
+mod food_lookup;
 mod goal_lifecycle;
 mod http_concurrency;
 mod import_lifecycle;

@@ -14,5 +14,4 @@ public struct LoginCredentials: Codable, Equatable, Sendable {
 
 public protocol LoginCredentialsStoring: Sendable {
     func load() -> LoginCredentials?
-    func save(_ credentials: LoginCredentials)
 }

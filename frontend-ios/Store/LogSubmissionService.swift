@@ -189,17 +189,3 @@ final class LogSubmissionService {
         }
     }
 }
-
-enum LogSubmissionSummary {
-    static func text(for _: [LogSubmissionDraft], names: [String]) -> String {
-        guard let first = names.first, !first.isEmpty else {
-            return String(localized: "search.quickAdd")
-        }
-        guard names.count > 1 else { return first }
-        return String(
-            format: String(localized: "search.batch.summary"),
-            first,
-            names.count - 1,
-        )
-    }
-}

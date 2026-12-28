@@ -2,9 +2,9 @@ module Component.FoodEditorTest exposing (tests)
 
 import Api.Foods exposing (ProductDetail)
 import Component.FoodEditor as Form
-import Data.Nutrition as Nutrition
 import Expect
 import Fuzz
+import Support.Fixtures as Fixtures
 import Test exposing (Test, describe, fuzz2, test)
 
 
@@ -62,7 +62,7 @@ preciseFood =
     , categories = []
     , defaultQuantity = Just "1.234567"
     , defaultUnit = Just "oz"
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients =
         [ { code = "VITAMIN_D_UG"
           , amountPer100g = "0.000001"

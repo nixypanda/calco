@@ -159,14 +159,11 @@ type TranslationId
     | TidChatWarningSourcesDisagree
     | TidChatWorking
     | TidCommonCancel
-    | TidCommonClose
     | TidCommonCreated
     | TidCommonCreating
     | TidCommonDisplayName
     | TidCommonLoading
     | TidCommonNewVersionAvailable
-    | TidCommonNoneSuggested
-    | TidCommonNotSpecified
     | TidCommonPassword
     | TidCommonProfile
     | TidCommonRouteNotMigrated
@@ -227,23 +224,15 @@ type TranslationId
     | TidDiaryCarbs
     | TidDiaryDetails
     | TidDiaryEditGoals
-    | TidDiaryGoalMet
     | TidDiaryKcal String
-    | TidDiaryKcalEaten
-    | TidDiaryKcalLeft String
     | TidDiaryKcalLeftUnit
-    | TidDiaryKcalOver String
     | TidDiaryKcalOverUnit
     | TidDiaryLogLatestFrom String
     | TidDiaryLogging
-    | TidDiaryMacroGrams String
-    | TidDiaryMacroGramsWithTarget String String
     | TidDiaryMacroLineGrams String String String
     | TidDiaryMacroLinePercent String String String
     | TidDiaryMacroModeGrams
     | TidDiaryMacroModePercent
-    | TidDiaryMacroSummaryGrams String String String
-    | TidDiaryMacroSummaryPercent String String String
     | TidDiaryMacros
     | TidDiaryManageMealSlots
     | TidDiaryNextDay
@@ -325,7 +314,6 @@ type TranslationId
     | TidFoodLogDelete
     | TidFoodLogDeleteConfirmDescription
     | TidFoodLogDeleteConfirmTitle
-    | TidFoodLogInvalidDeviceDate
     | TidFoodLogLogged String
     | TidFoodLogNotes
     | TidFoodLogRetryLogging
@@ -413,16 +401,10 @@ type TranslationId
     | TidMealUpdate
     | TidNavAdmin
     | TidNavAi
-    | TidNavApiKeys
     | TidNavBack
     | TidNavDiary
-    | TidNavFoods
     | TidNavLibrary
     | TidNavLogout
-    | TidNavMeals
-    | TidNavMenu
-    | TidNavMyFoods
-    | TidNavMyMeals
     | TidNavSearch
     | TidNavSearchFoods
     | TidNavSettings

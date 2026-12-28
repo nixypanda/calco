@@ -16,7 +16,6 @@ use crate::journal::module::JournalModule;
 
 #[derive(Clone)]
 pub struct AssistantComponents {
-    food_lookup_service: Option<Arc<FoodLookupService>>,
     chat_service: Option<Arc<ChatService>>,
     pub(crate) request_admission: Arc<AdmissionService>,
 }
@@ -72,26 +71,17 @@ impl AssistantComponents {
                         )))
                     })
                     .transpose()?;
-                let components = Self::disabled().with_chat(Arc::new(ChatService::new(
+                Self::disabled().with_chat(Arc::new(ChatService::new(
                     chat,
                     Arc::new(JournalDiaryReader::new(journal)),
                     vocabulary.clone(),
                     vocabulary,
-                    lookup.clone(),
+                    lookup,
                     images,
-                )));
-                match lookup {
-                    None => components,
-                    Some(lookup) => components.with_food_lookup(lookup),
-                }
+                )))
             }
         };
         Ok(components)
-    }
-
-    pub fn with_food_lookup(mut self, service: Arc<FoodLookupService>) -> Self {
-        self.food_lookup_service = Some(service);
-        self
     }
 
     pub fn with_chat(mut self, service: Arc<ChatService>) -> Self {
@@ -101,7 +91,6 @@ impl AssistantComponents {
 
     pub fn disabled() -> Self {
         Self {
-            food_lookup_service: None,
             chat_service: None,
             request_admission: Arc::new(AdmissionService::new(
                 DEFAULT_REQUESTS_PER_WINDOW,
@@ -120,10 +109,6 @@ impl AssistantComponents {
         self.chat_service
             .as_ref()
             .is_some_and(|service| service.images().is_some())
-    }
-
-    pub(crate) fn food_lookup_service(&self) -> Option<Arc<FoodLookupService>> {
-        self.food_lookup_service.clone()
     }
 
     pub(crate) fn chat_service(&self) -> Option<Arc<ChatService>> {

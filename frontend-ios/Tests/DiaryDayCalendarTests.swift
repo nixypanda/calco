@@ -23,14 +23,6 @@ final class DiaryDayCalendarTests {
         })
     }
 
-    private func calendarState(selection: LocalDiaryDate) -> DiaryCalendar.State {
-        DiaryCalendar.State(
-            today: today,
-            selection: selection,
-            sessionGeneration: generation,
-        )
-    }
-
     @Test func calendarTappedPresentsStateWithTodaySelectionAndGeneration() async {
         let store = TestStore(initialState: initialState(date: history)) {
             DiaryDay()

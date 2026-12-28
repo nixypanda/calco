@@ -943,26 +943,6 @@
         }
       }
     },
-    "app.moreActions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More actions"
-          }
-        }
-      }
-    },
-    "CalCo" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo"
-          }
-        }
-      }
-    },
     "apiKeys.close" : {
       "localizations" : {
         "en" : {
@@ -1993,16 +1973,6 @@
         }
       }
     },
-    "diary.brief.kcalLogged" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "kcal logged"
-          }
-        }
-      }
-    },
     "diary.brief.ofGoal" : {
       "localizations" : {
         "en" : {
@@ -2019,26 +1989,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "on target"
-          }
-        }
-      }
-    },
-    "diary.brief.overGoal" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "over goal"
-          }
-        }
-      }
-    },
-    "diary.brief.remaining" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "remaining"
           }
         }
       }
@@ -2309,16 +2259,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discard changes"
-          }
-        }
-      }
-    },
-    "diary.editor.discard.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your edits to this log have not been saved. Discard them?"
           }
         }
       }
@@ -3761,36 +3701,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recent"
-          }
-        }
-      }
-    },
-    "search.quickAdd" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quick add"
-          }
-        }
-      }
-    },
-    "search.batch.summary" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ and %lld more"
-          }
-        }
-      }
-    },
-    "search.batch.submit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log all"
           }
         }
       }
@@ -6707,16 +6617,6 @@
         }
       }
     },
-    "library.detail.nutrients" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutrition"
-          }
-        }
-      }
-    },
     "library.detail.servings" : {
       "localizations" : {
         "en" : {
@@ -7217,16 +7117,6 @@
         }
       }
     },
-    "widget.daySummary.a11y.caloriesOfTarget" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ of %@ calories"
-          }
-        }
-      }
-    },
     "widget.daySummary.a11y.calories" : {
       "localizations" : {
         "en" : {
@@ -7283,16 +7173,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ grams eaten"
-          }
-        }
-      }
-    },
-    "widget.daySummary.gramsOfTargetSuffix" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "/%@g"
           }
         }
       }

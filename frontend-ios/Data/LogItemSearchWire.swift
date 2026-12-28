@@ -45,11 +45,6 @@ struct LogItemSearchResponse: Decodable, Equatable, Sendable {
         case nextOffset = "next_offset"
     }
 
-    init(items: [LogItemSearchWireItem], nextOffset: Int?) {
-        self.items = items
-        self.nextOffset = nextOffset
-    }
-
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let lossyItems = try container.decode([LossyDecodable<LogItemSearchWireItem>].self, forKey: .items)

@@ -1563,7 +1563,6 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "enabled": self.state.assistant_enabled,
                     "supports_images": self.state.assistant_supports_images,
-                    "supports_lookup": False,
                 },
             )
             return

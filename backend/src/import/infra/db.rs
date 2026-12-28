@@ -15,15 +15,11 @@ const IMPORT_ERROR_RAW_PAYLOAD_SQL: &str =
 
 type ImportErrorDedupKey = (Option<i32>, String, Option<String>);
 
+/// Rejects invalid JSON, depth over 1000, `\u0000` and numbers beyond the
+/// canonicalizer's digit limits. Used by every raw_payload write path.
 fn canonicalize_payload_text(raw_text: &str) -> Result<String, ImportError> {
     canonicalize_json_text(raw_text)
         .map_err(|error| ImportError::Validation(format!("invalid raw_payload JSON: {error}")))
-}
-
-/// Validate raw JSON payload text (valid JSON, depth <= 1000, no `\u0000`,
-/// numbers within the canonicalizer's digit limits). Used by every raw_payload write path.
-pub fn validate_raw_payload_text(raw_text: &str) -> Result<(), ImportError> {
-    canonicalize_payload_text(raw_text).map(|_| ())
 }
 
 fn canonical_stored_payload(raw_payload: Option<String>) -> Result<Option<String>, ImportError> {

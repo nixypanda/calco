@@ -39,7 +39,6 @@ actor WidgetFetchGate {
 final class WidgetSummaryRefresherTests {
     private struct Fixture {
         let suite: String
-        let defaults: UserDefaults
         let store: WidgetSummaryStore
         let refresher: WidgetSummaryRefresher
         let reloads: LockIsolated<Int>
@@ -71,7 +70,6 @@ final class WidgetSummaryRefresherTests {
         )
         return Fixture(
             suite: suite.name,
-            defaults: suite.defaults,
             store: store,
             refresher: refresher,
             reloads: reloads,

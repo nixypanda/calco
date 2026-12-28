@@ -52,12 +52,6 @@ public struct NutritionDetails {
             self.sessionGeneration = sessionGeneration
         }
 
-        init(today: LocalDiaryDate, phase: Phase, sessionGeneration: UInt64 = 0) {
-            self.today = today
-            self.phase = phase
-            self.sessionGeneration = sessionGeneration
-        }
-
         public var isSessionExpired: Bool {
             if case .sessionExpired = phase {
                 true

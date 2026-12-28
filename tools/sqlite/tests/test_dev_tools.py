@@ -90,6 +90,7 @@ class DevDbTests(unittest.TestCase):
                     (1, "baseline", 1),
                     (2, "admin profiles", 1),
                     (3, "product source url", 1),
+                    (4, "custom food barcode", 1),
                 ]
             )
             self.assertEqual(
@@ -188,7 +189,7 @@ class DevDbTests(unittest.TestCase):
                     conn.execute(
                         "SELECT count(*) FROM _sqlx_migrations"
                     ).fetchone()[0],
-                    3,
+                    4,
                 )
             finally:
                 conn.close()

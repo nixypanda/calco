@@ -420,11 +420,6 @@ public struct MealSlotSettings {
     private static func isCurrent(_ context: RequestContext, in state: State) -> Bool {
         context == state.requestContext
     }
-
-    private static func next(_ token: inout Int) -> Int {
-        token += 1
-        return token
-    }
 }
 
 public extension MealSlotSettings {

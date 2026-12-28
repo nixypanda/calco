@@ -477,9 +477,6 @@ hiInTranslations tid =
         TidCommonCancel ->
             "रद्द करें"
 
-        TidCommonClose ->
-            "बंद करें"
-
         TidCommonCreated ->
             "बनाया गया"
 
@@ -494,12 +491,6 @@ hiInTranslations tid =
 
         TidCommonNewVersionAvailable ->
             "नया संस्करण उपलब्ध है"
-
-        TidCommonNoneSuggested ->
-            "कोई सुझाव नहीं"
-
-        TidCommonNotSpecified ->
-            "निर्दिष्ट नहीं"
 
         TidCommonPassword ->
             "पासवर्ड"
@@ -681,23 +672,11 @@ hiInTranslations tid =
         TidDiaryEditGoals ->
             "लक्ष्य संपादित करें"
 
-        TidDiaryGoalMet ->
-            "लक्ष्य पूरा हुआ"
-
         TidDiaryKcal hole0 ->
             hole0 ++ " kcal"
 
-        TidDiaryKcalEaten ->
-            "kcal खाया गया"
-
-        TidDiaryKcalLeft hole0 ->
-            hole0 ++ " kcal शेष"
-
         TidDiaryKcalLeftUnit ->
             "kcal शेष"
-
-        TidDiaryKcalOver hole0 ->
-            hole0 ++ " kcal अधिक"
 
         TidDiaryKcalOverUnit ->
             "kcal अधिक"
@@ -707,12 +686,6 @@ hiInTranslations tid =
 
         TidDiaryLogging ->
             "दर्ज किया जा रहा है..."
-
-        TidDiaryMacroGrams hole0 ->
-            hole0 ++ " g"
-
-        TidDiaryMacroGramsWithTarget hole0 hole1 ->
-            hole0 ++ " / " ++ hole1 ++ " g"
 
         TidDiaryMacroLineGrams hole0 hole1 hole2 ->
             "प्रोटीन " ++ hole0 ++ " g · कार्ब्स " ++ hole1 ++ " g · वसा " ++ hole2 ++ " g"
@@ -725,12 +698,6 @@ hiInTranslations tid =
 
         TidDiaryMacroModePercent ->
             "प्रतिशत"
-
-        TidDiaryMacroSummaryGrams hole0 hole1 hole2 ->
-            "कार्ब्स " ++ hole0 ++ "g ⋅ प्रोटीन " ++ hole1 ++ "g ⋅ वसा " ++ hole2 ++ "g"
-
-        TidDiaryMacroSummaryPercent hole0 hole1 hole2 ->
-            "कार्ब्स " ++ hole0 ++ "% ⋅ प्रोटीन " ++ hole1 ++ "% ⋅ वसा " ++ hole2 ++ "%"
 
         TidDiaryMacros ->
             "मैक्रो"
@@ -974,9 +941,6 @@ hiInTranslations tid =
 
         TidFoodLogDeleteConfirmTitle ->
             "लॉग हटाएँ?"
-
-        TidFoodLogInvalidDeviceDate ->
-            "डिवाइस की तारीख़ नहीं पढ़ी जा सकी।"
 
         TidFoodLogLogged hole0 ->
             "दर्ज किया गया " ++ hole0
@@ -1239,35 +1203,17 @@ hiInTranslations tid =
         TidNavAi ->
             "AI"
 
-        TidNavApiKeys ->
-            "API कुंजियाँ"
-
         TidNavBack ->
             "वापस"
 
         TidNavDiary ->
             "डायरी"
 
-        TidNavFoods ->
-            "खाद्य पदार्थ"
-
         TidNavLibrary ->
             "लाइब्रेरी"
 
         TidNavLogout ->
             "लॉग आउट"
-
-        TidNavMeals ->
-            "भोजन"
-
-        TidNavMenu ->
-            "मेनू"
-
-        TidNavMyFoods ->
-            "मेरे खाद्य पदार्थ"
-
-        TidNavMyMeals ->
-            "मेरे भोजन"
 
         TidNavSearch ->
             "खोजें"

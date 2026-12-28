@@ -25,10 +25,6 @@ public struct AssistantPhoto: Identifiable, Equatable, Sendable {
         self.jpegData = jpegData
         self.thumbnail = thumbnail
     }
-
-    public var byteCount: Int {
-        jpegData.count
-    }
 }
 
 public enum AssistantPhotoLimits {

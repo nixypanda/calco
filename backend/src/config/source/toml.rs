@@ -189,7 +189,9 @@ mod tests {
 
     use rstest::rstest;
 
-    use super::super::super::{AssistantAuth, AssistantConfig, ConfigError};
+    use super::super::super::{
+        AssistantAuth, AssistantConfig, AssistantProviderConfig, ConfigError,
+    };
     use super::{SearchConfig, load};
 
     static TEMP_FILE_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -270,6 +272,13 @@ kind = "none"
         assert_eq!(load(Some(file.path())), Ok(AssistantConfig::Disabled));
     }
 
+    fn enabled(config: AssistantConfig) -> AssistantProviderConfig {
+        match config {
+            AssistantConfig::Enabled(settings) => settings,
+            AssistantConfig::Disabled => panic!("assistant is disabled"),
+        }
+    }
+
     #[test]
     fn complete_enabled_config_is_runtime_ready() {
         let file = TempFile::new(
@@ -286,7 +295,7 @@ api_key_file = "/run/secrets/provider-key"
 "#,
         );
         let loaded = load(Some(file.path())).unwrap();
-        let settings = loaded.as_enabled().expect("assistant is enabled");
+        let settings = enabled(loaded);
 
         assert_eq!(
             settings.endpoint.as_str(),
@@ -351,7 +360,7 @@ api_key_file = "/run/key"
     ) {
         let file = TempFile::new(contents);
         let loaded = load(Some(file.path())).unwrap();
-        assert_eq!(loaded.as_enabled().unwrap().authentication, expected);
+        assert_eq!(enabled(loaded).authentication, expected);
     }
 
     #[test]
@@ -366,7 +375,7 @@ kind = "none"
 "#;
         let search = |extra: &str| {
             let file = TempFile::new(&format!("{base}{extra}"));
-            load(Some(file.path())).map(|config| config.as_enabled().unwrap().search.clone())
+            load(Some(file.path())).map(|config| enabled(config).search)
         };
 
         assert_eq!(search(""), Ok(None));

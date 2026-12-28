@@ -1,6 +1,5 @@
 module Lib.Text exposing
     ( blankToMaybe
-    , commaSeparatedUniqueLower
     , dotSeparated
     , initial
     , isBlank
@@ -64,11 +63,6 @@ requireTrimmed problem raw =
             Err problem
 
 
-commaSeparatedUniqueLower : String -> List String
-commaSeparatedUniqueLower raw =
-    raw |> String.split "," |> List.foldl addUniqueLower [] |> List.reverse
-
-
 splitQuotedWhitespace : String -> List String
 splitQuotedWhitespace raw =
     raw
@@ -112,34 +106,6 @@ quoteIfWhitespace value =
 isWhitespace : Char -> Bool
 isWhitespace char =
     List.member char [ ' ', '\n', '\t', '\u{000D}' ]
-
-
-addUniqueLower : String -> List String -> List String
-addUniqueLower raw categories =
-    case normalizeLower raw of
-        Just category ->
-            if List.member category categories then
-                categories
-
-            else
-                category :: categories
-
-        Nothing ->
-            categories
-
-
-normalizeLower : String -> Maybe String
-normalizeLower raw =
-    let
-        value : String
-        value =
-            raw |> String.trim |> String.toLower
-    in
-    if String.isEmpty value then
-        Nothing
-
-    else
-        Just value
 
 
 type alias TokenState =

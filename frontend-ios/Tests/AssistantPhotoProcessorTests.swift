@@ -133,8 +133,7 @@ final class AssistantPhotoProcessorTests {
             assertJPEG(photo.thumbnail)
             try assertSize(photo.jpegData, width: 1600, height: 1200)
             try assertSize(photo.thumbnail, width: 240, height: 180)
-            #expect(photo.byteCount == photo.jpegData.count, Comment(rawValue: label))
-            #expect(photo.byteCount <= AssistantPhotoLimits.maxBytesPerPhoto, Comment(rawValue: label))
+            #expect(photo.jpegData.count <= AssistantPhotoLimits.maxBytesPerPhoto, Comment(rawValue: label))
         }
     }
 

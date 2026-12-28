@@ -3,11 +3,11 @@ module Page.CustomFood.EditTest exposing (tests)
 import Api.Client as Client
 import Api.Foods exposing (NutrientItem, ProductDetail, UnitItem)
 import Component.FoodEditor as Form
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Expect
 import Page.CustomFood.Edit as CustomFoodEdit
 import Support.ErrorState as ErrorState
+import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 import Translations.Util exposing (Language(..))
@@ -250,7 +250,7 @@ preciseFood =
     , categories = []
     , defaultQuantity = Just "1.234567"
     , defaultUnit = Just "oz"
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients =
         [ { code = "PROTEIN_G"
           , amountPer100g = "12.345678"
@@ -292,7 +292,7 @@ food =
     , categories = [ "dairy" ]
     , defaultQuantity = Just "1"
     , defaultUnit = Just "cup"
-    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
     , nutrients = []
     , servings = [ { unit = "cup", gramsPerUnit = "240" } ]
     , allowedUnits = [ gram ]

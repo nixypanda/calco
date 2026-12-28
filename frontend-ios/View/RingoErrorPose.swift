@@ -36,12 +36,6 @@ extension Error {
         default: nil
         }
     }
-
-    /// The localised headline paired with `ringoPose`, or `nil` when there is
-    /// no failure to present.
-    var ringoTitle: String? {
-        ringoPose?.ringoErrorTitle
-    }
 }
 
 /// A failure face that public reducer state and actions can carry.
@@ -62,7 +56,6 @@ public struct RingoFailurePose: Equatable, Sendable {
     static let forbidden = RingoFailurePose(.forbidden)
     static let notFound = RingoFailurePose(.notFound)
     static let rateLimited = RingoFailurePose(.rateLimited)
-    static let maintenance = RingoFailurePose(.maintenance)
     static let serverError = RingoFailurePose(.serverError)
 
     /// The failure face for `error`, or `nil` when the request was cancelled
@@ -180,11 +173,6 @@ extension NutritionDetails.Failure {
         case .message: .serverError
         case .cancelled: nil
         }
-    }
-
-    /// `Failure` is not an `Error`, so it carries its own title accessor.
-    var ringoTitle: String? {
-        ringoPose?.ringoErrorTitle
     }
 }
 

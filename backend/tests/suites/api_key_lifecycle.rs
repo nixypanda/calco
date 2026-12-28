@@ -254,7 +254,6 @@ async fn read_key_can_read_user_data_but_cannot_write(pool: DbPool) {
         format!("/api/foods/{product_id}"),
         "/api/foods/custom".to_string(),
         "/api/nutrients".to_string(),
-        "/api/nutrients/ENERGY_KCAL".to_string(),
         "/api/units".to_string(),
         "/api/logs?log_date=2026-06-01".to_string(),
         format!("/api/logs/{log_id}"),

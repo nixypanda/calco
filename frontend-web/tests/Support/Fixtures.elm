@@ -1,5 +1,6 @@
 module Support.Fixtures exposing
     ( date
+    , emptySummary
     , networkErrorMessage
     , today
     , tupleFirst
@@ -15,6 +16,7 @@ name identically.
 -}
 
 import Api.Client as Client exposing (ApiError)
+import Data.Nutrition exposing (NutritionSummary)
 import Lib.Date as LocalDate exposing (LocalDate)
 import Time
 
@@ -36,6 +38,11 @@ date raw =
 epoch : LocalDate
 epoch =
     LocalDate.fromPosix Time.utc (Time.millisToPosix 0)
+
+
+emptySummary : NutritionSummary
+emptySummary =
+    { energyKcal = Nothing, proteinG = Nothing, carbsG = Nothing, fatG = Nothing, fiberG = Nothing }
 
 
 today : LocalDate

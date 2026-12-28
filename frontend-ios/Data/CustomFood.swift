@@ -123,10 +123,6 @@ public struct CustomFoodServing: Codable, Equatable, Hashable, Identifiable, Sen
     public init(_ productServing: ProductServing) {
         self.init(unit: productServing.unit, gramsPerUnit: productServing.gramsPerUnit)
     }
-
-    public var gramsValue: Double {
-        NutritionMath.safeAmount(gramsPerUnit)
-    }
 }
 
 public struct CustomFood: Equatable, Identifiable, Sendable {
@@ -189,22 +185,6 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         nutrients.map {
             NutrientAmountValue(code: $0.code, amount: $0.amountPer100g, unit: $0.unit)
         }
-    }
-
-    public var energyKcalValue: Double {
-        nutrients.first { $0.code == NutrientCodes.energyKcal }?.amountValue ?? 0
-    }
-
-    public var proteinGValue: Double {
-        nutrients.first { $0.code == NutrientCodes.proteinG }?.amountValue ?? 0
-    }
-
-    public var carbsGValue: Double {
-        nutrients.first { $0.code == NutrientCodes.carbsG }?.amountValue ?? 0
-    }
-
-    public var fatGValue: Double {
-        nutrients.first { $0.code == NutrientCodes.fatG }?.amountValue ?? 0
     }
 }
 

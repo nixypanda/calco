@@ -9,7 +9,6 @@ module Data.Nutrition exposing
     , defaultCode
     , displayQuantityText
     , dominantMacro
-    , emptySummary
     , macroTotals
     , nutrientsForQuantity
     , quantityDecoder
@@ -44,11 +43,6 @@ type alias NutritionSummary =
     , fatG : Maybe String
     , fiberG : Maybe String
     }
-
-
-emptySummary : NutritionSummary
-emptySummary =
-    { energyKcal = Nothing, proteinG = Nothing, carbsG = Nothing, fatG = Nothing, fiberG = Nothing }
 
 
 {-| Convert a `NutritionSummary` into a `List NutrientAmount` keyed by the

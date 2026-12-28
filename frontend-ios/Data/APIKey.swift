@@ -186,12 +186,6 @@ public enum APIKeyExpiryChoice: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    public static let allowedDayRange = 1 ... 3650
-
-    public static func isValidExpiryDays(_ days: Int) -> Bool {
-        allowedDayRange.contains(days)
-    }
-
     public static let `default`: APIKeyExpiryChoice = .days90
 }
 

@@ -287,8 +287,6 @@ tests =
                     in
                     Expect.all
                         [ \_ -> nav |> expectCount 4 tabStop
-                        , \_ -> nav |> Query.hasNot [ Selector.text (I18n.en TidNavFoods) ]
-                        , \_ -> nav |> Query.hasNot [ Selector.text (I18n.en TidNavMeals) ]
                         , \_ -> nav |> expectCount 1 ariaCurrentPage
                         , \_ -> nav |> expectCount 1 activePill
                         , \_ -> nav |> expectCount 1 (Selector.id "app-bottom-nav-current")

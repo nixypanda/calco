@@ -160,14 +160,6 @@ extension ContentState.Kind {
         case let .empty(_, _, _, _, mascot): mascot
         }
     }
-
-    /// The optional headline shown above a failure message.
-    var title: String? {
-        switch self {
-        case let .failed(_, _, _, title): title
-        case .loading, .empty: nil
-        }
-    }
 }
 
 extension ContentState {

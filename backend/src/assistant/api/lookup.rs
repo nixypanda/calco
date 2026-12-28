@@ -1,32 +1,9 @@
-//! `POST /ai/food-lookup`: web nutrition facts for a food the user names.
+//! JSON types for web nutrition facts in chat requests and cards.
 
-use std::time::Instant;
-
-use axum::Json;
-use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use super::http::{
-    AssistantHttpResult, FoodDraftDto, admit, assistant_failure, failure, rejected, trace_outcome,
-};
-use crate::assistant::app::{FoodCandidate, LookupError};
-use crate::assistant::composition::AssistantComponents;
-use crate::assistant::domain::food_lookup::{
-    FactBasis, LookupCountry, LookupMatch, LookupQuery, LookupWarning,
-};
-use crate::auth::api::http::SessionUser;
+use crate::assistant::domain::food_lookup::{FactBasis, LookupCountry, LookupMatch, LookupWarning};
 use crate::shared::amount::Amount;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct FoodLookupRequest {
-    name: String,
-    brand: Option<String>,
-    country: Option<CountryDto>,
-}
 
 /// ISO 3166-1 alpha-2 codes for the countries lookup can favour.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -86,20 +63,6 @@ impl From<CountryDto> for LookupCountry {
 }
 
 #[derive(Serialize)]
-struct FoodLookupResponse {
-    /// The exact text sent to the search provider.
-    search_text: String,
-    matches: Vec<FoodMatchDto>,
-}
-
-#[derive(Serialize)]
-pub(super) struct FoodMatchDto {
-    draft: FoodDraftDto,
-    #[serde(flatten)]
-    web: WebSourceDto,
-}
-
-#[derive(Serialize)]
 pub(super) struct WebSourceDto {
     /// The name printed on the page. Untrusted: show it as plain text.
     matched_name: String,
@@ -115,15 +78,6 @@ pub(super) struct WebSourceDto {
 struct EvidenceDto {
     code: String,
     quote: String,
-}
-
-impl From<FoodCandidate> for FoodMatchDto {
-    fn from(candidate: FoodCandidate) -> Self {
-        Self {
-            draft: candidate.draft.into(),
-            web: candidate.evidence.into(),
-        }
-    }
 }
 
 impl From<LookupMatch> for WebSourceDto {
@@ -153,73 +107,5 @@ impl From<LookupMatch> for WebSourceDto {
                 .map(LookupWarning::as_str)
                 .collect(),
         }
-    }
-}
-
-pub(super) async fn food_lookup_handler(
-    user: SessionUser,
-    State(components): State<AssistantComponents>,
-    request: Result<Json<FoodLookupRequest>, JsonRejection>,
-) -> Response {
-    let started = Instant::now();
-    let result = lookup(components, user.profile.id, request).await;
-    trace_outcome("food lookup", user.profile.id, started, &result);
-    result.response
-}
-
-async fn lookup(
-    components: AssistantComponents,
-    user_id: uuid::Uuid,
-    request: Result<Json<FoodLookupRequest>, JsonRejection>,
-) -> AssistantHttpResult {
-    let Some(service) = components.food_lookup_service() else {
-        return failure(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "lookup_disabled",
-            "web lookup is unavailable",
-        );
-    };
-    let _permit = match admit(&components, user_id) {
-        Ok(permit) => permit,
-        Err(result) => return *result,
-    };
-    let query = request.ok().and_then(|Json(request)| {
-        LookupQuery::new(
-            &request.name,
-            request.brand.as_deref(),
-            request.country.map(Into::into),
-        )
-        .ok()
-    });
-    let Some(query) = query else {
-        return rejected(
-            StatusCode::BAD_REQUEST,
-            "invalid_lookup",
-            "enter a food name; name and brand can be up to 100 characters",
-            "lookup request failed validation",
-        );
-    };
-    match service.lookup(&query).await {
-        Ok(result) => AssistantHttpResult {
-            response: Json(FoodLookupResponse {
-                search_text: query.search_text(),
-                matches: result.candidates.into_iter().map(Into::into).collect(),
-            })
-            .into_response(),
-            outcome: "success",
-            usage: Some(result.usage),
-            rejection_reason: None,
-        },
-        Err(LookupError::DailyLimitReached) => failure(
-            StatusCode::TOO_MANY_REQUESTS,
-            "lookup_limit_reached",
-            "today's web searches are used up",
-        ),
-        Err(LookupError::SearchUnavailable) => failure(
-            StatusCode::BAD_GATEWAY,
-            "search_unavailable",
-            "web search is unavailable",
-        ),
-        Err(LookupError::Assistant(error)) => assistant_failure(error),
     }
 }

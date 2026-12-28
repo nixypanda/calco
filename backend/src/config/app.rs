@@ -63,13 +63,6 @@ impl AssistantConfig {
     pub fn is_enabled(&self) -> bool {
         matches!(self, Self::Enabled(_))
     }
-
-    pub fn as_enabled(&self) -> Option<&AssistantProviderConfig> {
-        match self {
-            Self::Disabled => None,
-            Self::Enabled(settings) => Some(settings),
-        }
-    }
 }
 
 /// Complete settings for an enabled OpenAI-compatible deployment.

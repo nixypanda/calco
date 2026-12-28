@@ -30,9 +30,6 @@ final class DisplayNumberFormatTests {
         #expect(DisplayNumberFormat.decimal("") == "—")
         #expect(DisplayNumberFormat.decimal("1.2.3") == "—")
         #expect(DisplayNumberFormat.decimal("1e3") == "—")
-        #expect(DisplayNumberFormat.decimal(Double.nan) == "—")
-        #expect(DisplayNumberFormat.decimal(Double.infinity) == "—")
-        #expect(DisplayNumberFormat.decimal(-Double.infinity) == "—")
         #expect(DisplayNumberFormat.decimal(Decimal.nan) == "—")
     }
 
@@ -41,7 +38,6 @@ final class DisplayNumberFormatTests {
         // rounding to 2dp, never raw passthrough or garbage digits.
         #expect(DisplayNumberFormat.decimal("-1.234") == "-1.23")
         #expect(try (DisplayNumberFormat.decimal(#require(Decimal(string: "-2.567", locale: locale)))) == "-2.57")
-        #expect(DisplayNumberFormat.decimal(-1.234) == "-1.23")
         #expect(DisplayNumberFormat.decimal("-0.004") == "0")
         #expect(DisplayNumberFormat.decimal("-0.004", fixed: true) == "0.00")
     }
@@ -60,8 +56,6 @@ final class DisplayNumberFormatTests {
         #expect(FocusAwareAmountText.display("-1.234", isFocused: false) == "-1.23")
         #expect(FocusAwareAmountText.display("abc", isFocused: false) == "abc")
         #expect(FocusAwareAmountText.display("", isFocused: false) == "")
-        #expect(normalizedLogAmountText("-1.234") == "-1.23")
-        #expect(normalizedLogAmountText("abc") == "abc")
     }
 
     @Test func focusAwareShouldStoreIgnoresBlurSyncArtifactButAcceptsTyping() {

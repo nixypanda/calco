@@ -185,18 +185,6 @@ enum CalCoRuntimeConfiguration {
         return validatedBaseURL(configured, environment: environment)
     }
 
-    static func resolveBaseURL(
-        environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
-        configured: String? = Bundle.main.object(forInfoDictionaryKey: "CALCOAPIBaseURL") as? String,
-        environment: Environment = currentEnvironment,
-    ) -> URL? {
-        initialBaseURL(
-            environmentOverride: environmentOverride,
-            configured: configured,
-            environment: environment,
-        )
-    }
-
     static func normalizedServerURL(
         from input: String,
         environment: Environment = currentEnvironment,

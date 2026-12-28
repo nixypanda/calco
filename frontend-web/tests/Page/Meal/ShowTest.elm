@@ -3,11 +3,12 @@ module Page.Meal.ShowTest exposing (tests)
 import Api.Client as Client
 import Api.Meals exposing (Meal, MealNutritionResponse)
 import Data.ItemRef as ItemRef
-import Data.Nutrition as Nutrition exposing (NutrientAmount)
+import Data.Nutrition exposing (NutrientAmount)
 import Data.Route exposing (Route(..))
 import Element
 import Expect
 import Page.Meal.Show as MealShow
+import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
@@ -197,7 +198,7 @@ previewFor : String -> String -> List NutrientAmount -> MealNutritionResponse
 previewFor amount unit nutrients =
     { mealId = "meal-1"
     , quantity = { amount = amount, unit = unit }
-    , nutritionSummary = Nutrition.emptySummary
+    , nutritionSummary = Fixtures.emptySummary
     , nutrients = nutrients
     }
 

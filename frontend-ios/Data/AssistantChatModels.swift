@@ -69,10 +69,6 @@ public struct ChatFoodSource: Codable, Equatable, Sendable {
 
     let raw: JSONValue
 
-    init(raw: JSONValue) {
-        self.raw = raw
-    }
-
     public init(from decoder: Decoder) throws {
         raw = try JSONValue(from: decoder)
     }
@@ -287,28 +283,6 @@ public struct ChatCardLog: Codable, Equatable, Identifiable, Sendable {
     /// Totals for the portion.
     public var nutrients: [NutrientAmountValue]
     public var assumptions: [String]
-
-    init(
-        id: String,
-        logDate: LocalDiaryDate,
-        mealSlot: MealSlot?,
-        item: ChatCardItem,
-        name: String,
-        brand: String? = nil,
-        quantity: NutritionQuantity,
-        nutrients: [NutrientAmountValue],
-        assumptions: [String] = [],
-    ) {
-        self.id = id
-        self.logDate = logDate
-        self.mealSlot = mealSlot
-        self.item = item
-        self.name = name
-        self.brand = brand
-        self.quantity = quantity
-        self.nutrients = nutrients
-        self.assumptions = assumptions
-    }
 
     private enum CodingKeys: String, CodingKey {
         case id

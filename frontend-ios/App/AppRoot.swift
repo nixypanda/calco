@@ -300,13 +300,10 @@ struct AppRoot {
 
 extension AppRoot {
     struct Content: View {
-        let sessionAuthority: CalCoSessionAuthority
-
         @StateObject private var runtime: NativeWindowRuntime
         @Environment(\.scenePhase) private var scenePhase
 
         init(sessionAuthority: CalCoSessionAuthority) {
-            self.sessionAuthority = sessionAuthority
             _runtime = StateObject(
                 wrappedValue: NativeWindowRuntime(sessionAuthority: sessionAuthority),
             )
