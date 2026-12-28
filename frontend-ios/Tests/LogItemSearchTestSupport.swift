@@ -2,7 +2,6 @@
 import Foundation
 
 let searchDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-let searchNextDate = LocalDiaryDate(year: 2026, month: 11, day: 18)
 
 let productResult = FoodSearchResult(
     id: "food-1", source: "local", name: "Oats", brand: "CalCo", categories: ["Grains"],
@@ -21,7 +20,6 @@ let lastUsedFixture = LastUsed(
 
 let productItem = LogItemSearchResult.product(productResult, lastUsed: nil)
 let mealItem = LogItemSearchResult.meal(mealResult, lastUsed: nil)
-let historyProductItem = LogItemSearchResult.product(productResult, lastUsed: lastUsedFixture)
 
 func searchPage(
     _ items: [LogItemSearchResult],

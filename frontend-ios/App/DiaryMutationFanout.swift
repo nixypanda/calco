@@ -2,7 +2,6 @@ import ComposableArchitecture
 import Foundation
 
 public struct DiaryMutationFanoutPlan: Sendable {
-    public let generation: UInt64
     public let affectedDates: [LocalDiaryDate]
     public let actions: [DiaryDay.Action]
     public let invalidatesLatestSuggestions: Bool
@@ -45,7 +44,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 actions.append(.diary(.refresh))
             }
             return DiaryMutationFanoutPlan(
-                generation: delivery.generation,
                 affectedDates: delivery.affectedDates,
                 actions: actions,
                 invalidatesLatestSuggestions: true,
@@ -84,7 +82,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
             actions.append(.diary(.refresh))
         }
         return DiaryMutationFanoutPlan(
-            generation: delivery.generation,
             affectedDates: delivery.affectedDates,
             actions: actions,
             invalidatesLatestSuggestions: invalidatesLatest,

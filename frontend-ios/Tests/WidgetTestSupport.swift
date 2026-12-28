@@ -10,22 +10,6 @@ enum WidgetEvent: Equatable, Sendable {
 enum WidgetTestSupport {
     static let fixedGeneratedAt = Date(timeIntervalSince1970: 1_700_000_000)
 
-    static var today: LocalDiaryDate {
-        DiaryDeleteTestFixture.today
-    }
-
-    static var history: LocalDiaryDate {
-        DiaryDeleteTestFixture.history
-    }
-
-    static var generation: UInt64 {
-        DiaryDeleteTestFixture.generation
-    }
-
-    static var account: String {
-        DiaryDeleteTestFixture.account
-    }
-
     static func recorder() -> (events: LockIsolated<[WidgetEvent]>, client: WidgetSummaryClient) {
         let events = LockIsolated<[WidgetEvent]>([])
         let client = WidgetSummaryClient(

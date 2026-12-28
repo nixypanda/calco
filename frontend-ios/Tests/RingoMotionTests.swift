@@ -122,7 +122,6 @@ final class RingoMotionTests {
         #expect(RingoMotion.feedDuration == 1.2)
         #expect(RingoMotion.chewDuration == 0.42)
         #expect(RingoMotion.spinDuration == 1.3)
-        #expect(RingoMotion.celebrateDuration == 1.6)
         #expect(RingoMotion.handBobDuration == 2.4)
         #expect(RingoMotion.breatheDuration == 3.2)
     }
@@ -147,13 +146,12 @@ final class RingoMotionTests {
         }
     }
 
-    @Test func celebrateHasSparklesAndNoConfetti() {
+    @Test func celebrateHasSparkles() {
         for frame in [
             RingoMotion.keyFrame(pose: .celebrate),
             RingoMotion.frame(pose: .celebrate, time: 0.4, blinkSeed: 0),
         ] {
             #expect(frame.overlays.contains(.sparkles))
-            #expect(!frame.overlays.contains(.confetti))
         }
         #expect(RingoMotion.keyFrame(pose: .celebrate).leftHand.rotation == -12)
     }
@@ -162,24 +160,13 @@ final class RingoMotionTests {
         #expect(RingoMotion.keyFrame(pose: .signedOut).overlays.contains(.zs))
     }
 
-    @Test func celebrateHopsTwiceThenFinishes() {
+    @Test func celebrateHopRepeats() {
         #expect(abs(RingoMotion.frame(pose: .celebrate, time: 0, blinkSeed: 0).figureOffset.height - RingoMotion.frame(
             pose: .celebrate,
             time: 0.8,
             blinkSeed: 0,
         ).figureOffset.height) <= 1e-6)
         #expect(RingoMotion.frame(pose: .celebrate, time: 0.36, blinkSeed: 0).figureOffset.height < 0)
-        #expect(!RingoMotion.isFinished(pose: .celebrate, time: 0))
-        #expect(!RingoMotion.isFinished(pose: .celebrate, time: 1.59))
-        #expect(RingoMotion.isFinished(pose: .celebrate, time: 1.7))
-    }
-
-    @Test func onlyCelebrateFinishes() {
-        for pose in RingoPose.allCases where pose != .celebrate {
-            #expect(!RingoMotion.isFinished(pose: pose, time: 10000), "\(pose)")
-        }
-        #expect(!RingoMotion.isFinished(pose: .idle, time: 1_000_000))
-        #expect(!RingoMotion.isFinished(pose: .stuffed, time: 1_000_000))
     }
 
     @Test func stuffedNapsWithStillHands() {

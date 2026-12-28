@@ -1174,7 +1174,6 @@ enum RingoOverlay: String, CaseIterable, Sendable {
     case zs
     case hat
     case sparkles
-    case confetti
 }
 
 /// Hand animation in the hand's local space, matching the reference keyframes.
@@ -1211,7 +1210,6 @@ enum RingoMotion {
     static let maintenanceSpinDuration: Double = 6
     static let celebrateHopDuration: Double = 0.8
     static let celebrateWaveDuration: Double = 0.5
-    static let celebrateDuration: Double = 1.6
 
     static func frame(pose: RingoPose, time: Double, blinkSeed: Double) -> RingoFrame {
         var frame = RingoFrame()
@@ -1281,10 +1279,6 @@ enum RingoMotion {
             frame.rightHand.rotation = -12
         }
         return frame
-    }
-
-    static func isFinished(pose: RingoPose, time: Double) -> Bool {
-        pose == .celebrate && time >= celebrateDuration
     }
 
     /// `time` wrapped into a 0..<1 phase for `period`, shifted by `delay`.

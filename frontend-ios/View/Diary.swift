@@ -126,5 +126,4 @@ enum DiarySectionMacros {
 enum MealHeroMode: Equatable {
     case live
     case placeholder
-    case preview
 }

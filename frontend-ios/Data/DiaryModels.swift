@@ -386,15 +386,6 @@ enum DiaryMacroKind: String, Sendable {
         case .fat: String(localized: "diary.macro.fat")
         }
     }
-
-    /// VoiceOver label that always includes both the full nutrient name and
-    /// the displayed value, even when the visual column uses a short glyph.
-    func voiceOverLabel(
-        progress: DiaryGoalProgress,
-        mode: DiaryMacroDisplayMode,
-    ) -> String {
-        "\(fullLabel), \(DiaryMacroDisplay.text(for: progress, mode: mode))"
-    }
 }
 
 enum DiaryMacroDisplay {

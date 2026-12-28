@@ -50,13 +50,6 @@ enum DisplayNumberFormat {
         return decimal(value, fixed: fixed)
     }
 
-    static func decimal(_ value: Double, fixed: Bool = false) -> String {
-        guard value.isFinite,
-              let parsed = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX"))
-        else { return "—" }
-        return decimal(parsed, fixed: fixed)
-    }
-
     private static func isPlainDecimalText(_ text: String) -> Bool {
         var body = text
         if body.hasPrefix("-") || body.hasPrefix("+") {

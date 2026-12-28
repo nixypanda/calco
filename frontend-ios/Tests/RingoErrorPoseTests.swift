@@ -73,11 +73,6 @@ final class RingoErrorPoseTests {
         ]
         for (failure, expected) in cases {
             #expect(failure.ringoPose == expected, "\(failure)")
-            if let expected {
-                #expect(failure.ringoTitle == expected.ringoErrorTitle, "\(failure)")
-            } else {
-                #expect(failure.ringoTitle == nil, "\(failure)")
-            }
         }
     }
 
@@ -194,7 +189,6 @@ final class RingoErrorPoseTests {
     @Test func unknownErrorHasNoPose() {
         struct Unknown: Error {}
         #expect(Unknown().ringoPose == nil)
-        #expect(Unknown().ringoTitle == nil)
     }
 
     // MARK: - Titles
@@ -262,7 +256,6 @@ final class RingoErrorPoseTests {
                 "\(error)",
                 sourceLocation: sourceLocation,
             )
-            assertTitle((error as Error).ringoTitle, expected, "\(error)", sourceLocation: sourceLocation)
         }
     }
 

@@ -111,7 +111,7 @@ final class FoodEditorTests {
         }
         await load(store)
         for code in CustomFoodNutrientCodes.required {
-            #expect(store.state.nutrientEditor.amount(for: code) == "")
+            #expect(store.state.nutrientEditor.rows.first { $0.code == code }?.amount == "")
         }
         await store.send(.nameChanged("Manual QA Food")) {
             $0.isDirty = true
@@ -365,7 +365,7 @@ final class FoodEditorTests {
         }
         await load(store, food: preciseFood)
         #expect(store.state.servings.map(\.gramsPerUnit) == ["28.349523"])
-        #expect(store.state.nutrientEditor.amount(for: "PROTEIN_G") == "12.345678")
+        #expect(store.state.nutrientEditor.rows.first { $0.code == "PROTEIN_G" }?.amount == "12.345678")
         #expect(store.state.defaultQuantity == "1.234567")
 
         await submit(store, requestID: UUID(2))

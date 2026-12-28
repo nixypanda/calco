@@ -118,10 +118,6 @@ public struct NutrientEditorState: Equatable, Sendable {
             }
     }
 
-    public func amount(for code: String) -> String {
-        rows.first(where: { $0.code == code })?.amount ?? ""
-    }
-
     public mutating func setAmount(_ amount: String, for code: String) {
         guard let index = rows.firstIndex(where: { $0.code == code }) else { return }
         rows[index].amount = amount

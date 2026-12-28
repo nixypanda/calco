@@ -943,16 +943,6 @@
         }
       }
     },
-    "CalCo" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo"
-          }
-        }
-      }
-    },
     "apiKeys.close" : {
       "localizations" : {
         "en" : {
@@ -6623,16 +6613,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ g per serving"
-          }
-        }
-      }
-    },
-    "library.detail.nutrients" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutrition"
           }
         }
       }

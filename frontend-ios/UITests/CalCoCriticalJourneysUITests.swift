@@ -274,10 +274,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logPostAttempts: Int
         let logBatchPostCommits: Int
         let logBatchPostInFlight: Int
-        let failBatchOnce: Bool
         let batchFailOnceArmed: Bool
-        let logPostHold: Bool
-        let fixtureEpoch: Int
         let logs: [FixtureLog]
         let typedGoalCalories: Int?
         let nutritionDetailsRequestedDates: [String]?
@@ -285,14 +282,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let mealCreateCount: Int?
         let mealUpdateCount: Int?
         let mealDeleteCount: Int?
-        let mealDeleteAttempts: Int?
-        let customFoodDeleteAttempts: Int?
         let logsGetAttempts: Int?
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
         let logsGetCommits: Int?
         let logDeleteAttempts: Int?
-        let failLogDeleteOnce: Bool?
         let logDeleteFailOnceArmed: Bool?
         let logPutAttempts: Int?
         let failLogPutOnce: Bool?
@@ -306,14 +300,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case mealCreateCount = "meal_create_count"
             case mealUpdateCount = "meal_update_count"
             case mealDeleteCount = "meal_delete_count"
-            case mealDeleteAttempts = "meal_delete_attempts"
-            case customFoodDeleteAttempts = "custom_food_delete_attempts"
             case logsGetAttempts = "logs_get_attempts"
             case logsGetInFlight = "logs_get_in_flight"
             case logsGetHoldArmed = "logs_get_hold_armed"
             case logsGetCommits = "logs_get_commits"
             case logDeleteAttempts = "log_delete_attempts"
-            case failLogDeleteOnce = "fail_log_delete_once"
             case logDeleteFailOnceArmed = "log_delete_fail_once_armed"
             case logPutAttempts = "log_put_attempts"
             case failLogPutOnce = "fail_log_put_once"
@@ -322,10 +313,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logPostAttempts = "log_post_attempts"
             case logBatchPostCommits = "log_batch_post_commits"
             case logBatchPostInFlight = "log_batch_post_in_flight"
-            case failBatchOnce = "fail_batch_once"
             case batchFailOnceArmed = "batch_fail_once_armed"
-            case logPostHold = "log_post_hold"
-            case fixtureEpoch = "fixture_epoch"
         }
     }
 
@@ -336,10 +324,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logPostAttempts: Int
         let batchCommits: Int
         let batchInFlight: Int
-        let failBatchOnce: Bool
         let batchFailOnceArmed: Bool
-        let holdEnabled: Bool
-        let epoch: Int
         let logs: [FixtureLog]
         let typedGoalCalories: Int?
         let nutritionDetailsRequestedDates: [String]?
@@ -347,14 +332,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let mealCreateCount: Int?
         let mealUpdateCount: Int?
         let mealDeleteCount: Int?
-        let mealDeleteAttempts: Int?
-        let customFoodDeleteAttempts: Int?
         let logsGetAttempts: Int?
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
         let logsGetCommits: Int?
         let logDeleteAttempts: Int?
-        let failLogDeleteOnce: Bool?
         let logDeleteFailOnceArmed: Bool?
         let logPutAttempts: Int?
         let failLogPutOnce: Bool?
@@ -4386,10 +4368,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             logPostAttempts: object["log_post_attempts"] as? Int ?? -1,
             batchCommits: payload?.logBatchPostCommits ?? -1,
             batchInFlight: payload?.logBatchPostInFlight ?? -1,
-            failBatchOnce: payload?.failBatchOnce ?? false,
             batchFailOnceArmed: payload?.batchFailOnceArmed ?? false,
-            holdEnabled: payload?.logPostHold ?? false,
-            epoch: payload?.fixtureEpoch ?? -1,
             logs: payload?.logs ?? [],
             typedGoalCalories: payload?.typedGoalCalories,
             nutritionDetailsRequestedDates: payload?.nutritionDetailsRequestedDates,
@@ -4397,14 +4376,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             mealCreateCount: payload?.mealCreateCount,
             mealUpdateCount: payload?.mealUpdateCount,
             mealDeleteCount: payload?.mealDeleteCount,
-            mealDeleteAttempts: payload?.mealDeleteAttempts,
-            customFoodDeleteAttempts: payload?.customFoodDeleteAttempts,
             logsGetAttempts: payload?.logsGetAttempts,
             logsGetInFlight: payload?.logsGetInFlight,
             logsGetHoldArmed: payload?.logsGetHoldArmed,
             logsGetCommits: payload?.logsGetCommits,
             logDeleteAttempts: payload?.logDeleteAttempts,
-            failLogDeleteOnce: payload?.failLogDeleteOnce,
             logDeleteFailOnceArmed: payload?.logDeleteFailOnceArmed,
             logPutAttempts: payload?.logPutAttempts,
             failLogPutOnce: payload?.failLogPutOnce,

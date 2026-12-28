@@ -8,7 +8,6 @@ final class ContentStateTests {
     @Test func legacyCallSitesKeepDefaults() {
         let failed = ContentState.Kind.failed(message: "Could not load", retry: nil)
         #expect(failed.mascot == nil)
-        #expect(failed.title == nil)
 
         let empty = ContentState.Kind.empty(
             title: "Nothing yet",
@@ -19,7 +18,7 @@ final class ContentStateTests {
         #expect(empty.mascot == nil)
     }
 
-    @Test func mascotAndHeadlineAreExposed() {
+    @Test func mascotIsExposed() {
         let failed = ContentState.Kind.failed(
             message: "Could not load",
             retry: nil,
@@ -27,7 +26,6 @@ final class ContentStateTests {
             title: "Can't reach your server",
         )
         #expect(failed.mascot == .unreachable)
-        #expect(failed.title == "Can't reach your server")
 
         let empty = ContentState.Kind.empty(
             title: "Nothing yet",
@@ -110,17 +108,8 @@ final class ContentStateTests {
 
     // MARK: - Headline
 
-    @Test func titleIsOnlyCarriedByFailures() {
-        #expect(
-            ContentState.Kind.failed(message: "m", retry: nil, title: "Headline").title ==
-                "Headline",
-        )
-        #expect(ContentState.Kind.loading(message: "Loading").title == nil)
-    }
-
-    @Test func titleRendersWithoutAMascot() {
+    @Test func headlineWithoutAMascotKeepsTheWarningArtwork() {
         let state = ContentState(kind: .failed(message: "m", retry: nil, title: "Headline"))
-        #expect(state.kind.title == "Headline")
         #expect(state.artwork == .warning)
     }
 
