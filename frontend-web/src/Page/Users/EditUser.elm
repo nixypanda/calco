@@ -1,28 +1,15 @@
-module Page.Users.EditUser exposing
-    ( ActionState(..)
-    , LoadedUser
-    , Model
-    , Msg(..)
-    , OutMsg(..)
-    , Problem(..)
-    , Status(..)
-    , init
-    , isBusy
-    , modalView
-    , skeletonView
-    , update
-    , view
-    )
+module Page.Users.EditUser exposing (modalView, view)
 
-import Api.Client as Client
-import Data.Auth as Auth
+import Action exposing (Action(..))
+import Core.EditUserEvent as EditUserEvent exposing (EditUserEvent)
+import Core.EditUserView exposing (EditUserView)
+import Core.Status as Status
+import Core.UserAction as UserAction
+import Core.UserView exposing (UserView)
 import Data.Route as Route
-import Data.User as User exposing (User)
 import Element exposing (Element)
 import I18n
-import Lib.Date as LocalDate
 import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Chip as Chip
 import Ui.Common as UiCommon
@@ -35,279 +22,32 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
 import View.DeleteModal
+import View.Problem as Problem
+import View.User
 
 
+view : Env -> EditUserView -> Element (Action EditUserEvent)
+view env page =
+    case ( page.status, page.user ) of
+        ( Status.Ready, Just user ) ->
+            UiPage.pageContainer
+                (header env
+                    :: Feedback.maybeErrorBanner env.theme page.error
+                    :: userCard env page user
+                    :: accountActionView env page user
+                )
 
--- MODEL
-
-
-type alias Model =
-    { userId : String, status : Status }
-
-
-type Status
-    = Loading
-    | LoadFailed Client.ApiError
-    | Loaded LoadedUser ActionState
-
-
-type alias LoadedUser =
-    { user : User, password : String }
-
-
-type ActionState
-    = Idle
-    | Invalid Problem
-    | ResettingPassword
-    | DisableConfirming
-    | DisablingUser
-    | EnablingUser
-    | ActionFailed Client.ApiError
-
-
-type Problem
-    = NewPasswordRequired
-
-
-init : String -> ( Model, OutMsg )
-init userId =
-    ( { userId = userId, status = Loading }, RequestUser userId )
-
-
-{-| Only the initial user fetch is busy; `LoadFailed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model.status of
-        Loading ->
-            True
+        ( Status.Failed problem, _ ) ->
+            UiPage.pageContainer
+                [ header env
+                , Problem.retry env
+                    { problem
+                        | message = I18n.t env.language (TidUsersLoadFailed problem.message)
+                    }
+                ]
 
         _ ->
-            False
-
-
-
--- UPDATE
-
-
-type Msg
-    = UserLoaded (Result Client.ApiError User)
-    | PasswordChanged String
-    | ResetSubmitted
-    | ResetCompleted (Result Client.ApiError ())
-    | DisableClicked
-    | CancelDisableClicked
-    | DisableConfirmClicked
-    | DisableCompleted (Result Client.ApiError ())
-    | EnableClicked
-    | EnableCompleted (Result Client.ApiError ())
-    | RetryClicked
-
-
-type OutMsg
-    = NoOp
-    | RequestUser String
-    | RequestResetPassword String User.ResetPasswordRequest
-    | RequestDisableUser String
-    | RequestEnableUser String
-    | UpdateSucceeded
-    | SessionExpired
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        UserLoaded result ->
-            case result of
-                Ok user ->
-                    ( { model | status = Loaded { user = user, password = "" } Idle }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                Err error ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError = \_ current -> { current | status = LoadFailed error }
-                        }
-                        error
-                        model
-
-        PasswordChanged password ->
-            case model.status of
-                Loaded loadedUser actionState ->
-                    ( { model
-                        | status =
-                            Loaded { loadedUser | password = password }
-                                (actionStateAfterEdit actionState)
-                      }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        ResetSubmitted ->
-            case model.status of
-                Loaded loadedUser actionState ->
-                    if String.isEmpty loadedUser.password then
-                        ( { model | status = Loaded loadedUser (Invalid NewPasswordRequired) }
-                        , Cmd.none
-                        , NoOp
-                        )
-
-                    else if isPending actionState then
-                        ( model, Cmd.none, NoOp )
-
-                    else
-                        ( { model | status = Loaded loadedUser ResettingPassword }
-                        , Cmd.none
-                        , RequestResetPassword model.userId { newPassword = loadedUser.password }
-                        )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        ResetCompleted result ->
-            completePendingAction ResettingPassword
-                result
-                model
-                (\loadedUser -> Loaded { loadedUser | password = "" } Idle)
-
-        DisableClicked ->
-            case model.status of
-                Loaded loadedUser actionState ->
-                    if isPending actionState then
-                        ( model, Cmd.none, NoOp )
-
-                    else
-                        ( { model | status = Loaded loadedUser DisableConfirming }, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        CancelDisableClicked ->
-            case model.status of
-                Loaded loadedUser DisableConfirming ->
-                    ( { model | status = Loaded loadedUser Idle }, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        DisableConfirmClicked ->
-            case model.status of
-                Loaded loadedUser DisableConfirming ->
-                    ( { model | status = Loaded loadedUser DisablingUser }
-                    , Cmd.none
-                    , RequestDisableUser model.userId
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        DisableCompleted result ->
-            completePendingAction DisablingUser result model (\loadedUser -> Loaded loadedUser Idle)
-
-        EnableClicked ->
-            case model.status of
-                Loaded loadedUser actionState ->
-                    if isPending actionState then
-                        ( model, Cmd.none, NoOp )
-
-                    else
-                        ( { model | status = Loaded loadedUser EnablingUser }
-                        , Cmd.none
-                        , RequestEnableUser model.userId
-                        )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        EnableCompleted result ->
-            completePendingAction EnablingUser result model (\loadedUser -> Loaded loadedUser Idle)
-
-        RetryClicked ->
-            case model.status of
-                LoadFailed _ ->
-                    ( { model | status = Loading }, Cmd.none, RequestUser model.userId )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-
-actionStateAfterEdit : ActionState -> ActionState
-actionStateAfterEdit actionState =
-    case actionState of
-        Invalid _ ->
-            Idle
-
-        ActionFailed _ ->
-            Idle
-
-        _ ->
-            actionState
-
-
-isPending : ActionState -> Bool
-isPending actionState =
-    case actionState of
-        ResettingPassword ->
-            True
-
-        DisablingUser ->
-            True
-
-        EnablingUser ->
-            True
-
-        _ ->
-            False
-
-
-completePendingAction :
-    ActionState
-    -> Result Client.ApiError ()
-    -> Model
-    -> (LoadedUser -> Status)
-    -> ( Model, Cmd Msg, OutMsg )
-completePendingAction pendingAction result model successStatus =
-    case model.status of
-        Loaded loadedUser actionState ->
-            if actionState == pendingAction then
-                case result of
-                    Ok _ ->
-                        ( { model | status = successStatus loadedUser }, Cmd.none, UpdateSucceeded )
-
-                    Err error ->
-                        Client.failure
-                            { noOp = NoOp
-                            , sessionExpired = SessionExpired
-                            , applyError =
-                                \_ current ->
-                                    { current | status = Loaded loadedUser (ActionFailed error) }
-                            }
-                            error
-                            model
-
-            else
-                ( model, Cmd.none, NoOp )
-
-        _ ->
-            ( model, Cmd.none, NoOp )
-
-
-
--- VIEW
-
-
-view : Env -> Model -> Element Msg
-view env model =
-    case model.status of
-        Loading ->
             UiPage.pageContainer
                 [ header env
                 , Skeleton.busy
@@ -315,68 +55,30 @@ view env model =
                     [ skeletonView env ]
                 ]
 
-        _ ->
-            UiPage.pageContainer
-                ((header env :: errorView env model.status)
-                    ++ userDetailsView env model
-                    ++ accountActionView env model
-                )
+
+modalView : Env -> EditUserView -> Maybe (Element (Action EditUserEvent))
+modalView env page =
+    if page.confirmingDisable || page.busy == Just UserAction.Disable then
+        Just (disableConfirmModal env { pending = page.busy == Just UserAction.Disable })
+
+    else
+        Nothing
 
 
-modalView : Env -> Model -> Maybe (Element Msg)
-modalView env model =
-    case model.status of
-        Loaded _ DisableConfirming ->
-            Just (disableConfirmModal env { pending = False })
-
-        Loaded _ DisablingUser ->
-            Just (disableConfirmModal env { pending = True })
-
-        _ ->
-            Nothing
-
-
-disableConfirmModal : Env -> { pending : Bool } -> Element Msg
+disableConfirmModal : Env -> { pending : Bool } -> Element (Action EditUserEvent)
 disableConfirmModal env state =
     View.DeleteModal.confirmModalView env
         { title = I18n.t env.language TidUsersDisableConfirmTitle
         , description = I18n.t env.language TidUsersDisableConfirmDescription
         , confirmLabel = I18n.t env.language TidUsersDisableUser
         , pendingLabel = I18n.t env.language TidUsersDisabling
-        , onCancel = CancelDisableClicked
-        , onConfirm = DisableConfirmClicked
+        , onCancel = Send EditUserEvent.CancelDisable
+        , onConfirm = Send EditUserEvent.ConfirmDisable
         }
         { pending = state.pending, error = Nothing }
 
 
-userDetailsView : Env -> Model -> List (Element Msg)
-userDetailsView env model =
-    case model.status of
-        Loading ->
-            []
-
-        LoadFailed error ->
-            [ Feedback.errorRetry env.theme
-                env.language
-                env.device
-                { message =
-                    I18n.t env.language
-                        (TidUsersLoadFailed (Client.displayError env.language error))
-                , pose = ApiProblem.pose error
-                , title = ApiProblem.title env.language error
-                , onRetry = RetryClicked
-                }
-            ]
-
-        Loaded loadedUser _ ->
-            [ userCard env model.status loadedUser ]
-
-
-{-| The page body below `UiPage.pageContainer`, mirroring `userCard` plus
-`accountActionView`. The caller owns the single `Skeleton.busy` wrapper so the
-page view and `Page.bootstrapView` cannot nest status regions.
--}
-header : Env -> Element Msg
+header : Env -> Element msg
 header env =
     UiPage.titledHeaderLink env
         { backHref = Route.routeToPath Route.AdminDashboard
@@ -386,6 +88,9 @@ header env =
         }
 
 
+{-| The page body below `UiPage.pageContainer`, mirroring `userCard` plus
+`accountActionView`. The caller owns the single `Skeleton.busy` wrapper.
+-}
 skeletonView : Env -> Element msg
 skeletonView env =
     Element.column
@@ -451,28 +156,26 @@ detailRowSkeleton theme config =
         ]
 
 
-userCard : Env -> Status -> LoadedUser -> Element Msg
-userCard env status loadedUser =
+userCard : Env -> EditUserView -> UserView -> Element (Action EditUserEvent)
+userCard env page user =
     Surface.section env.theme
         { header =
             Just
                 (Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-                    [ Typography.truncatedHeader env.theme loadedUser.user.displayName
-                    , Typography.mutedParagraph env.theme loadedUser.user.username
+                    [ Typography.truncatedHeader env.theme user.displayName
+                    , Typography.mutedParagraph env.theme user.username
                     ]
                 )
         , body =
             [ Surface.detailRow env.theme
                 env.language
                 (I18n.t env.language TidCommonStatus)
-                (Chip.statusBadge env.theme loadedUser.user.status)
+                (Chip.statusBadge env.theme (View.User.status user))
             , Surface.detailRow env.theme
                 env.language
                 (I18n.t env.language TidCommonCreated)
                 (Element.el [ Typography.caption ]
-                    (Element.text
-                        (LocalDate.displayTimestamp env.language loadedUser.user.createdAt)
-                    )
+                    (Element.text user.created)
                 )
             , Surface.hairline env.theme
             , Element.column [ Element.spacing DesignTokens.space8, Element.width Element.fill ]
@@ -480,20 +183,20 @@ userCard env status loadedUser =
                     (I18n.t env.language TidUsersResetPassword)
                 , UiInput.passwordInput env.theme
                     { label = I18n.t env.language TidUsersNewPassword
-                    , value = loadedUser.password
-                    , onChange = PasswordChanged
+                    , value = page.password
+                    , onChange = Send << EditUserEvent.Password
                     }
                 , Button.textButton env.device
                     env.theme
                     { tone = Button.Primary
                     , width = Button.FullWidth
                     , label =
-                        if isResetPending status then
+                        if page.busy == Just UserAction.ResetPassword then
                             I18n.t env.language TidUsersResetting
 
                         else
                             I18n.t env.language TidUsersResetPassword
-                    , onPress = ResetSubmitted
+                    , onPress = Send EditUserEvent.ResetPassword
                     , submitState = Nothing
                     , submittingLabel = Nothing
                     , trailing = Nothing
@@ -504,92 +207,41 @@ userCard env status loadedUser =
         }
 
 
-accountActionView : Env -> Model -> List (Element Msg)
-accountActionView env model =
-    case model.status of
-        Loaded loadedUser _ ->
-            if loadedUser.user.role == Auth.Admin then
-                []
+accountActionView :
+    Env
+    -> EditUserView
+    -> UserView
+    -> List (Element (Action EditUserEvent))
+accountActionView env page user =
+    if user.isAdmin then
+        []
 
-            else
-                [ Button.bottomActionButtons env.device
-                    env.theme
-                    [ if loadedUser.user.status == "active" then
-                        { label =
-                            if isDisablePending model.status then
-                                I18n.t env.language TidUsersDisabling
+    else
+        [ Button.bottomActionButtons env.device
+            env.theme
+            [ if user.isActive then
+                { label =
+                    if page.busy == Just UserAction.Disable then
+                        I18n.t env.language TidUsersDisabling
 
-                            else
-                                I18n.t env.language TidUsersDisableUser
-                        , onPress = DisableClicked
-                        , tone = Button.Destructive
-                        }
+                    else
+                        I18n.t env.language TidUsersDisableUser
+                , onPress = Send EditUserEvent.Disable
+                , tone = Button.Destructive
+                }
 
-                      else
-                        { label =
-                            if isEnablePending model.status then
-                                I18n.t env.language TidUsersEnabling
+              else
+                { label =
+                    if page.busy == Just UserAction.Enable then
+                        I18n.t env.language TidUsersEnabling
 
-                            else
-                                I18n.t env.language TidUsersEnableUser
-                        , onPress = EnableClicked
-                        , tone = Button.Primary
-                        }
-                    ]
-                ]
-
-        _ ->
-            []
-
-
-isResetPending : Status -> Bool
-isResetPending status =
-    case status of
-        Loaded _ ResettingPassword ->
-            True
-
-        _ ->
-            False
-
-
-isDisablePending : Status -> Bool
-isDisablePending status =
-    case status of
-        Loaded _ DisablingUser ->
-            True
-
-        _ ->
-            False
-
-
-isEnablePending : Status -> Bool
-isEnablePending status =
-    case status of
-        Loaded _ EnablingUser ->
-            True
-
-        _ ->
-            False
-
-
-errorView : Env -> Status -> List (Element msg)
-errorView env status =
-    case status of
-        Loaded _ (Invalid problem) ->
-            [ Feedback.errorBanner env.theme (problemMessage env.language problem) ]
-
-        Loaded _ (ActionFailed error) ->
-            [ Feedback.errorBanner env.theme (Client.displayError env.language error) ]
-
-        _ ->
-            []
-
-
-problemMessage : Language -> Problem -> String
-problemMessage language problem =
-    case problem of
-        NewPasswordRequired ->
-            I18n.t language TidUsersNewPasswordRequired
+                    else
+                        I18n.t env.language TidUsersEnableUser
+                , onPress = Send EditUserEvent.Enable
+                , tone = Button.Primary
+                }
+            ]
+        ]
 
 
 responsiveHeaderSkeleton : Env -> Element msg

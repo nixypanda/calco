@@ -115,9 +115,11 @@ fn an_expired_session_ends_everywhere_and_drops_replies_still_on_their_way() {
     });
     shell.fail("GET /api/goal?date=2026-03-10", 401, "unauthorized");
     assert_eq!(shell.path(), "/login");
+    assert!(shown!(shell, SignIn).expired);
     assert_eq!(
-        shown!(shell, SignIn).error.as_deref(),
-        Some("Your session expired. Sign in to continue.")
+        navigated(&shell).last(),
+        Some(&("/login".into(), true)),
+        "the address must not stay on a page that needs a session"
     );
     shell.reply(
         "GET /api/logs?log_date=2026-03-10",
@@ -161,7 +163,11 @@ fn back_returns_to_the_search_as_it_was_left() {
     shell.page(PageEvent::Search(search::Event::OpenProduct("oats".into())));
     assert_eq!(
         shell.paths(),
-        ["/search?date=2026-03-09", "/foods/oats?date=2026-03-09"]
+        [
+            "/home?date=2026-03-09",
+            "/search?date=2026-03-09",
+            "/foods/oats?date=2026-03-09"
+        ]
     );
     assert_eq!(shell.view().side, Some(shell.view().panes[0].id));
     shell.go("/search?date=2026-03-09");

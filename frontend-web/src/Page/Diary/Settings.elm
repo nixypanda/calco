@@ -1,18 +1,10 @@
-module Page.Diary.Settings exposing
-    ( Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , SaveState(..)
-    , init
-    , isBusy
-    , skeletonView
-    , update
-    , view
-    )
+module Page.Diary.Settings exposing (view)
 
-import Api.Client as Client
-import Data.DiaryPrefs exposing (DiaryPrefs)
-import Data.MealSlot as MealSlot exposing (MealSlot)
+import Action exposing (Action(..))
+import Core.SlotView exposing (SlotView)
+import Core.SlotsEvent as SlotsEvent exposing (SlotsEvent)
+import Core.SlotsView exposing (SlotsView)
+import Core.Status as Status
 import Data.Route as Route
 import Element exposing (Element)
 import I18n
@@ -27,231 +19,75 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
+import View.Problem as Problem
 
 
-type Model
-    = Loading
-    | Ready { selected : List MealSlot, saveState : SaveState }
-    | Failed Client.ApiError
-
-
-type SaveState
-    = Editing
-    | Saving
-    | Saved
-    | ValidationFailed String
-    | SaveFailed Client.ApiError
-
-
-type Msg
-    = PrefsLoaded (Result Client.ApiError DiaryPrefs)
-    | SlotToggled MealSlot Bool
-    | SaveClicked
-    | SaveCompleted (Result Client.ApiError DiaryPrefs)
-    | RetryClicked
-
-
-type OutMsg
-    = NoOp
-    | RequestPrefs
-    | RequestSave DiaryPrefs
-    | SessionExpired
-
-
-init : ( Model, OutMsg )
-init =
-    ( Loading, RequestPrefs )
-
-
-{-| Only the initial fetch is busy; `Failed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading ->
-            True
-
-        _ ->
-            False
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        PrefsLoaded result ->
-            case result of
-                Ok prefs ->
-                    ( Ready { selected = canonical prefs.enabledMealSlots, saveState = Editing }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                Err error ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError = \_ _ -> Failed error
-                        }
-                        error
-                        model
-
-        SlotToggled slot enabled ->
-            case model of
-                Ready loaded ->
-                    ( Ready
-                        { loaded
-                            | selected =
-                                canonical
-                                    (if enabled then
-                                        slot :: loaded.selected
-
-                                     else
-                                        List.filter ((/=) slot) loaded.selected
-                                    )
-                            , saveState = Editing
-                        }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        SaveClicked ->
-            case model of
-                Ready loaded ->
-                    if List.isEmpty loaded.selected then
-                        ( Ready
-                            { loaded
-                                | saveState =
-                                    ValidationFailed (I18n.en TidDiarySettingsSelectAtLeastOne)
-                            }
-                        , Cmd.none
-                        , NoOp
-                        )
-
-                    else
-                        ( Ready { loaded | saveState = Saving }
-                        , Cmd.none
-                        , RequestSave { enabledMealSlots = loaded.selected }
-                        )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        SaveCompleted result ->
-            case ( model, result ) of
-                ( Ready _, Ok prefs ) ->
-                    ( Ready { selected = canonical prefs.enabledMealSlots, saveState = Saved }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                ( Ready loaded, Err error ) ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError =
-                            \_ _ ->
-                                Ready { loaded | saveState = SaveFailed error }
-                        }
-                        error
-                        model
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RetryClicked ->
-            ( Loading, Cmd.none, RequestPrefs )
-
-
-canonical : List MealSlot -> List MealSlot
-canonical selected =
-    List.filter (\slot -> List.member slot selected) MealSlot.all
-
-
-view : Env -> Model -> Element Msg
-view env model =
+view : Env -> SlotsView -> Element (Action SlotsEvent)
+view env page =
     UiPage.pageContainer
-        (case model of
-            Loading ->
-                [ header env
-                , Skeleton.busy
-                    { label = I18n.t env.language TidCommonLoading }
-                    [ skeletonView env ]
-                ]
+        (header env
+            :: (case page.status of
+                    Status.Loading ->
+                        [ Skeleton.busy
+                            { label = I18n.t env.language TidCommonLoading }
+                            [ skeletonView env ]
+                        ]
 
-            Failed error ->
-                [ header env
-                , Feedback.errorRetry env.theme
-                    env.language
-                    env.device
-                    { message = Client.displayError env.language error
-                    , pose = ApiProblem.pose error
-                    , title = ApiProblem.title env.language error
-                    , onRetry = RetryClicked
-                    }
-                ]
+                    Status.Failed problem ->
+                        [ Problem.retry env problem ]
 
-            Ready loaded ->
-                [ header env
-                , Surface.section env.theme
-                    { header =
-                        Just
-                            (Surface.sectionHeader
-                                { title =
-                                    Typography.sectionTitle env.theme
-                                        (I18n.t env.language TidDiarySettingsMealSlotsTitle)
-                                , description =
-                                    Just
-                                        (Typography.mutedParagraph env.theme
-                                            (I18n.t env.language
-                                                TidDiarySettingsMealSlotsDescription
-                                            )
-                                        )
-                                , trailing = Nothing
-                                }
-                            )
-                    , body = List.map (slotCheckbox env loaded.selected) MealSlot.all
-                    , footer = Nothing
-                    }
-                , case loaded.saveState of
-                    ValidationFailed message ->
-                        Feedback.errorBanner env.theme message
-
-                    SaveFailed error ->
-                        Feedback.errorBanner env.theme (Client.displayError env.language error)
-
-                    Editing ->
-                        Element.none
-
-                    Saving ->
-                        Element.none
-
-                    Saved ->
-                        Element.none
-                , Button.textButtonWithAttributes env.device
-                    env.theme
-                    [ UiCommon.testId "action-primary" ]
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label =
-                        if loaded.saveState == Saved then
-                            I18n.t env.language TidDiarySettingsSaved
-
-                        else
-                            I18n.t env.language TidDiarySettingsSave
-                    , onPress = SaveClicked
-                    , submitState = Just (Button.submittingOrIdle (loaded.saveState == Saving))
-                    , submittingLabel = Just (I18n.t env.language TidCommonSaving)
-                    , trailing = Nothing
-                    }
-                ]
+                    Status.Ready ->
+                        [ slotsSection env page
+                        , Feedback.maybeErrorBanner env.theme page.error
+                        , saveButton env page
+                        ]
+               )
         )
 
 
-header : Env -> Element Msg
+slotsSection : Env -> SlotsView -> Element (Action SlotsEvent)
+slotsSection env page =
+    Surface.section env.theme
+        { header =
+            Just
+                (Surface.sectionHeader
+                    { title =
+                        Typography.sectionTitle env.theme
+                            (I18n.t env.language TidDiarySettingsMealSlotsTitle)
+                    , description =
+                        Just
+                            (Typography.mutedParagraph env.theme
+                                (I18n.t env.language TidDiarySettingsMealSlotsDescription)
+                            )
+                    , trailing = Nothing
+                    }
+                )
+        , body = List.map (slotCheckbox env) page.slots
+        , footer = Nothing
+        }
+
+
+saveButton : Env -> SlotsView -> Element (Action SlotsEvent)
+saveButton env page =
+    Button.textButtonWithAttributes env.device
+        env.theme
+        [ UiCommon.testId "action-primary" ]
+        { tone = Button.Primary
+        , width = Button.FullWidth
+        , label =
+            if page.saved then
+                I18n.t env.language TidDiarySettingsSaved
+
+            else
+                I18n.t env.language TidDiarySettingsSave
+        , onPress = Send SlotsEvent.Submit
+        , submitState = Just (Button.submittingOrIdle page.busy)
+        , submittingLabel = Just (I18n.t env.language TidCommonSaving)
+        , trailing = Nothing
+        }
+
+
+header : Env -> Element msg
 header env =
     UiPage.titledHeaderLink env
         { backHref = Route.routeToPath (Route.DiaryDay Nothing Nothing)
@@ -261,18 +97,17 @@ header env =
         }
 
 
-slotCheckbox : Env -> List MealSlot -> MealSlot -> Element Msg
-slotCheckbox env selected slot =
+slotCheckbox : Env -> SlotView -> Element (Action SlotsEvent)
+slotCheckbox env slot =
     UiInput.checkbox env.theme
-        { label = MealSlot.label env.language slot
-        , checked = List.member slot selected
-        , onChange = SlotToggled slot
+        { label = slot.label
+        , checked = slot.enabled
+        , onChange = \_ -> Send (SlotsEvent.Toggle slot.slot)
         }
 
 
 {-| The page body below `UiPage.pageContainer`. The caller owns the single
-`Skeleton.busy` wrapper so the page view and `Page.bootstrapView` cannot nest
-status regions.
+`Skeleton.busy` wrapper.
 -}
 skeletonView : Env -> Element msg
 skeletonView env =

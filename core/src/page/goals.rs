@@ -63,6 +63,8 @@ pub struct GoalsView {
     /// The same shares as fractions, empty until every field is a number.
     pub macro_shares: Vec<f64>,
     pub can_save: bool,
+    /// Protein and fat already use more than the calories.
+    pub overspent: bool,
     pub error: Option<String>,
     pub busy: bool,
 }
@@ -135,11 +137,14 @@ impl Model {
         match event {
             Event::Saved(Ok(goal)) => {
                 ctx.store.goal_saved(goal);
-                ctx.notice = Some(ctx.t("DiarySettingsSaved"));
-                ctx.replace(Route::Diary {
-                    date: Some(self.date),
-                    calendar: None,
-                });
+                (self.busy, self.edited) = (false, false);
+                if ctx.native {
+                    ctx.notice = Some(ctx.t("DiarySettingsSaved"));
+                    ctx.replace(Route::Diary {
+                        date: Some(self.date),
+                        calendar: None,
+                    });
+                }
             }
             Event::Saved(Err(error)) => (self.busy, self.error) = (false, Some(ctx.failed(error))),
             _ if self.busy => {}
@@ -216,6 +221,7 @@ impl Model {
             ]
         });
         let [calories, protein, fat] = self.fields.clone();
+        let overspent = self.overspent(ctx);
         View {
             status: ctx.status(&load),
             message: if let Load::Ready(goal) = load {
@@ -237,7 +243,8 @@ impl Model {
                     !t.calorie_target.is_zero() && t.carbs_target_g >= Decimal::ZERO
                 }),
             shares: shares.unwrap_or_default(),
-            error: self.overspent(ctx).or_else(|| self.error.clone()),
+            overspent: overspent.is_some(),
+            error: overspent.or_else(|| self.error.clone()),
             busy: self.busy,
         }
     }

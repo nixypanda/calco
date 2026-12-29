@@ -6,7 +6,10 @@ Read the root `AGENTS.md`, then `../../co-design/web.md`
 
 - `just dev-frontend` serves `http://localhost:1234` and proxies `/api/*` to
   `http://localhost:3001`.
-- Reusable nested TEA lives in `src/Component/`: at the root when several page
+- The app runs on [`core/`](../core/README.md): change behaviour there, and only
+  how it looks here. `just build-web-core` rebuilds it; the other web commands do
+  that first. Vite picks up the new files.
+- Reusable parts of a page live in `src/Component/`: at the root when several page
   categories share it, otherwise in the category's folder.
 - **A new file under `src/Data/` or `tests/Data/` needs a `.gitignore`
   negation.** The root ignores `data/`, and macOS matches it case-insensitively,

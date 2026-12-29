@@ -1,6 +1,5 @@
 module Ui.RingChart exposing
     ( Segment
-    , gradient
     , view
     )
 

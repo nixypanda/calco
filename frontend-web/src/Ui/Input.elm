@@ -13,6 +13,7 @@ module Ui.Input exposing
     , numericInput
     , numericInputBesideSelect
     , numericInputMode
+    , onInput
     , optionRow
     , optionRowWithState
     , passwordInput
@@ -77,6 +78,16 @@ open trigger against the viewport so a menu near the bottom opens upward.
 type SelectMenuPlacement
     = MenuBelow
     | MenuAbove
+
+
+{-| elm-ui redraws in the middle of its own input handler, which would put the
+old text back before the core has answered. This one replaces that handler and
+waits for the next frame, when the core's text is there.
+-}
+onInput : (String -> msg) -> Element.Attribute msg
+onInput toMsg =
+    Element.htmlAttribute
+        (Html.Events.on "input" (Decode.map toMsg Html.Events.targetValue))
 
 
 {-| elm-ui moves `Element.padding` on `Input.text` into the inner `<input>` as
@@ -176,6 +187,7 @@ textInput theme extraAttrs config =
                 }
              , uiClass "ui-motion"
              , testId "field-control"
+             , onInput config.onChange
              ]
                 ++ inputBorder theme
                 ++ extraAttrs
@@ -221,6 +233,7 @@ searchInput theme config =
                 }
              , uiClass "ui-motion"
              , testId "field-control"
+             , onInput config.onChange
              ]
                 ++ inputBorder theme
                 ++ config.extraAttrs
@@ -247,6 +260,7 @@ composer theme config extraAttrs =
              , Element.paddingXY space12 space12
              , uiClass "ui-motion"
              , testId "field-control"
+             , onInput config.onChange
              ]
                 ++ inputBorder theme
                 ++ extraAttrs
@@ -282,6 +296,7 @@ passwordInput theme config =
                 }
              , uiClass "ui-motion"
              , testId "field-control"
+             , onInput config.onChange
              ]
                 ++ inputBorder theme
             )
@@ -331,6 +346,7 @@ decimalInputWithSuffix theme config =
                  , uiClass "ui-motion"
                  , inputMode "decimal"
                  , Element.htmlAttribute (Html.Attributes.attribute "aria-describedby" unitId)
+                 , onInput (config.onChange << Number.normalizeDecimalSeparator)
                  ]
                     ++ numeral sizeBody
                 )

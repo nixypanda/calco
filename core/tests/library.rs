@@ -47,7 +47,7 @@ fn refusal(shell: &mut Shell) -> String {
 
 #[test]
 fn a_new_food_needs_a_name_and_the_four_core_nutrients() {
-    let mut shell = Shell::open("/foods/custom/new");
+    let mut shell = Shell::open_native("/foods/custom/new", |_| {});
     assert_eq!(refusal(&mut shell), "Food name is required.");
     edit(&mut shell, Event::Name(" Dal ".into()));
     assert_eq!(refusal(&mut shell), "Enter an amount for Energy.");
@@ -78,7 +78,7 @@ fn a_new_food_needs_a_name_and_the_four_core_nutrients() {
 
 #[test]
 fn servings_need_different_units_a_weight_and_a_portion_that_uses_one_of_them() {
-    let mut shell = Shell::open("/foods/custom/new");
+    let mut shell = Shell::open_native("/foods/custom/new", |_| {});
     edit(&mut shell, Event::Name("Dal".into()));
     amounts(&mut shell, ["1", "1", "1", "1"]);
     let mut serving = |index: u32, unit: &str, grams: &str| {
@@ -369,7 +369,7 @@ fn meals(shell: &mut Shell) {
 
 #[test]
 fn a_meal_is_logged_by_weight_and_previews_the_newest_amount() {
-    let mut shell = Shell::open_with("/meals/m1?date=2026-03-09", meals);
+    let mut shell = Shell::open_native("/meals/m1?date=2026-03-09", meals);
     let view = shown!(shell, Meal);
     assert_eq!(
         (
@@ -612,7 +612,8 @@ fn carbs_fill_the_calories_that_protein_and_fat_leave() {
         "PUT /api/goal",
         goal(TODAY, "1950", "100", "252.22235", "60.1234"),
     );
-    assert_eq!(shell.path(), "/home?date=2026-03-10");
+    assert_eq!(shell.path(), "/settings/goals");
+    assert!(!shown!(shell, Goals).busy && !shell.view().panes[0].dirty);
 }
 
 #[test]
@@ -800,7 +801,7 @@ fn an_admin_creates_a_user_with_every_field_filled() {
 
 #[test]
 fn disabling_a_user_asks_first_and_reloads_them() {
-    let mut shell = Shell::open_with("/admin/users/u2/edit", as_admin);
+    let mut shell = Shell::open_native("/admin/users/u2/edit", as_admin);
     let act = |shell: &mut Shell, event| shell.page(PageEvent::EditUser(event));
     act(&mut shell, EditUserEvent::ConfirmDisable);
     assert!(shell.waiting().is_empty());

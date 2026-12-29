@@ -1,6 +1,6 @@
 # Agent Configuration
 
-CalCo: Rust backend, Elm web app, SwiftUI iOS app on a shared Rust (Crux) core, SQLite.
+CalCo: Rust backend, Elm web app and SwiftUI iOS app on a shared Rust (Crux) core, SQLite.
 
 ## Shared conventions
 
@@ -36,8 +36,8 @@ Change a shared rule there; CalCo's own decisions stay here.
   `food_log_nutrients`, never current catalog nutrients.
 - Don't add replay protection to new write paths
   ([decision](docs/decisions/2026-11-20-no-replay-protection.md)).
-- iOS: pages draw the core's view and send it events; what the app does lives in
-  `core/`. No `Feature`/`View` suffixes.
+- Web and iOS: pages draw the core's view and send it events; what the app does
+  lives in `core/`. iOS: no `Feature`/`View` suffixes.
 - Keep a test only if it proves a contract, a non-trivial branch, a race, a
   security rule, validation, or an effect. Don't restate code.
 

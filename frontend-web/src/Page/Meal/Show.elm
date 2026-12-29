@@ -1,29 +1,17 @@
-module Page.Meal.Show exposing
-    ( LoadedModel
-    , LoadingModel
-    , Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , init
-    , isBusy
-    , loadId
-    , modalView
-    , modelId
-    , skeletonView
-    , update
-    , view
-    )
+module Page.Meal.Show exposing (modalView, view)
 
-import Api.Client as Client
-import Api.Foods as Foods exposing (ProductDetail, UnitItem)
-import Api.Meals as MealsApi exposing (Meal, MealNutritionResponse)
-import Data.ItemNameLookup as ItemNameLookup
-import Data.ItemRef as ItemRef
-import Data.Nutrition as Nutrition exposing (defaultCode)
-import Data.Route exposing (Route(..))
+import Action exposing (Action(..))
+import Core.ComponentView exposing (ComponentView)
+import Core.FormEvent as FormEvent exposing (FormEvent)
+import Core.FormView exposing (FormView)
+import Core.MealEvent as MealEvent exposing (MealEvent)
+import Core.MealView exposing (MealView)
+import Core.Status as Status
+import Data.Route as Route
 import Element exposing (Element)
 import Element.Font as Font
 import I18n
+import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.Common as UiCommon
@@ -35,614 +23,75 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
-import View.DeleteModal exposing (DeleteState(..))
-import View.Nutrients exposing (NutritionInput, NutritionState(..), defaultNutritionInput)
-import View.QuantityInput
+import View.DeleteModal as DeleteModal
+import View.Nutrients as Nutrients
+import View.Problem as Problem
+import View.QuantityInput as QuantityInput
 
 
-
--- MODEL
-
-
-type Model
-    = Loading LoadingModel
-    | LoadFailed { mealId : String, error : Client.ApiError }
-    | Loaded LoadedModel
-
-
-type alias LoadingModel =
-    { mealId : String, units : List UnitItem, nutrition : NutritionState }
-
-
-type alias LoadedModel =
-    { mealId : String
-    , meal : Meal
-    , productNames : ItemNameLookup.Names
-    , units : List UnitItem
-    , nutrition : NutritionState
-    , delete : DeleteState
-    }
-
-
-type OutMsg
-    = NoOp
-    | RequestInitialData String
-    | RequestMealFromList String
-    | RequestProductDetail String
-    | RequestNutrientPreview String String String
-    | RequestDeleteMeal String
-    | Navigate Route
-    | SessionExpired
-
-
-init : String -> ( Model, OutMsg )
-init mealId =
-    ( Loading
-        { mealId = mealId
-        , units = fallbackUnits
-        , nutrition = NutritionLoading defaultNutritionInput
-        }
-    , RequestInitialData mealId
-    )
-
-
-{-| Only the initial fetch is busy; `LoadFailed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading _ ->
-            True
-
-        _ ->
-            False
-
-
-
--- UPDATE
-
-
-type Msg
-    = MealLoaded String (Result Client.ApiError Meal)
-    | ProductDetailLoaded String (Result Client.ApiError ProductDetail)
-    | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
-    | AmountChanged String
-    | UnitChanged String
-    | ToggleUnitDropdown
-    | NutrientPreviewLoaded String (Result Client.ApiError MealNutritionResponse)
-    | DeleteClicked
-    | CancelDeleteClicked
-    | ConfirmDeleteClicked
-    | DeleteCompleted (Result Client.ApiError ())
-    | EditClicked
-    | BackClicked
-    | RetryClicked
-
-
-modelId : Model -> String
-modelId model =
-    case model of
-        Loading loading ->
-            loading.mealId
-
-        Loaded loaded ->
-            loaded.mealId
-
-        LoadFailed failed ->
-            failed.mealId
-
-
-{-| A load or preview response is applied only when it names this pane and the
-pane has not already failed. A failed pane stays failed until an explicit
-retry, matching `Food/Show`.
--}
-acceptsLoad : String -> Model -> Bool
-acceptsLoad incomingId model =
-    case model of
-        Loading loading ->
-            loading.mealId == incomingId
-
-        Loaded loaded ->
-            loaded.mealId == incomingId
-
-        LoadFailed _ ->
-            False
-
-
-loadId : Msg -> Maybe String
-loadId msg =
-    case msg of
-        MealLoaded mealId _ ->
-            Just mealId
-
-        NutrientPreviewLoaded mealId _ ->
-            Just mealId
-
-        _ ->
-            Nothing
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        MealLoaded incomingId result ->
-            if not (acceptsLoad incomingId model) then
-                ( model, Cmd.none, NoOp )
-
-            else
-                case result of
-                    Ok meal ->
-                        let
-                            loaded : LoadedModel
-                            loaded =
-                                loadedFromMeal meal model
-                        in
-                        ( Loaded loaded, Cmd.none, requestProductNames (uniqueProductIds meal) )
-
-                    Err error ->
-                        if Client.isMissingComponents error then
-                            ( model, Cmd.none, RequestMealFromList incomingId )
-
-                        else
-                            failure error model
-
-        ProductDetailLoaded productId result ->
-            case model of
-                Loaded loaded ->
-                    let
-                        name : String
-                        name =
-                            case result of
-                                Ok product ->
-                                    product.name
-
-                                Err _ ->
-                                    I18n.en TidMealUnknownFood
-
-                        nextLoaded : LoadedModel
-                        nextLoaded =
-                            { loaded
-                                | productNames =
-                                    ItemNameLookup.insertProduct productId name loaded.productNames
-                            }
-                    in
-                    ( Loaded nextLoaded, Cmd.none, nextProductNameRequest productId nextLoaded )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        UnitsLoaded result ->
-            case result of
-                Ok response ->
-                    ( mapUnits (unitsOrFallback response.items) model, Cmd.none, NoOp )
-
-                Err _ ->
-                    ( mapUnits fallbackUnits model, Cmd.none, NoOp )
-
-        AmountChanged value ->
-            case model of
-                Loaded loaded ->
-                    requestNutritionFor
-                        { loaded
-                            | nutrition =
-                                mapNutritionInput
-                                    (\input -> { input | amount = value, unitOpen = False })
-                                    loaded.nutrition
-                        }
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        UnitChanged value ->
-            case model of
-                Loaded loaded ->
-                    requestNutritionFor
-                        { loaded
-                            | nutrition =
-                                mapNutritionInput
-                                    (\input -> { input | unit = value, unitOpen = False })
-                                    loaded.nutrition
-                        }
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        ToggleUnitDropdown ->
-            case model of
-                Loaded loaded ->
-                    ( Loaded
-                        { loaded
-                            | nutrition =
-                                mapNutritionInput
-                                    (\input -> { input | unitOpen = not input.unitOpen })
-                                    loaded.nutrition
-                        }
-                    , Cmd.none
-                    , NoOp
-                    )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        NutrientPreviewLoaded incomingId result ->
-            if not (acceptsLoad incomingId model) then
-                ( model, Cmd.none, NoOp )
-
-            else
-                applyNutritionResult result model
-
-        DeleteClicked ->
-            case model of
-                Loaded loaded ->
-                    ( Loaded { loaded | delete = DeleteConfirming }, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        CancelDeleteClicked ->
-            case model of
-                Loaded loaded ->
-                    ( Loaded { loaded | delete = DeleteIdle }, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        ConfirmDeleteClicked ->
-            case model of
-                Loaded loaded ->
-                    case loaded.delete of
-                        DeleteConfirming ->
-                            ( Loaded { loaded | delete = Deleting }
-                            , Cmd.none
-                            , RequestDeleteMeal loaded.mealId
-                            )
-
-                        DeleteFailed _ ->
-                            ( Loaded { loaded | delete = Deleting }
-                            , Cmd.none
-                            , RequestDeleteMeal loaded.mealId
-                            )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        DeleteCompleted result ->
-            case model of
-                Loaded loaded ->
-                    if loaded.delete == Deleting then
-                        case result of
-                            Ok _ ->
-                                ( model, Cmd.none, Navigate MealList )
-
-                            Err error ->
-                                Client.failure
-                                    { noOp = NoOp
-                                    , sessionExpired = SessionExpired
-                                    , applyError = applyDeleteError
-                                    }
-                                    error
-                                    model
-
-                    else
-                        ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        BackClicked ->
-            ( model, Cmd.none, Navigate MealList )
-
-        RetryClicked ->
-            case model of
-                LoadFailed failed ->
-                    let
-                        ( loading, outMsg ) =
-                            init failed.mealId
-                    in
-                    ( loading, Cmd.none, outMsg )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        EditClicked ->
-            case model of
-                Loaded loaded ->
-                    ( model, Cmd.none, Navigate (MealEdit loaded.mealId) )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-
-uniqueProductIds : Meal -> List String
-uniqueProductIds meal =
-    meal.components
-        |> List.filterMap
-            (\component ->
-                case component.item.itemType of
-                    ItemRef.Product ->
-                        Just component.item.id
-
-                    ItemRef.Meal ->
-                        Nothing
-            )
-        |> ItemNameLookup.uniqueProductIds
-
-
-requestProductNames : List String -> OutMsg
-requestProductNames ids =
-    ItemNameLookup.nextMissingProductId Nothing ids ItemNameLookup.empty
-        |> Maybe.map RequestProductDetail
-        |> Maybe.withDefault NoOp
-
-
-nextProductNameRequest : String -> LoadedModel -> OutMsg
-nextProductNameRequest completedId loaded =
-    uniqueProductIds loaded.meal
-        |> (\ids ->
-                ItemNameLookup.nextMissingProductId (Just completedId) ids loaded.productNames
-           )
-        |> Maybe.map RequestProductDetail
-        |> Maybe.withDefault NoOp
-
-
-componentNameView : Theme -> LoadedModel -> String -> Element Msg
-componentNameView theme loaded id =
-    if ItemNameLookup.isLoaded (ItemNameLookup.productRef id) loaded.productNames then
-        Element.paragraph
-            [ Typography.body, Font.color theme.text, UiCommon.uiClass "ui-text-wrap" ]
-            [ Element.text
-                (ItemNameLookup.nameFor "" (ItemNameLookup.productRef id) loaded.productNames)
-            ]
-
-    else
-        Skeleton.bar theme
-
-
-requestNutritionFor : LoadedModel -> ( Model, Cmd Msg, OutMsg )
-requestNutritionFor loaded =
-    let
-        input : NutritionInput
-        input =
-            nutritionInput loaded.nutrition
-    in
-    case String.toFloat input.amount of
-        Just amount ->
-            if amount > 0 then
-                ( Loaded { loaded | nutrition = NutritionLoading input }
-                , Cmd.none
-                , RequestNutrientPreview loaded.mealId input.amount input.unit
-                )
-
-            else
-                clearNutritionPreview loaded
-
-        Nothing ->
-            clearNutritionPreview loaded
-
-
-clearNutritionPreview : LoadedModel -> ( Model, Cmd Msg, OutMsg )
-clearNutritionPreview loaded =
-    ( Loaded { loaded | nutrition = NutritionUnavailable (nutritionInput loaded.nutrition) }
-    , Cmd.none
-    , NoOp
-    )
-
-
-nutritionInput : NutritionState -> NutritionInput
-nutritionInput =
-    View.Nutrients.nutritionInput
-
-
-mapNutritionInput : (NutritionInput -> NutritionInput) -> NutritionState -> NutritionState
-mapNutritionInput =
-    View.Nutrients.mapNutritionInput
-
-
-loadedFromMeal : Meal -> Model -> LoadedModel
-loadedFromMeal meal model =
-    case model of
-        Loading loading ->
-            { mealId = loading.mealId
-            , meal = meal
-            , productNames = ItemNameLookup.empty
-            , units = loading.units
-            , nutrition = loading.nutrition
-            , delete = DeleteIdle
-            }
-
-        Loaded loaded ->
-            { loaded | meal = meal, productNames = ItemNameLookup.empty, delete = DeleteIdle }
-
-        LoadFailed _ ->
-            { mealId = meal.id
-            , meal = meal
-            , productNames = ItemNameLookup.empty
-            , units = fallbackUnits
-            , nutrition = NutritionLoading defaultNutritionInput
-            , delete = DeleteIdle
-            }
-
-
-mapUnits : List UnitItem -> Model -> Model
-mapUnits units model =
-    case model of
-        Loading loading ->
-            Loading { loading | units = units }
-
-        Loaded loaded ->
-            Loaded { loaded | units = units }
-
-        LoadFailed _ ->
-            model
-
-
-unitsOrFallback : List UnitItem -> List UnitItem
-unitsOrFallback units =
-    if List.isEmpty units then
-        fallbackUnits
-
-    else
-        units
-
-
-applyNutritionResult :
-    Result Client.ApiError MealNutritionResponse
-    -> Model
-    -> ( Model, Cmd Msg, OutMsg )
-applyNutritionResult result model =
-    case result of
-        Ok response ->
-            ( mapNutrition
-                (\nutrition ->
-                    let
-                        input : NutritionInput
-                        input =
-                            nutritionInput nutrition
-                    in
-                    if
-                        response.quantity.amount
-                            == input.amount
-                            && response.quantity.unit
-                            == input.unit
-                    then
-                        NutritionLoaded input response.nutrients
-
-                    else
-                        nutrition
-                )
-                model
-            , Cmd.none
-            , NoOp
-            )
-
-        Err error ->
-            Client.failure
-                { noOp = NoOp
-                , sessionExpired = SessionExpired
-                , applyError =
-                    \_ current ->
-                        mapNutrition
-                            (\nutrition -> NutritionFailed (nutritionInput nutrition) error)
-                            current
-                }
-                error
-                model
-
-
-mapNutrition : (NutritionState -> NutritionState) -> Model -> Model
-mapNutrition transform model =
-    case model of
-        Loading loading ->
-            Loading { loading | nutrition = transform loading.nutrition }
-
-        Loaded loaded ->
-            Loaded { loaded | nutrition = transform loaded.nutrition }
-
-        LoadFailed _ ->
-            model
-
-
-applyDeleteError : Client.ApiError -> Model -> Model
-applyDeleteError error model =
-    case model of
-        Loaded loaded ->
-            Loaded { loaded | delete = DeleteFailed error }
-
-        _ ->
-            model
-
-
-fallbackUnits : List UnitItem
-fallbackUnits =
-    [ { code = defaultCode, name = defaultCode, kind = "mass" } ]
-
-
-failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure error =
-    Client.failure
-        { noOp = NoOp
-        , sessionExpired = SessionExpired
-        , applyError =
-            \_ current -> LoadFailed { mealId = modelId current, error = error }
-        }
-        error
-
-
-
--- VIEW
-
-
-view : Env -> Model -> Element Msg
-view env model =
+view : Env -> Maybe String -> MealView -> Element (Action MealEvent)
+view env menu page =
     UiPage.pageContainer
-        (case model of
-            Loaded loaded ->
-                [ headerView env
-                , nameCard env loaded.meal
-                , loadedView env loaded
-                ]
+        (headerView env
+            :: (case page.status of
+                    Status.Ready ->
+                        [ nameCard env page, loadedView env menu page ]
 
-            LoadFailed failed ->
-                [ headerView env
-                , Feedback.errorRetry env.theme
-                    env.language
-                    env.device
-                    { message = Client.displayError env.language failed.error
-                    , pose = ApiProblem.pose failed.error
-                    , title = ApiProblem.title env.language failed.error
-                    , onRetry = RetryClicked
-                    }
-                ]
+                    Status.Failed problem ->
+                        [ Problem.retry env problem ]
 
-            Loading _ ->
-                [ headerView env
-                , Skeleton.busy
-                    { label = I18n.t env.language TidCommonLoading }
-                    [ skeletonView env ]
-                ]
+                    Status.Loading ->
+                        [ Skeleton.busy
+                            { label = I18n.t env.language TidCommonLoading }
+                            [ skeletonView env ]
+                        ]
+               )
         )
 
 
-modalView : Env -> Model -> Maybe (Element Msg)
-modalView env model =
-    case model of
-        Loaded loaded ->
-            deleteModalView env loaded
+modalView : Env -> MealView -> Maybe (Element (Action MealEvent))
+modalView env page =
+    if page.confirmingDelete || page.deleting then
+        Just
+            (DeleteModal.confirmModalView env
+                { title = I18n.t env.language TidMealDeleteConfirmTitle
+                , description = I18n.t env.language TidMealDeleteConfirmDescription
+                , confirmLabel = I18n.t env.language TidCustomFoodConfirmDelete
+                , pendingLabel = I18n.t env.language TidCustomFoodDeleting
+                , onCancel = Send MealEvent.CancelDelete
+                , onConfirm = Send MealEvent.ConfirmDelete
+                }
+                { pending = page.deleting, error = Nothing }
+            )
 
-        _ ->
-            Nothing
+    else
+        Nothing
 
 
-headerView : Env -> Element Msg
+headerView : Env -> Element (Action MealEvent)
 headerView env =
     UiPage.titledHeader env
-        { back = Just { title = I18n.t env.language TidNavBack, onPress = BackClicked }
+        { back = Just { title = I18n.t env.language TidNavBack, onPress = Open Route.MealList }
         , title = I18n.t env.language TidTitleMeal
         , actions = []
         }
 
 
-nameCard : Env -> Meal -> Element msg
-nameCard env meal =
+nameCard : Env -> MealView -> Element msg
+nameCard env page =
     Surface.section env.theme
         { header =
             Just
                 (UiPage.pageHeader env.theme
                     { leading =
-                        meal.nutritionSummary
-                            |> Maybe.map
-                                (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
-                    , title = Typography.truncatedHeader env.theme meal.name
+                        Maybe.map (.dominant >> Nutrients.macroDot env) page.recipe
+                    , title = Typography.truncatedHeader env.theme page.name
                     , subtitle = Nothing
                     , actions = []
                     }
                 )
         , body =
-            case meal.notes of
+            case page.notes of
                 Just notes ->
                     [ Typography.mutedParagraph env.theme notes ]
 
@@ -652,49 +101,25 @@ nameCard env meal =
         }
 
 
-loadedView : Env -> LoadedModel -> Element Msg
-loadedView env loaded =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ Surface.section env.theme
+loadedView : Env -> Maybe String -> MealView -> Element (Action MealEvent)
+loadedView env menu page =
+    UiCommon.stableColumn [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
+        [ Feedback.maybeErrorBanner env.theme page.deleteError
+        , Surface.section env.theme
             { header =
                 Just (Typography.subsectionTitle env.theme (I18n.t env.language TidMealComponents))
             , body =
                 List.intersperse (Surface.hairline env.theme)
-                    (List.map (componentView env loaded) loaded.meal.components)
+                    (List.map (componentView env) page.components)
             , footer = Nothing
             }
-        , nutritionView env loaded
+        , nutritionView env menu page
         , bottomActionsView env
         ]
 
 
-componentView : Env -> LoadedModel -> MealsApi.MealComponent -> Element Msg
-componentView env loaded component =
-    let
-        summaryText : String
-        summaryText =
-            component.nutritionSummary
-                |> Maybe.andThen .energyKcal
-                |> Maybe.map
-                    (\kcal ->
-                        " ⋅ "
-                            ++ I18n.t env.language
-                                (TidDiaryKcal (String.fromInt (round (Nutrition.safeAmount kcal))))
-                    )
-                |> Maybe.withDefault ""
-
-        macroDot : Element msg
-        macroDot =
-            Maybe.withDefault Element.none
-                (Maybe.map
-                    (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
-                    component.nutritionSummary
-                )
-
-        quantityText : String
-        quantityText =
-            Nutrition.displayQuantityText component.quantity ++ summaryText
-    in
+componentView : Env -> ComponentView -> Element msg
+componentView env component =
     Element.row
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space12
@@ -705,73 +130,81 @@ componentView env loaded component =
             , Element.paddingEach { top = DesignTokens.space2, right = 0, bottom = 0, left = 0 }
             , Element.alignTop
             ]
-            macroDot
+            (if component.kcal == Nothing then
+                Element.none
+
+             else
+                Nutrients.macroDot env component.dominant
+            )
         , Element.column
             [ Element.width Element.fill
             , Element.spacing DesignTokens.space4
             , Element.alignTop
             , UiCommon.minWidthZero
             ]
-            [ componentNameView env.theme loaded component.item.id
-            , Element.el [ Font.color env.theme.muted ] (Element.text quantityText)
+            [ componentName env.theme component.name
+            , Element.el [ Font.color env.theme.muted ]
+                (Element.text (Text.dotSeparated [ Just component.quantity, component.kcal ]))
             ]
         ]
 
 
-nutritionView : Env -> LoadedModel -> Element Msg
-nutritionView env loaded =
-    let
-        input : NutritionInput
-        input =
-            nutritionInput loaded.nutrition
-    in
+{-| Empty until the food it names has loaded.
+-}
+componentName : Theme -> String -> Element msg
+componentName theme name =
+    if name == "" then
+        Skeleton.bar theme
+
+    else
+        Element.paragraph
+            [ Typography.body, Font.color theme.text, UiCommon.uiClass "ui-text-wrap" ]
+            [ Element.text name ]
+
+
+nutritionView : Env -> Maybe String -> MealView -> Element (Action MealEvent)
+nutritionView env menu page =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ Surface.formSection env.theme
-            (I18n.t env.language TidFoodShowPortion)
-            [ View.QuantityInput.dropdown env
-                { amountLabel = I18n.t env.language TidNutrientTableAmount
-                , amount = input.amount
-                , onAmountChange = AmountChanged
-                , unitLabel = I18n.t env.language TidNutrientTableUnit
-                , unit = input.unit
-                , units = loaded.units
-                , onUnitChange = UnitChanged
-                , unitOpen = input.unitOpen
-                , onUnitToggle = ToggleUnitDropdown
-                , quickAmounts = []
-                , onQuickAmount = .amount >> AmountChanged
-                }
-            ]
-        , View.Nutrients.preview env loaded.nutrition
+        [ page.form
+            |> Maybe.map (Element.map (Action.map MealEvent.Form) << portionView env menu)
+            |> Maybe.withDefault Element.none
+        , Nutrients.preview env page
         ]
 
 
-bottomActionsView : Env -> Element Msg
+portionView : Env -> Maybe String -> FormView -> Element (Action FormEvent)
+portionView env menu form =
+    Surface.formSection env.theme
+        (I18n.t env.language TidFoodShowPortion)
+        [ QuantityInput.dropdown env
+            { amountLabel = I18n.t env.language TidNutrientTableAmount
+            , amount = form.amount
+            , onAmountChange = Send << FormEvent.Amount
+            , unitLabel = I18n.t env.language TidNutrientTableUnit
+            , unit = form.unit
+            , units = form.units
+            , onUnitChange = Choose << FormEvent.Unit
+            , unitOpen = Action.isOpen "unit" menu
+            , onUnitToggle = ToggleMenu "unit"
+            , quickAmounts = []
+            , onQuickAmount = Send << FormEvent.Quantity
+            }
+        ]
+
+
+bottomActionsView : Env -> Element (Action MealEvent)
 bottomActionsView env =
     Button.bottomActionButtons env.device
         env.theme
         [ { label = I18n.t env.language TidTitleEditMeal
-          , onPress = EditClicked
+          , onPress = Send MealEvent.Edit
           , tone = Button.Primary
           }
         , { label = I18n.t env.language TidMealDelete
-          , onPress = DeleteClicked
+          , onPress = Send MealEvent.Delete
           , tone = Button.Destructive
           }
         ]
-
-
-deleteModalView : Env -> LoadedModel -> Maybe (Element Msg)
-deleteModalView env loaded =
-    View.DeleteModal.deleteModalView env
-        { title = I18n.t env.language TidMealDeleteConfirmTitle
-        , description = I18n.t env.language TidMealDeleteConfirmDescription
-        , confirmLabel = I18n.t env.language TidCustomFoodConfirmDelete
-        , pendingLabel = I18n.t env.language TidCustomFoodDeleting
-        , onCancel = CancelDeleteClicked
-        , onConfirm = ConfirmDeleteClicked
-        }
-        loaded.delete
 
 
 {-| The page body below `UiPage.pageContainer`. `Page.bootstrapView` calls the
@@ -809,8 +242,8 @@ skeletonView env =
             [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
             [ Surface.formSection env.theme
                 (I18n.t env.language TidFoodShowPortion)
-                [ View.QuantityInput.dropdownSkeleton env.theme ]
-            , View.Nutrients.skeletonCard env
+                [ QuantityInput.dropdownSkeleton env.theme ]
+            , Nutrients.skeletonCard env
             ]
         , Skeleton.bottomActions env.theme { count = 2 }
         ]

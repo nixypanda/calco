@@ -40,8 +40,8 @@ food keeps the diary in view.
 ## Stack
 
 - Backend: Rust, axum, sqlx
-- Web frontend: Elm 0.19.2, elm-ui
-- Native frontend: SwiftUI on a shared Rust core built with Crux (iOS/iPadOS 26)
+- Web frontend: Elm 0.19.2, elm-ui, on the shared Rust core (WebAssembly)
+- Native frontend: SwiftUI on the shared Rust core, built with Crux (iOS/iPadOS 26)
 - Database: SQLite (single file, no database service)
 - Tooling: Nix flake, just, Python import scripts
 

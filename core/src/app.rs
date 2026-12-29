@@ -101,6 +101,7 @@ pub struct ViewModel {
     pub tab: Option<Tab>,
     pub tabs: Vec<TabView>,
     pub user: Option<String>,
+    pub username: Option<String>,
     /// The account has a role this app doesn't know, so it can only sign out.
     pub unsupported: bool,
     pub notice: Option<String>,
@@ -210,7 +211,9 @@ impl Page {
                 },
             )),
             Route::Chat => Self::Chat(Default::default()),
-            Route::Search { date, slot } => Self::Search(search::Model::new(date, slot)),
+            Route::Search { date, slot } => {
+                Self::Search(search::Model::new(date, slot, ctx.native))
+            }
             Route::Food {
                 id,
                 date,
@@ -218,7 +221,7 @@ impl Page {
                 note,
             } => Self::Food(food::Model::new(id, date, slot, note)),
             Route::CustomFoods => Self::Library(library::List::new(library::Kind::Foods)),
-            Route::CustomFoodCreate => Self::FoodEditor(food_editor::Model::create()),
+            Route::CustomFoodCreate => Self::FoodEditor(food_editor::Model::create(ctx.native)),
             Route::CustomFoodEdit(id) => Self::FoodEditor(food_editor::Model::edit(id)),
             Route::CustomFood(id) => Self::CustomFood(library::Food::new(id)),
             Route::Meals => Self::Library(library::List::new(library::Kind::Meals)),
@@ -360,6 +363,7 @@ impl Model {
             return Command::done();
         };
         let mut commands: Vec<Cmd<Event>> = Vec::new();
+        let native = ctx.native;
         let go = ctx.go.take();
         if std::mem::take(&mut ctx.close) && self.panes.len() > 1 {
             self.panes.pop();
@@ -369,6 +373,10 @@ impl Model {
             self.sign_in(Session::SignedIn(login));
         } else if ctx.expired && matches!(ctx.session, Session::SignedIn(_)) {
             self.sign_in(Session::SignedOut);
+            commands.push(shell(ShellOp::Navigate {
+                path: Route::Login.path(),
+                replace: true,
+            }));
             commands.push(self.resolve(Route::Login, true));
             if let Some(pane) = self.panes.last_mut() {
                 pane.page = Page::SignIn(users::SignIn::expired());
@@ -380,7 +388,8 @@ impl Model {
             } else {
                 commands.push(shell(ShellOp::Navigate {
                     path: route.path(),
-                    replace,
+                    // In a browser, Back returns to the form that was saved.
+                    replace: replace && native,
                 }));
                 commands.push(self.resolve(route, replace));
             }
@@ -449,12 +458,8 @@ impl Model {
         {
             self.panes.clear();
         }
-        if let Some(context) = route.context().filter(|c| {
-            !self
-                .panes
-                .iter()
-                .any(|p| std::mem::discriminant(&p.route) == std::mem::discriminant(c))
-        }) {
+        let kept = self.panes.first().is_some_and(|p| p.route.stays_beside());
+        if let Some(context) = route.context().filter(|_| !kept) {
             self.push(context);
         }
         self.push(route);
@@ -540,10 +545,10 @@ impl Model {
     }
 
     fn side(&self) -> Option<usize> {
-        let context = self.panes.last()?.route.context()?;
-        let index = self.panes.len().checked_sub(2)?;
-        (std::mem::discriminant(&self.panes[index].route) == std::mem::discriminant(&context))
-            .then_some(index)
+        let ([first, ..], last) = (self.panes.split_last()?.1, self.panes.last()?) else {
+            return None;
+        };
+        (last.route.is_detail() && first.route.stays_beside()).then_some(0)
     }
 
     /// Loads what the pages on screen lack. Pages underneath catch up when they return.
@@ -717,7 +722,7 @@ impl App for CalCo {
             }
             Event::LoggedOut(_) => {
                 model.sign_in(Session::SignedOut);
-                model.route = Some(Route::Login);
+                model.ctx.iter_mut().for_each(|c| c.replace(Route::Login));
                 Command::done()
             }
             Event::Page { pane, event } => model.page(pane, event).unwrap_or_else(Command::done),
@@ -797,6 +802,7 @@ impl App for CalCo {
             .map(|p| p.route.tab()),
             tabs,
             user: login.map(name),
+            username: login.map(|l| l.identity.username.clone()),
             unsupported: login.is_some_and(|l| l.identity.role == Role::Other),
             notice: ctx.notice.clone(),
             panes: model

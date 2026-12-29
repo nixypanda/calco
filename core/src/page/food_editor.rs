@@ -4,7 +4,7 @@ use crate::{
     amount::{self, AmountError, MAX_NUTRIENT, MAX_QUANTITY},
     api::{Cmd, Reply},
     cache::Load,
-    ctx::{Ctx, Status, after},
+    ctx::{Ctx, Problem, Status, after},
     date::LocalDate,
     model::*,
     nutrition::{self, CORE, Nutrient, Quantity},
@@ -166,6 +166,8 @@ pub struct FoodEditorView {
     pub servings: Vec<RowView>,
     pub units: Vec<UnitView>,
     pub barcode: Option<String>,
+    /// The nutrients or units to choose from did not load.
+    pub catalog_problem: Option<Problem>,
     pub log: Option<LogView>,
     pub food_locked: bool,
     /// Whether everything typed is valid.
@@ -211,6 +213,18 @@ fn remove(rows: &mut Vec<Row>, index: u32) {
 type Checked<T> = Result<T, String>;
 
 impl Form {
+    /// The web starts a new food with one empty row, and lets a food leave the core nutrients out.
+    fn new_food(native: bool) -> Self {
+        if native {
+            Self::blank()
+        } else {
+            Self {
+                nutrients: vec![Row::default()],
+                ..Self::default()
+            }
+        }
+    }
+
     fn blank() -> Self {
         Self {
             nutrients: CORE.map(Row::new).into(),
@@ -218,7 +232,7 @@ impl Form {
         }
     }
 
-    fn of(food: &Product) -> Self {
+    fn of(food: &Product, native: bool) -> Self {
         let row = |key: &str, amount: &str| Row {
             key: key.into(),
             amount: amount.into(),
@@ -229,12 +243,16 @@ impl Form {
             .iter()
             .map(|n| row(&n.code, &n.amount_per_100g))
             .collect();
-        nutrients.extend(
-            CORE.into_iter()
-                .filter(|c| !food.nutrients.iter().any(|n| n.code == *c))
-                .map(Row::new),
-        );
-        nutrients.sort_by_key(|row| nutrition::rank(&row.key));
+        if native {
+            nutrients.extend(
+                CORE.into_iter()
+                    .filter(|c| !food.nutrients.iter().any(|n| n.code == *c))
+                    .map(Row::new),
+            );
+            nutrients.sort_by_key(|row| nutrition::rank(&row.key));
+        } else if nutrients.is_empty() {
+            nutrients.push(Row::default());
+        }
         Self {
             name: food.name.clone(),
             brand: food.brand.clone().unwrap_or_default(),
@@ -253,11 +271,11 @@ impl Form {
         }
     }
 
-    fn checked_name(&self, ctx: &Ctx) -> Checked<String> {
-        non_blank(&self.name).ok_or_else(|| ctx.t("FoodEditorErrorFoodNameRequired"))
+    fn checked_name(&self, ctx: &Ctx, missing: &str) -> Checked<String> {
+        non_blank(&self.name).ok_or_else(|| ctx.t(missing))
     }
 
-    fn checked_nutrients(&self, ctx: &Ctx) -> Checked<Vec<(String, Decimal)>> {
+    fn checked_nutrients(&self, ctx: &Ctx, required: &[&str]) -> Checked<Vec<(String, Decimal)>> {
         if self
             .nutrients
             .iter()
@@ -269,11 +287,16 @@ impl Form {
         if unique_by(&entered, |r| r.key.clone()).len() < entered.len() {
             return Err(ctx.t("FoodEditorErrorDuplicateNutrient"));
         }
-        if let Some(code) = CORE
-            .into_iter()
-            .find(|code| !entered.iter().any(|r| r.key == *code))
+        if let Some(code) = required
+            .iter()
+            .find(|code| !entered.iter().any(|r| r.key == **code))
         {
-            return Err(ctx.tf("NutrientMissing", &[&nutrition::label(ctx.lang, code)]));
+            let message = if ctx.native {
+                "NutrientMissing"
+            } else {
+                "FoodEditorErrorNutrientRequired"
+            };
+            return Err(ctx.tf(message, &[&nutrition::label(ctx.lang, code)]));
         }
         entered
             .into_iter()
@@ -332,8 +355,13 @@ impl Form {
     }
 
     fn food(&self, ctx: &Ctx, expected: Option<String>) -> Checked<FoodWrite> {
-        let name = self.checked_name(ctx)?;
-        let nutrients = self.checked_nutrients(ctx)?;
+        let (missing_name, required): (_, &[&str]) = if ctx.native {
+            ("FoodEditorErrorFoodNameRequired", &CORE)
+        } else {
+            ("CustomFoodNameRequired", &[])
+        };
+        let name = self.checked_name(ctx, missing_name)?;
+        let nutrients = self.checked_nutrients(ctx, required)?;
         let servings = self.checked_servings(ctx)?;
         let portion = self.checked_portion(ctx, &servings)?;
         Ok(self.write(name, nutrients, servings, portion, expected))
@@ -386,8 +414,8 @@ impl LogFields {
     /// per 100 g values a food stores.
     fn kept_food(&self, ctx: &Ctx, form: &Form) -> Checked<FoodWrite> {
         let (_, quantity, amount) = self.checked(ctx)?;
-        let name = form.checked_name(ctx)?;
-        let nutrients = form.checked_nutrients(ctx)?;
+        let name = form.checked_name(ctx, "FoodEditorErrorFoodNameRequired")?;
+        let nutrients = form.checked_nutrients(ctx, &CORE)?;
         let mut servings = form.checked_servings(ctx)?;
         // An amount in grams, or in a serving with a known weight, already says it.
         let known = nutrition::mass_grams(&quantity.unit)
@@ -440,10 +468,11 @@ impl LogFields {
 
     fn ad_hoc(&self, ctx: &Ctx, form: &Form) -> Checked<NewAdHocLog> {
         let (log_date, quantity, _) = self.checked(ctx)?;
-        let nutrients = form.checked_nutrients(ctx)?;
+        let name = form.checked_name(ctx, "FoodEditorErrorFoodNameRequired")?;
+        let nutrients = form.checked_nutrients(ctx, &CORE)?;
         Ok(NewAdHocLog {
             log_date,
-            name: form.checked_name(ctx)?,
+            name,
             brand: non_blank(&form.brand),
             quantity,
             nutrients: nutrients
@@ -486,8 +515,8 @@ impl Model {
         }
     }
 
-    pub fn create() -> Self {
-        Self::with(Mode::Create, Form::blank(), true)
+    pub fn create(native: bool) -> Self {
+        Self::with(Mode::Create, Form::new_food(native), true)
     }
 
     pub fn edit(id: String) -> Self {
@@ -533,7 +562,7 @@ impl Model {
             ctx.need_food(id.clone());
             if let Some(food) = ctx.store.foods.get(id) {
                 *updated_at = food.updated_at.clone();
-                self.form = Form::of(food);
+                self.form = Form::of(food, ctx.native);
                 self.loaded = true;
             }
         }
@@ -783,17 +812,37 @@ impl Model {
         };
         let mut catalog: Vec<&NutrientDef> =
             ctx.store.nutrients.get(&()).into_iter().flatten().collect();
-        catalog.sort_by_key(|d| nutrition::rank(&d.code));
+        if ctx.native {
+            catalog.sort_by_key(|d| nutrition::rank(&d.code));
+        }
+        let name = |code: &str| {
+            let server_name = catalog.iter().find(|d| d.code == code);
+            nutrition::name(ctx, code, server_name.map_or("", |d| &d.name))
+        };
+        let unit_label = |code: String| {
+            let known = unit_choices(&units, "")
+                .into_iter()
+                .find(|u| u.code == code);
+            let label = known.filter(|_| !ctx.native).map(|u| u.label);
+            (code.clone(), label.unwrap_or(code))
+        };
         let default_units = [
             ("".to_owned(), ctx.t("FoodEditorNoDefault")),
-            ("g".to_owned(), "g".to_owned()),
+            (
+                "g".to_owned(),
+                if ctx.native {
+                    "g".to_owned()
+                } else {
+                    ctx.t("FoodEditorGrams")
+                },
+            ),
         ]
         .into_iter()
         .chain(
             form.servings
                 .iter()
                 .filter_map(|s| non_blank(&s.key))
-                .map(|u| (u.clone(), u)),
+                .map(unit_label),
         )
         .map(|(code, label)| Choice { code, label });
         View {
@@ -817,20 +866,14 @@ impl Model {
             nutrients: form
                 .nutrients
                 .iter()
-                .map(|r| {
-                    row(
-                        r,
-                        nutrition::label(ctx.lang, &r.key),
-                        nutrient_unit(&ctx.store.nutrients, &r.key),
-                    )
-                })
+                .map(|r| row(r, name(&r.key), nutrient_unit(&ctx.store.nutrients, &r.key)))
                 .collect(),
             nutrient_choices: catalog
-                .into_iter()
+                .iter()
                 .filter(|d| !form.nutrients.iter().any(|r| r.key == d.code))
                 .map(|d| Choice {
                     code: d.code.clone(),
-                    label: nutrition::label(ctx.lang, &d.code),
+                    label: name(&d.code),
                 })
                 .collect(),
             servings: form
@@ -840,6 +883,14 @@ impl Model {
                 .collect(),
             units: unit_choices(&units, ""),
             barcode: form.barcode.clone(),
+            catalog_problem: [
+                ctx.store.nutrients.load(&()).error(),
+                ctx.store.units.load(&()).error(),
+            ]
+            .into_iter()
+            .flatten()
+            .next()
+            .map(|error| ctx.problem(error)),
             log: match &self.mode {
                 Mode::Log(log) => Some(LogView {
                     date: log.date.clone(),

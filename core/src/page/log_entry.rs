@@ -5,7 +5,7 @@ use crate::{
     ctx::{Ctx, Status},
     date::LocalDate,
     model::*,
-    nutrition::{self, Quantity},
+    nutrition::{self, Macro, Quantity, Totals},
     route::Route,
     text::non_blank,
 };
@@ -51,6 +51,8 @@ pub struct LogEntryView {
     pub name: String,
     pub detail: String,
     pub brand: Option<String>,
+    pub dominant: Option<Macro>,
+    pub changed: bool,
     pub date: String,
     pub deleting: bool,
     pub form: Option<FormView>,
@@ -103,10 +105,11 @@ impl Model {
             return Cmd::done();
         };
         self.form = form_of(&log);
+        let slot = log.meal_slot.filter(|_| !ctx.native);
         let request = log
             .item
             .item_ref()
-            .map(|item| last_used(ctx, item, log.log_date, None, Event::LastUsed));
+            .map(|item| last_used(ctx, item, log.log_date, slot, Event::LastUsed));
         self.opened = Some(log);
         request.unwrap_or_else(Cmd::done)
     }
@@ -146,7 +149,13 @@ impl Model {
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Saved(Ok(log)) => {
                 ctx.store.log_saved(&log);
-                self.finish(ctx, log.log_date);
+                if ctx.native {
+                    self.finish(ctx, log.log_date);
+                } else {
+                    self.form = form_of(&log);
+                    self.conflict = false;
+                    self.opened = Some(log);
+                }
             }
             Event::Deleted(reply) if !matches!(&reply, Err(e) if e.status() != Some(404)) => {
                 let date = log.log_date;
@@ -171,6 +180,12 @@ impl Model {
         self.opened.as_ref().map(form_of).is_some_and(differs)
     }
 
+    fn same_amount(&self, log: &FoodLog) -> bool {
+        let amount = |q: &Quantity| crate::amount::parse(&q.amount);
+        self.form.quantity.unit == log.quantity.unit
+            && amount(&self.form.quantity) == amount(&log.quantity)
+    }
+
     fn finish(&mut self, ctx: &mut Ctx, date: LocalDate) {
         ctx.replace(Route::Diary {
             date: Some(date),
@@ -181,11 +196,19 @@ impl Model {
     pub fn view(&self, ctx: &Ctx) -> View {
         let product = self.product(ctx);
         let log = self.opened.as_ref();
-        // The snapshot is what was eaten, so a new amount scales it. Only a unit it can't convert
-        // needs the food's current nutrients.
         let nutrients = log.and_then(|log| {
-            nutrition::rescale(&log.quantity, &self.form.quantity, &log.nutrients)
-                .or_else(|| food_nutrients(product?, &self.form.quantity))
+            let scaled = || nutrition::rescale(&log.quantity, &self.form.quantity, &log.nutrients);
+            let current = || food_nutrients(product?, &self.form.quantity);
+            if ctx.native {
+                // The snapshot is what was eaten, so a new amount scales it. Only a unit it can't
+                // convert needs the food's current nutrients.
+                scaled().or_else(current)
+            } else if self.same_amount(log) {
+                Some(log.nutrients.clone())
+            } else {
+                // The server saves a new amount with the food's current nutrients.
+                current().or_else(scaled)
+            }
         });
         let units = match log.map(|l| &l.item) {
             Some(LogItem::AdHoc { .. }) => ctx
@@ -221,6 +244,8 @@ impl Model {
                 })
                 .unwrap_or_default(),
             brand: log.and_then(|l| l.item.brand()),
+            dominant: log.and_then(|l| Totals::of([l.nutrients.as_slice()]).dominant()),
+            changed: self.is_dirty(),
             date: log.map(|l| l.log_date.to_string()).unwrap_or_default(),
             deleting: self.deleting,
             form: log.map(|_| {

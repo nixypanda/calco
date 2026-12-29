@@ -214,6 +214,10 @@ fn every_translation_key_in_the_sources_exists() {
         "VitaminB12",
         "Sodium",
         "Default",
+        // Types named in the Elm generator.
+        "KeyScope",
+        "MealSlot",
+        "ViewModel",
     ];
     let missing: Vec<_> = keys
         .iter()
@@ -252,5 +256,19 @@ proptest! {
         let _ = amount::parse_input(&raw, MAX_QUANTITY);
         let _ = Route::parse(&raw);
         let _ = amount::stored(&raw);
+    }
+}
+
+#[test]
+fn a_nutrient_without_a_translation_is_named_after_its_code() {
+    for (code, name) in [
+        ("RIBOFLAVIN_MG", "Riboflavin (mg)"),
+        ("PANTOTHENIC_ACID_UG", "Pantothenic Acid (ug)"),
+        ("OMEGA_3", "Omega 3"),
+    ] {
+        assert_eq!(
+            calco_core::nutrition::label(calco_core::i18n::Language::English, code),
+            name
+        );
     }
 }

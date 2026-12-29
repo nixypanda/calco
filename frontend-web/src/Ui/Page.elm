@@ -14,7 +14,7 @@ import Element.Border as Border
 import Element.Font as Font
 import Html.Attributes
 import Ui.Button as Button
-import Ui.Common exposing (isSmall, minWidthZero, testId, uiClass)
+import Ui.Common exposing (isSmall, minWidthZero, stableColumn, testId, uiClass)
 import Ui.DesignTokens
     exposing
         ( minimumTargetSize
@@ -46,7 +46,7 @@ the gutter is applied twice.
 -}
 pageContainer : List (Element msg) -> Element msg
 pageContainer children =
-    Element.column
+    stableColumn
         [ Element.centerX
         , Element.width (Element.fill |> Element.maximum 960)
         , Element.spacing space16

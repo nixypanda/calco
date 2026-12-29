@@ -217,6 +217,8 @@ pub enum SearchBody {
         scanner: Scanner,
         looking_up: bool,
         message: Option<String>,
+        not_found: bool,
+        problem: Option<Problem>,
     },
 }
 pub type Body = SearchBody;
@@ -257,6 +259,8 @@ pub struct ResultView {
     pub detail: String,
     pub brand: Option<String>,
     pub categories: Option<String>,
+    pub tags: Vec<String>,
+    pub barcode: Option<String>,
     pub ingredients: Option<String>,
     pub last_quantity: Option<String>,
     pub kcal: Option<String>,
@@ -271,11 +275,11 @@ fn item_key(item: &LogItem) -> Option<String> {
 }
 
 impl Model {
-    pub fn new(date: Option<LocalDate>, slot: Option<MealSlot>) -> Self {
+    pub fn new(date: Option<LocalDate>, slot: Option<MealSlot>, native: bool) -> Self {
         Self {
             date,
             slot,
-            scope: Scope::All,
+            scope: if native { Scope::All } else { Scope::History },
             search: SearchBox::default(),
             results: Results::Idle,
             barcode: String::new(),
@@ -630,7 +634,13 @@ impl Model {
                 Some(Err(e)) => Some(e.text(ctx.lang)),
                 _ => None,
             };
+            let not_found = matches!(&self.lookup, Some(Err(e)) if e.status() == Some(404));
             return Body::Barcode {
+                not_found,
+                problem: match &self.lookup {
+                    Some(Err(e)) if !not_found => Some(ctx.problem(e)),
+                    _ => None,
+                },
                 code: self.barcode.clone(),
                 scanner: self.scanner.clone(),
                 looking_up: self.looking_up,
@@ -747,6 +757,8 @@ pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
             ]),
             brand: product.brand.as_deref().and_then(non_blank),
             categories: non_blank(&product.categories.join(", ")),
+            tags: product.categories.clone(),
+            barcode: product.barcode.clone(),
             ingredients: None,
             last_quantity: used(last_used),
             kcal: per_100g(&product.nutrition_summary.per_100g),
@@ -762,6 +774,8 @@ pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
             ]),
             brand: None,
             categories: None,
+            tags: Vec::new(),
+            barcode: None,
             ingredients: Some(ctx.tf("MealComponentsCount", &[&meal.component_count.to_string()])),
             last_quantity: used(last_used),
             kcal: meal

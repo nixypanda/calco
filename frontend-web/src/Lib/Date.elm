@@ -3,10 +3,7 @@ module Lib.Date exposing
     , addDays
     , clampTo
     , compare
-    , decoder
-    , display
     , displayTimestamp
-    , equals
     , format
     , fromParts
     , fromPosix
@@ -16,7 +13,6 @@ module Lib.Date exposing
 
 import Char
 import I18n
-import Json.Decode as Decode exposing (Decoder)
 import Time
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
@@ -43,20 +39,6 @@ fromString raw =
 
         _ ->
             Nothing
-
-
-decoder : Decoder LocalDate
-decoder =
-    Decode.string
-        |> Decode.andThen
-            (\raw ->
-                case fromString raw of
-                    Just date ->
-                        Decode.succeed date
-
-                    Nothing ->
-                        Decode.fail ("Invalid local date: " ++ raw)
-            )
 
 
 fromParts : Int -> Int -> Int -> Maybe LocalDate
@@ -116,11 +98,6 @@ addDays offset date =
 compare : LocalDate -> LocalDate -> Order
 compare (LocalDate left) (LocalDate right) =
     Basics.compare ( left.year, left.month, left.day ) ( right.year, right.month, right.day )
-
-
-equals : LocalDate -> LocalDate -> Bool
-equals left right =
-    compare left right == EQ
 
 
 clampTo : LocalDate -> LocalDate -> LocalDate

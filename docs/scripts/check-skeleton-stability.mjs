@@ -28,8 +28,8 @@
 // A clean database still needs either seed data or the fixture-id overrides
 // above for custom-food-edit, meal-edit, food-show, food-log and meal-show.
 // Required MVP
-// cases (bootstrap-auth, diary-date-gate, diary, goals, diary-settings,
-// api-keys, admin-boot, calendar, calendar-date-gate, transition-scroll) do not
+// cases (bootstrap-auth, diary, goals, diary-settings,
+// api-keys, admin-boot, calendar, transition-scroll) do not
 // depend on those ids. The api-keys case creates one uniquely named layout-user key before the
 // case and deletes it in a finally step.
 //
@@ -73,7 +73,6 @@ const XYW = ["x", "y", "width"];
 const XYWH = ["x", "y", "width", "height"];
 const ALL_CASE_NAMES = [
   "bootstrap-auth",
-  "diary-date-gate",
   "diary",
   "goals",
   "diary-settings",
@@ -93,7 +92,6 @@ const ALL_CASE_NAMES = [
   "search",
   "search-recents",
   "calendar",
-  "calendar-date-gate",
   "transition-scroll",
 ];
 
@@ -916,7 +914,7 @@ function buildCases(layoutDate, discovered) {
       paneRole: null,
       path: () => "/home",
       hold: [
-        { name: "auth-session", pattern: "*/api/auth/session", required: true },
+        { name: "auth-session", pattern: "*/api/auth/session", required: false },
         { name: "bootstrap-status", pattern: "*/api/auth/bootstrap/status", required: true },
       ],
       fixed: {
@@ -929,27 +927,6 @@ function buildCases(layoutDate, discovered) {
       anchors: [],
       nav: "bootstrap",
       loadedSelector: '[data-testid="page-content"]',
-    },
-    {
-      name: "diary-date-gate",
-      kind: "skeleton",
-      required: true,
-      authRole: "layout",
-      paneRole: "main",
-      path: () => `/home?date=${date}&holdLocalCtx=1`,
-      hold: diaryHolds,
-      dateGate: true,
-      fixed: diaryFixed,
-      anchors: [{ key: "slotCards", label: "first meal-slot card" }],
-      heightChecks: [
-        {
-          key: "mediaHeaders",
-          label: "first meal-slot media header",
-          expected: 118,
-        },
-      ],
-      nav: "present",
-      loadedSelector: '[data-testid="diary-date-card"]',
     },
     {
       name: "diary",
@@ -1364,7 +1341,7 @@ function buildCases(layoutDate, discovered) {
               required: true,
             },
             { name: "units", pattern: "*/api/units", required: true },
-            { name: "last-used", pattern: "*/api/logs/last-used", required: true },
+            { name: "last-used", pattern: "*/api/logs/last-used", required: false },
           ]
         : [],
       fixed: {
@@ -1491,7 +1468,7 @@ function buildCases(layoutDate, discovered) {
             {
               name: "meal-nutrients",
               pattern: `*/api/meals/${discovered.mealId}/nutrients?*`,
-              required: true,
+              required: false,
             },
             { name: "units", pattern: "*/api/units", required: true },
           ]
@@ -1691,7 +1668,7 @@ function buildCases(layoutDate, discovered) {
         },
         {
           name: "foods-search",
-          pattern: "*/api/foods/search?*",
+          pattern: "*/api/log-items/search?*",
           required: false,
         },
       ],
@@ -1768,24 +1745,6 @@ function buildCases(layoutDate, discovered) {
       paneRole: "main",
       path: () => "/calendar",
       hold: [{ name: "calendar-summary", pattern: "*/api/logs/summary?*", required: true }],
-      fixed: calendarFixed,
-      anchors: [{ key: "weekdayRows", label: "calendar weekday row" }],
-      nav: "present",
-      loadedSelector: '[data-testid="calendar-grid"]',
-    },
-    {
-      // An invalid month exercises `Page.calendarPlan`'s validMonth
-      // normalization and the generic period=None, rows=5 boot shell. The
-      // loaded page falls back to the current month, so month/row count is
-      // deliberately variable across states.
-      name: "calendar-date-gate",
-      kind: "skeleton",
-      required: true,
-      authRole: "layout",
-      paneRole: "main",
-      path: () => "/calendar?month=garbage&holdLocalCtx=1",
-      hold: [{ name: "calendar-summary", pattern: "*/api/logs/summary?*", required: true }],
-      dateGate: true,
       fixed: calendarFixed,
       anchors: [{ key: "weekdayRows", label: "calendar weekday row" }],
       nav: "present",
@@ -2647,19 +2606,17 @@ function assertCalendarStability(caseDef, loading, loaded, assertions) {
       1,
       ["y", "height"],
     );
-    if (!caseDef.dateGate) {
-      record(assertions, {
-        name: `calendar[${index}] row count stable`,
-        passed:
-          loadingCalendars[index].rowCount === loadedCalendars[index].rowCount,
-        expected: loadingCalendars[index].rowCount,
-        actual: loadedCalendars[index].rowCount,
-        tolerance: 0,
-        message:
-          `calendar[${index}] row count changed from ` +
-          `${loadingCalendars[index].rowCount} to ${loadedCalendars[index].rowCount}`,
-      });
-    }
+    record(assertions, {
+      name: `calendar[${index}] row count stable`,
+      passed:
+        loadingCalendars[index].rowCount === loadedCalendars[index].rowCount,
+      expected: loadingCalendars[index].rowCount,
+      actual: loadedCalendars[index].rowCount,
+      tolerance: 0,
+      message:
+        `calendar[${index}] row count changed from ` +
+        `${loadingCalendars[index].rowCount} to ${loadedCalendars[index].rowCount}`,
+    });
   }
 }
 
@@ -2901,43 +2858,19 @@ async function runSkeletonCase(context, caseDef, partial) {
 
   await navigateFresh(client, url, network);
 
-  if (caseDef.dateGate) {
-    // Auth resolves normally; the date gate is held by the dev-only seam, so
-    // there are no route-data requests to pause before the seam is released.
-    await settleNetwork(network);
-    await waitForScopedSkeleton(client, null);
-    await ensureSkeletonStillPresent(client, null);
-
-    partial.captures.loading = await captureState(client);
-    partial.images.loading = await screenshot(client);
-
-    const seamAvailable = await evaluate(
-      client,
-      "typeof window.__calcoSendLocalCtx === 'function'",
-    );
-    if (!seamAvailable) {
-      throw new Error(
-        "Date-gate seam is unavailable. The dev server must expose " +
-          "window.__calcoSendLocalCtx for /home?...&holdLocalCtx=1.",
-      );
-    }
-    await evaluate(client, "window.__calcoSendLocalCtx()");
-    await interceptor.waitForRequired();
-  } else {
-    await interceptor.waitForRequired();
-    if (caseDef.searchQuery) {
-      await typeSearchQuery(client, caseDef.searchQuery);
-      await interceptor.waitForMatcher(caseDef.searchQueryMatcher ?? "foods-search");
-    }
-    // Wait for the documented final pane count before capturing, so a
-    // date-gated 1→2 pane promotion is not mistaken for a loading jump.
-    await waitForPaneCount(client, caseDef.fixed?.requirePanes ?? 1);
-    await waitForScopedSkeleton(client, caseDef.paneRole);
-    await ensureSkeletonStillPresent(client, caseDef.paneRole);
-
-    partial.captures.loading = await captureState(client);
-    partial.images.loading = await screenshot(client);
+  await interceptor.waitForRequired();
+  if (caseDef.searchQuery) {
+    await typeSearchQuery(client, caseDef.searchQuery);
+    await interceptor.waitForMatcher(caseDef.searchQueryMatcher ?? "foods-search");
   }
+  // Wait for the documented final pane count before capturing, so a
+  // date-gated 1→2 pane promotion is not mistaken for a loading jump.
+  await waitForPaneCount(client, caseDef.fixed?.requirePanes ?? 1);
+  await waitForScopedSkeleton(client, caseDef.paneRole);
+  await ensureSkeletonStillPresent(client, caseDef.paneRole);
+
+  partial.captures.loading = await captureState(client);
+  partial.images.loading = await screenshot(client);
 
   await interceptor.releaseAll();
   await settleNetwork(network);

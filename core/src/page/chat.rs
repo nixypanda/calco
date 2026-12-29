@@ -210,11 +210,19 @@ pub struct ChatRowView {
     pub origin: Option<String>,
     pub origin_url: Option<String>,
     pub notes: Vec<String>,
+    /// `notes` again, by kind, for the web's card.
+    pub warnings: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub changed_since_found: Option<String>,
+    /// Whether it changes a food already saved.
+    pub edits_saved_food: bool,
     pub changes: Vec<ChangeView>,
     pub details: Vec<ChangeView>,
     pub nutrients: Vec<NutrientView>,
     pub expanded: bool,
     pub state: SaveState,
+    /// The server may have it after all.
+    pub uncertain: bool,
     pub message: Option<String>,
 }
 pub type RowView = ChatRowView;
@@ -904,7 +912,7 @@ impl Model {
         let total = Totals::of(logs.iter().map(|(_, l)| l.nutrients.as_slice()));
         CardView {
             groups,
-            total_kcal: (logs.len() > 1).then(|| kcal(ctx, &total)),
+            total_kcal: (logs.len() > usize::from(ctx.native)).then(|| kcal(ctx, &total)),
             saved_count: ctx.tf(
                 "ChatSavedCount",
                 &[&saved.to_string(), &self.card.len().to_string()],
@@ -975,10 +983,15 @@ impl Model {
             origin: None,
             origin_url: None,
             notes: Vec::new(),
+            warnings: Vec::new(),
+            assumptions: Vec::new(),
+            changed_since_found: None,
+            edits_saved_food: false,
             changes: Vec::new(),
             details: Vec::new(),
             nutrients: Vec::new(),
             state,
+            uncertain: matches!(row.save, Save::Uncertain(_)),
             message,
         };
         match &row.item {
@@ -1001,6 +1014,7 @@ impl Model {
                     }
                 },
                 notes: log.assumptions.clone(),
+                assumptions: log.assumptions.clone(),
                 nutrients: shown(&log.nutrients),
                 ..base
             },
@@ -1016,17 +1030,24 @@ impl Model {
                     })
                     .collect();
                 let origin = food.origin();
-                let mut notes: Vec<String> =
+                let warnings: Vec<String> =
                     food.warnings().into_iter().map(|key| ctx.t(key)).collect();
-                notes.extend(food.assumptions.iter().cloned());
+                let mut changed_since_found = None;
                 if !food.changed_codes.is_empty() && matches!(origin, Origin::Online { .. }) {
                     let codes: Vec<String> = food
                         .changed_codes
                         .iter()
                         .map(|c| nutrition::label(ctx.lang, c))
                         .collect();
-                    notes.push(ctx.tf("ChatChangedSinceFound", &[&codes.join(", ")]));
+                    changed_since_found =
+                        Some(ctx.tf("ChatChangedSinceFound", &[&codes.join(", ")]));
                 }
+                let notes = warnings
+                    .iter()
+                    .chain(&food.assumptions)
+                    .chain(&changed_since_found)
+                    .cloned()
+                    .collect();
                 RowView {
                     brand: food.draft.brand.clone(),
                     quantity: ctx.t("ChatPer100g"),
@@ -1038,6 +1059,10 @@ impl Model {
                         None
                     },
                     notes,
+                    warnings,
+                    assumptions: food.assumptions.clone(),
+                    changed_since_found,
+                    edits_saved_food: food.edits.is_some(),
                     changes: food
                         .changes()
                         .into_iter()

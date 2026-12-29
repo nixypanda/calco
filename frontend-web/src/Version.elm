@@ -7,19 +7,19 @@ module Version exposing
     , update
     )
 
-import Api.Client as Client
 import Browser.Events
+import Http
 import Json.Decode as Decode
 import Task
 import Time
 
 
 type alias Model =
-    { currentVersion : Maybe String, updateAvailable : Bool, versionError : Maybe Client.ApiError }
+    { currentVersion : Maybe String, updateAvailable : Bool }
 
 
 type Msg
-    = GotVersionCheck (Result Client.ApiError String)
+    = GotVersionCheck (Result Http.Error String)
     | GotVersionCheckTime Time.Posix
     | CheckForUpdate
     | ReloadPageRequested
@@ -33,7 +33,7 @@ type OutMsg
 
 init : ( Model, Cmd Msg )
 init =
-    ( { currentVersion = Nothing, updateAvailable = False, versionError = Nothing }
+    ( { currentVersion = Nothing, updateAvailable = False }
     , Task.perform GotVersionCheckTime Time.now
     )
 
@@ -57,17 +57,13 @@ update msg model =
                     ( { model
                         | currentVersion = Just version
                         , updateAvailable = isNew && model.currentVersion /= Nothing
-                        , versionError = Nothing
                       }
                     , Cmd.none
                     , NoOutMsg
                     )
 
-                Err error ->
-                    ( { model | versionError = Just error }
-                    , Cmd.none
-                    , NoOutMsg
-                    )
+                Err _ ->
+                    ( model, Cmd.none, NoOutMsg )
 
         GotVersionCheckTime posix ->
             ( model, fetchVersion (Time.posixToMillis posix), NoOutMsg )
@@ -97,7 +93,10 @@ subscriptions =
 
 fetchVersion : Int -> Cmd Msg
 fetchVersion timestamp =
-    Client.get ("/version.json?v=" ++ String.fromInt timestamp) versionDecoder GotVersionCheck
+    Http.get
+        { url = "/version.json?v=" ++ String.fromInt timestamp
+        , expect = Http.expectJson GotVersionCheck versionDecoder
+        }
 
 
 versionDecoder : Decode.Decoder String

@@ -32,6 +32,7 @@ pub type Event = DetailsEvent;
 pub struct DetailsView {
     pub status: Status,
     pub title: String,
+    pub date: String,
     pub can_go_next: bool,
     pub included: String,
     pub notices: Vec<String>,
@@ -55,12 +56,17 @@ pub struct DetailsNutrientView {
     pub code: String,
     pub label: String,
     pub amount: String,
+    /// Without the reference.
+    pub known: String,
     pub unit: String,
     pub summary: String,
     pub coverage: Option<String>,
+    pub is_partial: bool,
     pub progress: Option<f64>,
     pub is_danger: bool,
     pub is_good: bool,
+    /// What is known already meets the reference, whatever is missing.
+    pub reached: bool,
     pub advice: Option<String>,
 }
 pub type NutrientView = DetailsNutrientView;
@@ -172,6 +178,7 @@ impl Model {
             } else {
                 self.date.long(ctx.lang)
             },
+            date: self.date.display(ctx.lang),
             can_go_next: self.date < ctx.today,
             included: if status == Status::Ready {
                 included
@@ -229,20 +236,23 @@ impl Model {
             .known_amount
             .zip(n.reference_amount)
             .filter(|_| n.guidance_kind != Guidance::Informational);
+        let reached = matches!(
+            n.status,
+            NutrientStatus::MetReference | NutrientStatus::WithinLimit
+        );
         NutrientView {
             code: n.code.clone(),
-            label: nutrition::label(ctx.lang, &n.code),
+            label: nutrition::name(ctx, &n.code, &n.name),
             amount: shown,
+            known: known.clone().unwrap_or_else(|| "—".into()),
             unit: n.unit.clone(),
+            is_partial: n.coverage == Coverage::Partial,
             summary: summary(ctx, n, known),
             coverage: coverage.map(|key| ctx.t(key)),
             progress: progress.map(|(a, r)| amount::fraction(a, r)),
             is_danger: n.status == NutrientStatus::OverLimit,
-            is_good: n.coverage == Coverage::Complete
-                && matches!(
-                    n.status,
-                    NutrientStatus::MetReference | NutrientStatus::WithinLimit
-                ),
+            is_good: n.coverage == Coverage::Complete && reached,
+            reached,
             advice: self
                 .open
                 .contains(&n.code)

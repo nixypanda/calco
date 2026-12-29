@@ -5,8 +5,9 @@ use crate::{
     ctx::{Ctx, Status},
     date::LocalDate,
     model::*,
-    nutrition::Quantity,
+    nutrition::{Macro, Quantity, Totals},
     route::Route,
+    store::per_100g,
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,11 @@ pub struct FoodView {
     pub status: Status,
     pub name: String,
     pub detail: String,
+    pub brand: Option<String>,
+    /// Of the food itself, whatever amount is typed.
+    pub dominant: Option<Macro>,
     pub date: String,
+    pub day: String,
     pub servings: Vec<ServingView>,
     pub note: Option<String>,
     pub form: Option<FormView>,
@@ -127,9 +132,16 @@ impl Model {
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Logged(Ok(log)) => {
                 ctx.store.log_saved(&log);
-                ctx.replace(Route::Diary {
-                    date: Some(log.log_date),
-                    calendar: None,
+                ctx.replace(if ctx.native {
+                    Route::Diary {
+                        date: Some(log.log_date),
+                        calendar: None,
+                    }
+                } else {
+                    Route::Search {
+                        date: self.date,
+                        slot: self.slot,
+                    }
                 });
             }
             Event::Logged(Err(error)) => form.fail(ctx.failed_create(error)),
@@ -154,6 +166,13 @@ impl Model {
             status,
             name: food.map(|f| f.name.clone()).unwrap_or_default(),
             detail: crate::text::dot_separated(food.map(|f| f.brand.clone())),
+            brand: food.and_then(|f| f.brand.clone()),
+            dominant: food.and_then(|f| Totals::of([per_100g(f).as_slice()]).dominant()),
+            day: if self.date(ctx) == ctx.today {
+                ctx.t("DiaryToday")
+            } else {
+                self.date(ctx).display(ctx.lang)
+            },
             date: self.date(ctx).to_string(),
             servings: serving_views(food),
             note: self.note.clone(),

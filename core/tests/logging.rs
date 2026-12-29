@@ -100,7 +100,10 @@ fn a_food_is_logged_once_with_the_amount_as_typed() {
             json!({ "log_date": "2026-03-09" }),
         ),
     );
-    assert_eq!(shell.paths(), ["/home?date=2026-03-09"]);
+    assert_eq!(
+        shell.paths().last().map(String::as_str),
+        Some("/search?date=2026-03-09&meal_slot=lunch")
+    );
 }
 
 #[test]
@@ -163,13 +166,40 @@ fn editing_only_the_notes_keeps_the_exact_amount_and_version() {
 }
 
 #[test]
-fn an_edited_log_scales_what_was_eaten_not_the_food_of_today() {
+fn on_the_web_a_saved_log_stays_open_ready_for_another_edit() {
     let mut shell = entry(log("a", "lunch", "200", "5"));
+    edit(&mut shell, FormEvent::Amount("75".into()));
+    shell.page(PageEvent::LogEntry(log_entry::Event::Submit));
+    let saved = json!({ "quantity": { "amount": "75", "unit": "g" }, "updated_at": "v2" });
+    shell.reply(
+        "PUT /api/logs/a",
+        with(log("a", "lunch", "150", "4"), saved),
+    );
+    assert!(!shell.view().panes.last().expect("a pane").dirty);
+    shell.page(PageEvent::LogEntry(log_entry::Event::Submit));
+    assert_eq!(shell.body("PUT /api/logs/a")["expected_updated_at"], "v2");
+}
+
+#[test]
+fn an_edited_log_scales_what_was_eaten_not_the_food_of_today() {
+    let mut shell = Shell::open_native("/logs/a", |s| {
+        s.serve("GET /api/logs/a", log("a", "lunch", "200", "5"));
+        s.serve("GET /api/foods/oats", food("oats"));
+    });
     let kcal = |shell: &Shell| shown!(shell, LogEntry).nutrition.map(|n| n.kcal);
     edit(&mut shell, FormEvent::Amount("100".into()));
     assert_eq!(kcal(&shell).as_deref(), Some("400 kcal"));
     edit(&mut shell, FormEvent::Quantity(Quantity::new("1", "cup")));
     assert_eq!(kcal(&shell).as_deref(), Some("152 kcal"));
+}
+
+#[test]
+fn on_the_web_a_new_amount_previews_the_food_of_today_as_the_server_will_save_it() {
+    let mut shell = entry(log("a", "lunch", "200", "5"));
+    let kcal = |shell: &Shell| shown!(shell, LogEntry).nutrition.map(|n| n.kcal);
+    assert_eq!(kcal(&shell).as_deref(), Some("200 kcal"));
+    edit(&mut shell, FormEvent::Amount("100".into()));
+    assert_eq!(kcal(&shell).as_deref(), Some("380 kcal"));
 }
 
 #[test]
@@ -234,7 +264,7 @@ fn results(shell: &Shell) -> (Vec<String>, bool, Option<String>) {
 
 #[test]
 fn typing_searches_once_it_pauses_and_only_the_newest_answer_counts() {
-    let mut shell = Shell::open("/search");
+    let mut shell = Shell::open_native("/search", |_| {});
     for text in ["o", "oa", " oats "] {
         act(&mut shell, Event::Query(text.into()));
     }
@@ -263,7 +293,7 @@ fn typing_searches_once_it_pauses_and_only_the_newest_answer_counts() {
 
 #[test]
 fn more_results_append_once_and_a_failed_page_can_be_retried() {
-    let mut shell = Shell::open("/search");
+    let mut shell = Shell::open_native("/search", |_| {});
     act(&mut shell, Event::Query("oats".into()));
     act(&mut shell, Event::Submit);
     shell.reply(

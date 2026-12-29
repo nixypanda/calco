@@ -6,7 +6,7 @@ layout, real Tab traversal and focus rings stay in the manual checklist.
 -}
 
 import Chrome as ChromeState
-import Data.Auth as Auth exposing (Session(..))
+import Data.Account exposing (Account)
 import Data.MealSlot as MealSlot
 import Data.Route exposing (Route(..))
 import Element exposing (Device)
@@ -1084,7 +1084,7 @@ frameFor model =
 
 
 frameForSession :
-    Session
+    Maybe Account
     -> Route
     -> ChromeState.Model
     -> Query.Single ChromeState.Msg
@@ -1094,7 +1094,7 @@ frameForSession session route model =
 
 frameAt :
     Device
-    -> Session
+    -> Maybe Account
     -> Route
     -> ChromeState.Model
     -> Query.Single ChromeState.Msg
@@ -1116,7 +1116,7 @@ frameAt device session route model =
         |> Query.fromHtml
 
 
-topbarAt : Device -> Session -> Route -> Query.Single ChromeState.Msg
+topbarAt : Device -> Maybe Account -> Route -> Query.Single ChromeState.Msg
 topbarAt device session route =
     topbarMessages (envFor device) session route
 
@@ -1126,17 +1126,17 @@ topbarForPreference preference =
     topbarMessages (envForThemePreferenceOn tabletDevice preference) user Library
 
 
-topbarMessages : Env -> Session -> Route -> Query.Single ChromeState.Msg
+topbarMessages : Env -> Maybe Account -> Route -> Query.Single ChromeState.Msg
 topbarMessages =
     topbarWithThemeMenu False
 
 
-topbarMenuMessages : Env -> Session -> Route -> Query.Single ChromeState.Msg
+topbarMenuMessages : Env -> Maybe Account -> Route -> Query.Single ChromeState.Msg
 topbarMenuMessages =
     topbarWithThemeMenu True
 
 
-topbarWithThemeMenu : Bool -> Env -> Session -> Route -> Query.Single ChromeState.Msg
+topbarWithThemeMenu : Bool -> Env -> Maybe Account -> Route -> Query.Single ChromeState.Msg
 topbarWithThemeMenu themeMenuOpen currentEnv session route =
     Chrome.topBarView
         currentEnv
@@ -1156,7 +1156,7 @@ topbarWithThemeMenu themeMenuOpen currentEnv session route =
         |> Query.fromHtml
 
 
-topbarRoutes : Device -> Session -> Route -> Query.Single Route
+topbarRoutes : Device -> Maybe Account -> Route -> Query.Single Route
 topbarRoutes device session route =
     Chrome.topBarView
         (envFor device)
@@ -1433,16 +1433,16 @@ tabletDevice =
     { class = Element.Tablet, orientation = Element.Portrait }
 
 
-user : Session
+user : Maybe Account
 user =
-    Authenticated { id = "1", username = "user", role = Auth.User }
+    Just { username = "user", isAdmin = False }
 
 
-admin : Session
+admin : Maybe Account
 admin =
-    Authenticated { id = "2", username = "admin", role = Auth.Admin }
+    Just { username = "admin", isAdmin = True }
 
 
-anonymous : Session
+anonymous : Maybe Account
 anonymous =
-    Unauthenticated
+    Nothing

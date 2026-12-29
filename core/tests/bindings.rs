@@ -36,3 +36,28 @@ fn every_type_a_shell_sees_has_its_own_name() {
     names.retain(|_, count| *count > 1);
     assert!(names.is_empty(), "{names:?}");
 }
+
+/// The Elm generator can't see serde's renames, so it lists the types that have them.
+#[test]
+fn the_elm_generator_knows_every_enum_that_serde_renames() {
+    let generator = fs::read_to_string("src/bin/elm_typegen.rs").expect("the generator");
+    let listed = generator
+        .lines()
+        .find(|l| l.starts_with("const SNAKE_CASE"))
+        .expect("the list");
+    for path in [
+        "src/model.rs",
+        "src/ctx.rs",
+        "src/amount.rs",
+        "src/nutrition.rs",
+    ] {
+        let source = fs::read_to_string(path).expect("source");
+        for item in source.split("#[derive(Facet").skip(1) {
+            let head = item.split_once('{').map_or(item, |(head, _)| head);
+            if head.contains("rename_all") && head.contains("pub enum ") {
+                let name = head.split("pub enum ").nth(1).expect("a name").trim();
+                assert!(listed.contains(&format!("\"{name}\"")), "{name} in {path}");
+            }
+        }
+    }
+}

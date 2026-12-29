@@ -81,6 +81,8 @@ pub type Event = DiaryEvent;
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DiaryView {
+    /// The day the page is about, one of `days`.
+    pub date: String,
     pub days: Vec<DayView>,
     pub is_today: bool,
     pub percent: bool,
@@ -92,6 +94,8 @@ pub struct DiaryView {
     /// A change to a row failed, and `RetryRow` tries it again.
     pub row_error: Option<String>,
     pub error: Option<String>,
+    /// The enabled meals did not load. On the web the day still shows what was logged.
+    pub slots_error: Option<String>,
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -107,6 +111,7 @@ pub struct DayView {
     pub date: String,
     pub title: String,
     pub short_title: String,
+    pub long_title: String,
     pub is_today: bool,
     pub status: Status,
     pub summary: Option<SummaryView>,
@@ -184,6 +189,7 @@ pub struct DiaryRowView {
     pub id: String,
     pub name: String,
     pub detail: String,
+    pub quantity: String,
     pub kcal: String,
     pub dominant: Option<Macro>,
     pub busy: bool,
@@ -435,7 +441,13 @@ impl Model {
 
     pub fn view(&self, ctx: &Ctx) -> View {
         let days = [-1, 0, 1].map(|offset| self.date.add_days(offset));
+        let prefs = ctx.store.prefs.load(&());
         View {
+            date: self.date.to_string(),
+            slots_error: match prefs {
+                Load::Failed(error) => Some(error.text(ctx.lang)),
+                _ => None,
+            },
             days: days
                 .into_iter()
                 .filter(|d| *d <= ctx.today || *d == self.date)
@@ -449,7 +461,7 @@ impl Model {
                 .prefs
                 .get(&())
                 .map(|p| p.enabled_meal_slots.as_slice())
-                .unwrap_or(&MealSlot::ALL)
+                .unwrap_or(if ctx.native { &MealSlot::ALL } else { &[] })
                 .iter()
                 .map(|slot| SlotChoice {
                     slot: *slot,
@@ -466,7 +478,10 @@ impl Model {
         let logs = ctx.store.days.load(&date);
         let goal = ctx.store.goals.load(&date);
         let status = match (&logs, &goal) {
-            (Load::Ready(_), Load::Ready(_)) => ctx.status(&ctx.store.prefs.load(&())),
+            (Load::Ready(_), Load::Ready(_)) => match ctx.status(&ctx.store.prefs.load(&())) {
+                Status::Failed(_) if !ctx.native => Status::Ready,
+                status => status,
+            },
             (Load::Failed(e), _) | (_, Load::Failed(e)) => Status::Failed(ctx.problem(e)),
             _ => Status::Loading,
         };
@@ -498,6 +513,7 @@ impl Model {
             date: date.to_string(),
             title,
             short_title: date.short(ctx.lang),
+            long_title: date.long(ctx.lang),
             is_today: date == ctx.today,
             status,
             summary,
@@ -627,6 +643,7 @@ impl Model {
             id: log.id.clone(),
             name: log.item.name().to_owned(),
             detail: crate::text::dot_separated([log.item.brand(), Some(log.quantity.display())]),
+            quantity: log.quantity.display(),
             kcal: ctx.tf("DiaryKcal", &[&amount::whole(totals.kcal)]),
             dominant: totals.dominant(),
             busy: self.busy.iter().any(|(id, _)| *id == log.id),

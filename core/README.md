@@ -2,13 +2,13 @@
 
 What the app does, written once in Rust with [Crux](https://redbadger.github.io/crux/):
 pages, navigation, requests, caching, validation and dynamic text. A shell draws
-the view and carries out the effects it asks for. The iOS app runs on it; the
-Elm web app does not yet.
+the view and carries out the effects it asks for. The iOS app and the Elm web app
+run on it.
 
 ```text
-SwiftUI page --PageEvent--> app.rs --> page/*.rs --> store.rs (server data)
-     ^                                    |
-     +-------------ViewModel--------------+--> effects: HTTP, time, ShellOp
+SwiftUI or Elm page --PageEvent--> app.rs --> page/*.rs --> store.rs (server data)
+     ^                                           |
+     +----------------ViewModel------------------+--> effects: HTTP, time, ShellOp
 ```
 
 - `page/`: one model, `update` and view per page. `route.rs` maps paths to them.
@@ -16,7 +16,8 @@ SwiftUI page --PageEvent--> app.rs --> page/*.rs --> store.rs (server data)
   only pages on screen load.
 - `ctx.rs`: the session, clock and language, and `ShellOp`, the device work a
   shell does (camera, photos, clipboard, widget, scrolling).
-- `ffi.rs`, `src/bin`: the C interface and the Swift type generator.
+- `ffi.rs`, `web.rs`: the C and the JavaScript interface. `src/bin`: the Swift and
+  Elm type generators.
 
 ## Rules
 
@@ -25,13 +26,18 @@ SwiftUI page --PageEvent--> app.rs --> page/*.rs --> store.rs (server data)
   the rest without a warning; `tests/bindings.rs` checks this.
 - SwiftUI fields can write their text back on losing focus, so an event that
   repeats the current value must change nothing.
-- `ctx.native` marks what differs on iOS, such as tabs that keep their place and
-  a day being read again on every visit.
+- `ctx.native` marks what differs on iOS, such as tabs that keep their place, a day
+  being read again on every visit, and where a saved form leads.
+- The Elm generator can't see serde's renames: list a renamed enum in its
+  `SNAKE_CASE`.
+- Keep `wasm-bindgen` in `Cargo.toml` and `wasm-bindgen-cli` in `flake.nix` at the
+  same version.
 
 ## Commands
 
 ```bash
 just test-core
+just build-web-core                    # WebAssembly and Elm types, for the web app
 just build-ios-core                    # the Swift package, for device and simulator
 just build-ios-core --simulator-only
 ```

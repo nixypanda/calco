@@ -8,10 +8,14 @@ publish = false
 crate-type = ["lib", "staticlib"]
 
 [features]
-facet_typegen = ["crux_core/facet_typegen", "crux_http/facet_typegen", "crux_time/facet_typegen"]
+facet_typegen = ["dep:facet_generate", "crux_core/facet_typegen", "crux_http/facet_typegen", "crux_time/facet_typegen"]
 
 [[bin]]
 name = "typegen"
+required-features = ["facet_typegen"]
+
+[[bin]]
+name = "elm_typegen"
 required-features = ["facet_typegen"]
 
 [dependencies]
@@ -19,10 +23,15 @@ crux_core = "0.20.0"
 crux_http = "0.20.1"
 crux_time = "0.18.0"
 facet = "=0.46.5"
+facet_generate = { version = "0.19.1", optional = true }
 rust_decimal = { version = "1.43", features = ["macros", "serde-with-float"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The same version as `wasm-bindgen-cli` in flake.nix.
+wasm-bindgen = "=0.2.130"
 
 [dev-dependencies]
 proptest = "1"

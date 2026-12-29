@@ -5,6 +5,7 @@
   elmPackages,
   nodejs_22,
   git,
+  webCore,
   frontendVersion ? "dev",
 }:
 
@@ -23,6 +24,7 @@ buildNpmPackage {
         "node_modules"
         "dist"
         "elm-stuff"
+        "core"
       ]);
   };
 
@@ -44,6 +46,7 @@ buildNpmPackage {
 
   buildPhase = ''
     runHook preBuild
+    cp -r --no-preserve=mode ${webCore} core
     export CALCO_FRONTEND_VERSION=${lib.escapeShellArg frontendVersion}
     npm run build
     runHook postBuild
@@ -59,7 +62,7 @@ buildNpmPackage {
   dontNpmPrune = true;
 
   meta = {
-    description = "CalCo frontend (Elm + Vite)";
+    description = "CalCo frontend (Elm views on the Rust core, Vite)";
     license = lib.licenses.agpl3Only;
   };
 }

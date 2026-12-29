@@ -1,5 +1,5 @@
 use super::{
-    log_form::{NutritionView, UnitView, amount_error, summary_view, unit_choices},
+    log_form::{NutritionView, UnitView, amount_error, nutrition_view, summary_view, unit_choices},
     meal::{component_name, find, need},
     search::{ResultView, result_view},
 };
@@ -9,8 +9,8 @@ use crate::{
     cache::Load,
     ctx::{Ctx, Status, after},
     model::*,
-    nutrition::{self, Quantity},
-    query::DEBOUNCE_MS,
+    nutrition::{self, Nutrient, Quantity},
+    query::{Completion, DEBOUNCE_MS, SearchBox},
     route::Route,
     text::non_blank,
 };
@@ -34,6 +34,8 @@ pub struct Model {
     busy: bool,
     error: Option<String>,
     conflict: bool,
+    /// The saved recipe per 100 g, which only the web shows.
+    preview: Option<Result<Vec<Nutrient>, String>>,
 }
 
 #[derive(Debug)]
@@ -41,7 +43,7 @@ struct Row {
     key: u32,
     item: Option<(ItemRef, String)>,
     quantity: Quantity,
-    query: String,
+    search: SearchBox,
     results: Option<Result<Vec<SearchItem>, String>>,
     searching: bool,
     ticket: u32,
@@ -73,6 +75,10 @@ pub enum MealEditorEvent {
         id: String,
     },
     ClearPick(u32),
+    Complete {
+        key: u32,
+        completion: String,
+    },
     Submit,
     Reload,
     #[serde(skip)]
@@ -91,6 +97,17 @@ pub enum MealEditorEvent {
     },
     #[serde(skip)]
     #[facet(skip)]
+    Suggested {
+        key: u32,
+        ticket: u32,
+        #[facet(opaque)]
+        reply: Reply<Items<CategorySuggestion>>,
+    },
+    #[serde(skip)]
+    #[facet(skip)]
+    Previewed(#[facet(opaque)] Reply<MealNutrition>),
+    #[serde(skip)]
+    #[facet(skip)]
     Saved(#[facet(opaque)] Reply<Meal>),
 }
 pub type Event = MealEditorEvent;
@@ -107,6 +124,8 @@ pub struct MealEditorView {
     pub rows: Vec<RowView>,
     /// As saved, until an edit makes it out of date.
     pub nutrition: Option<NutritionView>,
+    pub nutrition_loading: bool,
+    pub nutrition_error: Option<String>,
     /// What is wrong with the total as it is now.
     pub total_error: Option<String>,
     pub busy: bool,
@@ -123,9 +142,12 @@ pub struct MealEditorRowView {
     pub unit: String,
     pub units: Vec<UnitView>,
     pub query: String,
+    pub completions: Vec<Completion>,
     pub searching: bool,
     pub results: Vec<ResultView>,
     pub message: Option<String>,
+    /// `message` is an error.
+    pub failed: bool,
     pub can_remove: bool,
 }
 pub type RowView = MealEditorRowView;
@@ -146,6 +168,7 @@ impl Model {
             busy: false,
             error: None,
             conflict: false,
+            preview: None,
         };
         model.add_row(None, Quantity::new("100", "g"));
         model
@@ -157,7 +180,7 @@ impl Model {
             key: self.next_key,
             item,
             quantity,
-            query: String::new(),
+            search: SearchBox::default(),
             results: None,
             searching: false,
             ticket: 0,
@@ -175,7 +198,10 @@ impl Model {
             need(ctx, id);
             if let (Load::Ready(meal), _) = find(ctx, id) {
                 let meal = meal.clone();
+                let preview =
+                    (!ctx.native).then(|| ctx.api.meal_nutrients(id, "100", "g", Event::Previewed));
                 self.fill(meal);
+                return preview.unwrap_or_else(Cmd::done);
             }
         }
         Cmd::done()
@@ -204,10 +230,20 @@ impl Model {
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
+        if let Event::Previewed(reply) = event {
+            self.preview = Some(match reply {
+                Ok(found) => Ok(found.nutrients),
+                Err(error) => Err(ctx.failed(error)),
+            });
+            return Cmd::done();
+        }
         if self.busy && !matches!(event, Event::Saved(_)) {
             return Cmd::done();
         }
-        if !matches!(event, Event::Elapsed { .. } | Event::Found { .. }) {
+        if !matches!(
+            event,
+            Event::Elapsed { .. } | Event::Found { .. } | Event::Suggested { .. }
+        ) {
             self.error = None;
             self.dirty = true;
         }
@@ -233,13 +269,17 @@ impl Model {
                 let Some(row) = self.row(key) else {
                     return Cmd::done();
                 };
+                if !ctx.native {
+                    // One field shows the picked food and searches for another.
+                    row.item = None;
+                }
                 // SwiftUI fields write their text back on losing focus, just before a pick.
-                if row.query == query {
+                if row.search.text == query {
                     return Cmd::done();
                 }
                 let wanted = query.trim().chars().count() >= MIN_QUERY;
-                (row.query, row.results, row.searching, row.ticket) =
-                    (query, None, wanted, next_ticket);
+                row.search.set(query);
+                (row.results, row.searching, row.ticket) = (None, wanted, next_ticket);
                 if wanted {
                     return after(DEBOUNCE_MS, move || Event::Elapsed {
                         key,
@@ -249,13 +289,19 @@ impl Model {
             }
             Event::Elapsed { key, ticket } => {
                 if let Some(row) = self.row(key).filter(|r| r.ticket == ticket) {
-                    return ctx
+                    let search = ctx
                         .api
-                        .search(row.query.trim(), "all", 0, move |reply| Event::Found {
+                        .search(row.search.text.trim(), "all", 0, move |reply| {
+                            Event::Found { key, ticket, reply }
+                        });
+                    let suggest = row
+                        .search
+                        .suggest(ctx, move |ticket, reply| Event::Suggested {
                             key,
                             ticket,
                             reply,
                         });
+                    return search.and(suggest);
                 }
             }
             Event::Found { key, ticket, reply } => {
@@ -285,14 +331,26 @@ impl Model {
                             .map_or_else(|| Quantity::new("100", "g"), |l| l.quantity.clone());
                         (row.item, row.quantity) =
                             (Some((ItemRef::Product(id), product.name.clone())), quantity);
-                        (row.query, row.results, row.ticket) = (String::new(), None, next_ticket);
+                        (row.search, row.results, row.ticket) =
+                            (SearchBox::default(), None, next_ticket);
                     }
                 }
             }
+            Event::Complete { key, completion } => {
+                if let Some(query) = self.row(key).map(|r| r.search.completed(&completion)) {
+                    return self.update(Event::Query { key, query }, ctx);
+                }
+            }
+            Event::Suggested { key, ticket, reply } => {
+                if let Some(row) = self.row(key) {
+                    row.search.suggested(ctx, ticket, reply);
+                }
+            }
+            Event::Previewed(_) => {}
             Event::ClearPick(key) => {
                 if let Some(row) = self.row(key) {
-                    (row.item, row.query, row.results, row.ticket) =
-                        (None, String::new(), None, next_ticket);
+                    (row.item, row.search, row.results, row.ticket) =
+                        (None, SearchBox::default(), None, next_ticket);
                 }
             }
             Event::Reload => {
@@ -396,15 +454,24 @@ impl Model {
                 .iter()
                 .map(|row| self.row_view(ctx, row, &units))
                 .collect(),
+            nutrition_loading: !ctx.native && self.id.is_some() && self.preview.is_none(),
+            nutrition_error: match &self.preview {
+                Some(Err(message)) => Some(message.clone()),
+                _ => None,
+            },
             nutrition: self
                 .id
                 .as_ref()
-                .filter(|_| self.loaded && !self.dirty)
+                .filter(|_| ctx.native && self.loaded && !self.dirty)
                 .and_then(|id| match find(ctx, id).0 {
                     Load::Ready(meal) => meal.nutrition_summary.as_ref(),
                     _ => None,
                 })
-                .map(|s| summary_view(ctx, s)),
+                .map(|s| summary_view(ctx, s))
+                .or_else(|| match &self.preview {
+                    Some(Ok(nutrients)) => Some(nutrition_view(ctx, nutrients)),
+                    _ => None,
+                }),
             total_error: non_blank(&self.total.amount)
                 .and_then(|a| amount::parse_positive(&a, MAX_QUANTITY).err())
                 .map(|e| ctx.t(amount_error(e))),
@@ -441,7 +508,8 @@ impl Model {
             amount: row.quantity.amount.clone(),
             unit: row.quantity.unit.clone(),
             units: unit_choices(allowed, &row.quantity.unit),
-            query: row.query.clone(),
+            query: row.search.text.clone(),
+            completions: row.search.completions(),
             searching: row.searching,
             results: row
                 .results
@@ -451,6 +519,7 @@ impl Model {
                 .map(|i| result_view(ctx, i))
                 .collect(),
             message,
+            failed: matches!(row.results, Some(Err(_))),
             can_remove: self.rows.len() > 1,
         }
     }

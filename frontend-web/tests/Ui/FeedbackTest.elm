@@ -8,6 +8,7 @@ poses are asserted through the SVG attributes.
 import Element
 import Expect
 import Html.Attributes as Attr
+import I18n
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -127,8 +128,8 @@ tests =
                             Feedback.statePanel Theme.light
                                 EN_US
                                 { pose = Ringo.NotFound
-                                , title = TidRingoTitleNotFound
-                                , body = TidRingoBodyNotFound
+                                , title = I18n.t EN_US TidRingoTitleNotFound
+                                , body = I18n.t EN_US TidRingoBodyNotFound
                                 , action =
                                     Just
                                         { label = TidNotFoundBackToDiary
@@ -229,8 +230,8 @@ statePanelView action =
     Feedback.statePanel Theme.light
         EN_US
         { pose = Ringo.NotFound
-        , title = TidRingoTitleNotFound
-        , body = TidRingoBodyNotFound
+        , title = I18n.t EN_US TidRingoTitleNotFound
+        , body = I18n.t EN_US TidRingoBodyNotFound
         , action = action
         }
         |> Element.layout []

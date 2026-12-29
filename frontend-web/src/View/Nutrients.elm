@@ -1,26 +1,24 @@
 module View.Nutrients exposing
-    ( NutritionInput
-    , NutritionState(..)
+    ( MacroPercents
     , compositionCard
     , compositionSkeletonCard
-    , defaultNutritionInput
     , legendDot
     , macroBar
+    , macroColor
     , macroDot
     , macroDotSmall
     , macroPercents
-    , mapNutritionInput
-    , nutrientLabel
     , nutritionCard
-    , nutritionInput
     , otherNutrientsCard
     , preview
+    , sharePercents
     , skeletonCard
     , unavailableCard
     )
 
-import Api.Client as Client
-import Data.Nutrition as Nutrition exposing (NutrientAmount, defaultCode)
+import Core.Macro as Macro exposing (Macro)
+import Core.NutrientAmountView exposing (NutrientAmountView)
+import Core.NutritionView exposing (NutritionView)
 import Element exposing (Element)
 import Element.Background as Background
 import Element.Border as Border
@@ -40,152 +38,26 @@ import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
 
 
-type alias NutritionInput =
-    { amount : String, unit : String, unitOpen : Bool }
-
-
-type NutritionState
-    = NutritionLoading NutritionInput
-    | NutritionLoaded NutritionInput (List NutrientAmount)
-    | NutritionFailed NutritionInput Client.ApiError
-    | NutritionUnavailable NutritionInput
-
-
-defaultNutritionInput : NutritionInput
-defaultNutritionInput =
-    { amount = "100", unit = defaultCode, unitOpen = False }
-
-
-{-| Render a friendly name for a nutrient code. Known backend codes
-(`ENERGY_KCAL`, `SATURATED_FAT_G`, etc.) are mapped explicitly. Unknown
-codes are parsed generically: `RIBOFLAVIN_MG` becomes `"Riboflavin (mg)"`.
-
-Codes that have no recognized unit suffix (e.g. a bare `MYSTERY`) fall
-back to the raw code.
-
--}
-nutrientLabel : Language -> String -> String
-nutrientLabel language code =
-    case code of
-        "ENERGY_KCAL" ->
-            I18n.t language TidNutrientEnergy
-
-        "PROTEIN_G" ->
-            I18n.t language TidNutrientProtein
-
-        "CARBS_G" ->
-            I18n.t language TidNutrientCarbohydrates
-
-        "FAT_G" ->
-            I18n.t language TidNutrientFat
-
-        "SATURATED_FAT_G" ->
-            I18n.t language TidNutrientSaturatedFat
-
-        "MONOUNSATURATED_FAT_G" ->
-            I18n.t language TidNutrientMonounsaturatedFat
-
-        "POLYUNSATURATED_FAT_G" ->
-            I18n.t language TidNutrientPolyunsaturatedFat
-
-        "TRANS_FAT_G" ->
-            I18n.t language TidNutrientTransFat
-
-        "FIBER_G" ->
-            I18n.t language TidNutrientFiber
-
-        "SUGAR_G" ->
-            I18n.t language TidNutrientSugar
-
-        "ADDED_SUGAR_G" ->
-            I18n.t language TidNutrientAddedSugars
-
-        "STARCH_G" ->
-            I18n.t language TidNutrientStarch
-
-        "SODIUM_MG" ->
-            I18n.t language TidNutrientSodium
-
-        "CHOLESTEROL_MG" ->
-            I18n.t language TidNutrientCholesterol
-
-        "POTASSIUM_MG" ->
-            I18n.t language TidNutrientPotassium
-
-        "CALCIUM_MG" ->
-            I18n.t language TidNutrientCalcium
-
-        "IRON_MG" ->
-            I18n.t language TidNutrientIron
-
-        "MAGNESIUM_MG" ->
-            I18n.t language TidNutrientMagnesium
-
-        "ZINC_MG" ->
-            I18n.t language TidNutrientZinc
-
-        "PHOSPHORUS_MG" ->
-            I18n.t language TidNutrientPhosphorus
-
-        "VITAMIN_A_UG" ->
-            I18n.t language TidNutrientVitaminA
-
-        "VITAMIN_C_MG" ->
-            I18n.t language TidNutrientVitaminC
-
-        "VITAMIN_D_UG" ->
-            I18n.t language TidNutrientVitaminD
-
-        "VITAMIN_E_MG" ->
-            I18n.t language TidNutrientVitaminE
-
-        "VITAMIN_B6_MG" ->
-            I18n.t language TidNutrientVitaminB6
-
-        "VITAMIN_B12_UG" ->
-            I18n.t language TidNutrientVitaminB12
-
-        "FOLATE_UG" ->
-            I18n.t language TidNutrientFolate
-
-        _ ->
-            genericNutrientLabel code
-
-
-macroDot : Env -> List NutrientAmount -> Element msg
-macroDot env nutrients =
-    let
-        dominant : Maybe Nutrition.Macro
-        dominant =
-            Nutrition.dominantMacro nutrients
-    in
+macroDot : Env -> Maybe Macro -> Element msg
+macroDot env dominant =
     Surface.accentDotLabeled
         { color =
             dominant
                 |> Maybe.map (macroColor env.theme)
                 |> Maybe.withDefault env.theme.accent
-        , label =
-            dominant
-                |> Maybe.map (macroLabel env.language)
-                |> Maybe.withDefault (I18n.t env.language TidNutrientNutrition)
+        , label = dominantLabel env.language dominant
         }
 
 
 {-| The compact 8px dot used inside meal and log rows. It keeps the same
 accessible label as `macroDot`.
 -}
-macroDotSmall : Env -> List NutrientAmount -> Element msg
-macroDotSmall env nutrients =
+macroDotSmall : Env -> Maybe Macro -> Element msg
+macroDotSmall env dominant =
     let
-        dominant : Maybe Nutrition.Macro
-        dominant =
-            Nutrition.dominantMacro nutrients
-
         label : String
         label =
-            dominant
-                |> Maybe.map (macroLabel env.language)
-                |> Maybe.withDefault (I18n.t env.language TidNutrientNutrition)
+            dominantLabel env.language dominant
     in
     Element.el
         [ Element.width (Element.px 8)
@@ -203,114 +75,22 @@ macroDotSmall env nutrients =
         Element.none
 
 
-macroLabel : Language -> Nutrition.Macro -> String
-macroLabel language macro =
-    case macro of
-        Nutrition.Protein ->
-            I18n.t language TidNutrientProteinRich
+dominantLabel : Language -> Maybe Macro -> String
+dominantLabel language dominant =
+    I18n.t language
+        (case dominant of
+            Just Macro.Protein ->
+                TidNutrientProteinRich
 
-        Nutrition.Carbs ->
-            I18n.t language TidNutrientCarbRich
+            Just Macro.Carbs ->
+                TidNutrientCarbRich
 
-        Nutrition.Fat ->
-            I18n.t language TidNutrientFatRich
+            Just Macro.Fat ->
+                TidNutrientFatRich
 
-
-{-| Parses arbitrary backend nutrient codes into readable labels.
-
-Examples:
-
-  - `RIBOFLAVIN_MG` → `"Riboflavin (mg)"`
-  - `BETA_CAROTENE_UG` → `"Beta Carotene (ug)"`
-  - `LYCOPENE_G` → `"Lycopene (g)"`
-  - `MYSTERY` → `"MYSTERY"` (no recognized unit)
-
-A recognized unit is the suffix token if it matches one of `G`, `MG`,
-`UG`, or `KCAL` (case-insensitive). Codes that render only blank tokens
-(e.g. `_` or `__`) fall back to the raw code so a label is always shown.
-
--}
-genericNutrientLabel : String -> String
-genericNutrientLabel code =
-    let
-        rendered : String
-        rendered =
-            renderGenericNutrientLabel code
-    in
-    if String.trim rendered == "" then
-        code
-
-    else
-        rendered
-
-
-renderGenericNutrientLabel : String -> String
-renderGenericNutrientLabel code =
-    let
-        tokens : List String
-        tokens =
-            String.split "_" code
-
-        lastToken : Maybe String
-        lastToken =
-            tokens |> List.reverse |> List.head
-
-        unit : Maybe String
-        unit =
-            lastToken
-                |> Maybe.andThen
-                    (\t ->
-                        case String.toUpper t of
-                            "G" ->
-                                Just "g"
-
-                            "MG" ->
-                                Just "mg"
-
-                            "UG" ->
-                                Just "ug"
-
-                            "KCAL" ->
-                                Just "kcal"
-
-                            _ ->
-                                Nothing
-                    )
-
-        nameTokens : List String
-        nameTokens =
-            case unit of
-                Just _ ->
-                    tokens |> List.reverse |> List.drop 1 |> List.reverse
-
-                Nothing ->
-                    tokens
-    in
-    case ( unit, nameTokens ) of
-        ( Nothing, [] ) ->
-            code
-
-        ( Just u, [] ) ->
-            code ++ " (" ++ u ++ ")"
-
-        ( Just u, words ) ->
-            words
-                |> List.map titleCase
-                |> String.join " "
-                |> (\rendered -> rendered ++ " (" ++ u ++ ")")
-
-        ( Nothing, words ) ->
-            words |> List.map titleCase |> String.join " "
-
-
-titleCase : String -> String
-titleCase word =
-    case String.uncons word of
-        Just ( head, rest ) ->
-            String.fromChar (Char.toUpper head) ++ String.toLower rest
-
-        Nothing ->
-            word
+            Nothing ->
+                TidNutrientNutrition
+        )
 
 
 {-| The shared nutrition-card loading body. It mirrors `nutritionCard`: a card-title
@@ -409,106 +189,63 @@ skeletonTableRow theme =
         ]
 
 
-preview : Env -> NutritionState -> Element msg
-preview env state =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-        [ case state of
-            NutritionLoading _ ->
-                skeletonCard env
-
-            NutritionLoaded _ nutrients ->
-                nutritionCard env nutrients
-
-            NutritionFailed _ error ->
-                Feedback.errorBanner env.theme (Client.displayError env.language error)
-
-            NutritionUnavailable _ ->
-                Feedback.errorBanner env.theme (I18n.t env.language TidNutrientUnavailable)
-        ]
-
-
-nutritionInput : NutritionState -> NutritionInput
-nutritionInput state =
-    case state of
-        NutritionLoading input ->
-            input
-
-        NutritionLoaded input _ ->
-            input
-
-        NutritionFailed input _ ->
-            input
-
-        NutritionUnavailable input ->
-            input
-
-
-mapNutritionInput : (NutritionInput -> NutritionInput) -> NutritionState -> NutritionState
-mapNutritionInput transform state =
-    let
-        input : NutritionInput
-        input =
-            transform (nutritionInput state)
-    in
-    case state of
-        NutritionLoading _ ->
-            NutritionLoading input
-
-        NutritionLoaded _ nutrients ->
-            NutritionLoaded input nutrients
-
-        NutritionFailed _ error ->
-            NutritionFailed input error
-
-        NutritionUnavailable _ ->
-            NutritionUnavailable input
-
-
 {-| What a portion is made of: its calories, how the macros split them, and the
 grams of each macro. Every screen that shows a food uses this same block.
 -}
-composition : Env -> List NutrientAmount -> Element msg
-composition env nutrients =
+composition : Env -> NutritionView -> Element msg
+composition env nutrition =
     let
         -- Nothing is known without a valid amount, which is not the same as zero.
         known : a -> Maybe a
         known value =
-            if List.isEmpty nutrients then
+            if List.isEmpty nutrition.rows then
                 Nothing
 
             else
                 Just value
 
-        portions : MacroPortions
-        portions =
-            macroPortions nutrients
+        grams : String -> Float
+        grams code =
+            nutrition.rows
+                |> List.filter (\row -> row.code == code)
+                |> List.head
+                |> Maybe.andThen (String.toFloat << .value)
+                |> Maybe.withDefault 0
+
+        macros : { protein : Float, carbs : Float, fat : Float }
+        macros =
+            { protein = grams "PROTEIN_G", carbs = grams "CARBS_G", fat = grams "FAT_G" }
+
+        percents : MacroPercents
+        percents =
+            macroPercents macros
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ Element.row [ Element.spacing DesignTokens.space4 ]
             [ Typography.secondaryNumeral env.theme
-                (known (Nutrition.caloriesFrom nutrients)
+                (known (grams "ENERGY_KCAL")
                     |> Maybe.map (Number.toFixedTrimmed 0)
                     |> Maybe.withDefault "–"
                 )
             , Element.el [ Typography.body, Font.color env.theme.muted, Element.alignBottom ]
                 (Element.text "kcal")
             ]
-        , macroBar env.theme portions
+        , macroBar env.theme percents
         , Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
             [ macroColumn env
                 { color = env.theme.protein
                 , name = TidNutrientProtein
-                , amounts = known ( portions.proteinPct, portions.protein )
+                , amounts = known ( percents.proteinPct, macros.protein )
                 }
             , macroColumn env
                 { color = env.theme.carbs
                 , name = TidNutrientCarbs
-                , amounts = known ( portions.carbsPct, portions.carbs )
+                , amounts = known ( percents.carbsPct, macros.carbs )
                 }
             , macroColumn env
                 { color = env.theme.fat
                 , name = TidNutrientFat
-                , amounts = known ( portions.fatPct, portions.fat )
+                , amounts = known ( percents.fatPct, macros.fat )
                 }
             ]
         ]
@@ -542,30 +279,6 @@ macroColumn env macro =
         , Element.el (Font.semiBold :: Typography.numeral Typography.sizeBody)
             (Element.text grams)
         ]
-
-
-type alias MacroPortions =
-    { protein : Float, carbs : Float, fat : Float, proteinPct : Int, carbsPct : Int, fatPct : Int }
-
-
-macroPortions : List NutrientAmount -> MacroPortions
-macroPortions nutrients =
-    let
-        totals : Nutrition.MacroTotals
-        totals =
-            Nutrition.macroTotals [ { nutrients = nutrients } ]
-
-        percents : MacroPercents
-        percents =
-            macroPercents totals
-    in
-    { protein = totals.protein
-    , carbs = totals.carbs
-    , fat = totals.fat
-    , proteinPct = percents.proteinPct
-    , carbsPct = percents.carbsPct
-    , fatPct = percents.fatPct
-    }
 
 
 type alias MacroPercents =
@@ -603,6 +316,18 @@ macroPercents grams =
 
     else
         { proteinPct = 0, carbsPct = 0, fatPct = 0 }
+
+
+{-| The same from fractions of the calories: protein, carbs and fat.
+-}
+sharePercents : List Float -> MacroPercents
+sharePercents shares =
+    case shares of
+        [ protein, carbs, fat ] ->
+            macroPercents { protein = protein / 4, carbs = carbs / 4, fat = fat / 9 }
+
+        _ ->
+            macroPercents { protein = 0, carbs = 0, fat = 0 }
 
 
 macroBar :
@@ -647,7 +372,7 @@ legendDot color =
 {-| The bare nutrient table (no card wrapper), used by `nutritionCard`
 to compose macro breakdown + table inside a single shared card.
 -}
-nutrientsTableInner : Env -> List NutrientAmount -> Element msg
+nutrientsTableInner : Env -> List NutrientAmountView -> Element msg
 nutrientsTableInner env nutrients =
     Element.table [ Element.width Element.fill ]
         { data = nutrients
@@ -661,7 +386,7 @@ nutrientsTableInner env nutrients =
               , view =
                     \n ->
                         Element.el [ Typography.body, Element.paddingXY 0 DesignTokens.space8 ]
-                            (Element.text (nutrientLabel env.language n.code))
+                            (Element.text n.label)
               }
             , { header =
                     Element.el
@@ -688,7 +413,7 @@ nutrientsTableInner env nutrients =
                                 , right = DesignTokens.space8
                                 }
                             ]
-                            (Typography.decimalNumber (formatAmount n.amount))
+                            (Typography.decimalNumber (formatAmount n.value))
               }
             , { header =
                     Element.el
@@ -717,8 +442,8 @@ nutrientsTableInner env nutrients =
 then the full nutrients table below — all inside a single card. Replaces
 the prior pattern of two stacked cards.
 -}
-nutritionCard : Env -> List NutrientAmount -> Element msg
-nutritionCard env nutrients =
+nutritionCard : Env -> NutritionView -> Element msg
+nutritionCard env nutrition =
     Element.el [ Element.width Element.fill, UiCommon.testId "nutrition-card" ]
         (Surface.section env.theme
             { header =
@@ -727,9 +452,9 @@ nutritionCard env nutrients =
                         (I18n.t env.language TidNutrientNutrition)
                     )
             , body =
-                [ composition env nutrients
+                [ composition env nutrition
                 , Surface.hairline env.theme
-                , nutrientsTableInner env nutrients
+                , nutrientsTableInner env nutrition.rows
                 ]
             , footer = Nothing
             }
@@ -738,20 +463,20 @@ nutritionCard env nutrients =
 
 {-| The composition on its own, for forms that keep it next to the amount.
 -}
-compositionCard : Env -> List NutrientAmount -> Element msg
-compositionCard env nutrients =
+compositionCard : Env -> NutritionView -> Element msg
+compositionCard env nutrition =
     Element.el [ Element.width Element.fill, UiCommon.testId "nutrition-card" ]
         (Surface.section env.theme
-            { header = Nothing, body = [ composition env nutrients ], footer = Nothing }
+            { header = Nothing, body = [ composition env nutrition ], footer = Nothing }
         )
 
 
 {-| Everything `compositionCard` leaves out, or nothing when that is all.
 -}
-otherNutrientsCard : Env -> List NutrientAmount -> Element msg
-otherNutrientsCard env nutrients =
+otherNutrientsCard : Env -> NutritionView -> Element msg
+otherNutrientsCard env nutrition =
     let
-        others : List NutrientAmount
+        others : List NutrientAmountView
         others =
             List.filter
                 (\nutrient ->
@@ -760,7 +485,7 @@ otherNutrientsCard env nutrients =
                             [ "ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G" ]
                         )
                 )
-                nutrients
+                nutrition.rows
     in
     if List.isEmpty others then
         Element.none
@@ -793,16 +518,16 @@ unavailableCard env =
         )
 
 
-macroColor : Theme -> Nutrition.Macro -> Element.Color
+macroColor : Theme -> Macro -> Element.Color
 macroColor theme m =
     case m of
-        Nutrition.Protein ->
+        Macro.Protein ->
             theme.protein
 
-        Nutrition.Carbs ->
+        Macro.Carbs ->
             theme.carbs
 
-        Nutrition.Fat ->
+        Macro.Fat ->
             theme.fat
 
 
@@ -814,3 +539,31 @@ formatAmount raw =
 
         Nothing ->
             raw
+
+
+{-| Nutrition the server works out, which may still be loading or have failed.
+-}
+preview :
+    Env
+    ->
+        { page
+            | nutrition : Maybe NutritionView
+            , nutritionLoading : Bool
+            , nutritionError : Maybe String
+        }
+    -> Element msg
+preview env page =
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+        [ case ( page.nutritionLoading, page.nutrition, page.nutritionError ) of
+            ( True, _, _ ) ->
+                skeletonCard env
+
+            ( False, Just nutrition, _ ) ->
+                nutritionCard env nutrition
+
+            ( False, Nothing, Just error ) ->
+                Feedback.errorBanner env.theme error
+
+            ( False, Nothing, Nothing ) ->
+                Feedback.errorBanner env.theme (I18n.t env.language TidNutrientUnavailable)
+        ]

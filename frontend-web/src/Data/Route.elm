@@ -1,13 +1,13 @@
 module Data.Route exposing
     ( Route(..)
-    , fromUrl
+    , fromPath
     , primaryRoute
     , routeToPath
     )
 
 import Data.MealSlot as MealSlot exposing (MealSlot)
 import Lib.Date as LocalDate exposing (LocalDate)
-import Url exposing (Url)
+import Url
 import Url.Parser as Parser exposing ((</>), (<?>), Parser, oneOf, s, top)
 import Url.Parser.Query as Query
 
@@ -44,9 +44,23 @@ type Route
     | NotFound
 
 
-fromUrl : Url -> Route
-fromUrl url =
-    Parser.parse routeParser url |> Maybe.withDefault NotFound
+{-| Reads a path the core wrote. It gives an unknown page the path `/`, which
+otherwise always redirects.
+-}
+fromPath : String -> Route
+fromPath path =
+    case
+        Url.fromString ("https://calco.invalid" ++ path)
+            |> Maybe.andThen (Parser.parse routeParser)
+    of
+        Just Root ->
+            NotFound
+
+        Just route ->
+            route
+
+        Nothing ->
+            NotFound
 
 
 routeParser : Parser (Route -> a) a

@@ -1,31 +1,15 @@
-module Page.Goals.Settings exposing
-    ( Field(..)
-    , Form
-    , FormState(..)
-    , Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , ReadyModel
-    , SaveState(..)
-    , init
-    , isBusy
-    , skeletonView
-    , update
-    , view
-    )
+module Page.Goals.Settings exposing (view)
 
-import Api.Client as Client
-import Api.Goals exposing (SaveGoalRequest)
-import Data.Goals as Goals exposing (GoalSnapshot, GoalSource(..), GoalStatus, GoalTargets)
-import Data.LocalCtx exposing (LocalCtx)
+import Action exposing (Action(..))
+import Core.GoalField as GoalField exposing (GoalField)
+import Core.GoalsEvent as GoalsEvent exposing (GoalsEvent)
+import Core.GoalsView exposing (GoalsView)
+import Core.Status as Status
 import Data.Route as Route
 import Element exposing (Element)
 import Element.Font as Font
 import I18n
-import Lib.Date as LocalDate
-import Lib.Number as Number
 import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
@@ -33,535 +17,66 @@ import Ui.Env as Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
-import Ui.Stepper as Stepper exposing (Direction)
+import Ui.Stepper as Stepper
 import Ui.Surface as Surface
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
 import View.Nutrients as Nutrients
+import View.Problem as Problem
 
 
-
--- MODEL
-
-
-type Model
-    = Loading
-    | Ready ReadyModel
-    | Failed Client.ApiError
-
-
-type alias ReadyModel =
-    { status : GoalStatus, form : Form, formState : FormState, save : SaveState }
-
-
-type alias Form =
-    { calorieTarget : String, proteinTargetG : String, carbsTargetG : String, fatTargetG : String }
-
-
-type FormState
-    = Pristine
-    | Edited
-
-
-type SaveState
-    = Idle
-    | ValidationFailed String
-    | AwaitingLocalCtx GoalTargets
-    | Saving
-    | SaveFailed Client.ApiError
-
-
-type OutMsg
-    = NoOp
-    | RequestGoal
-    | RequestLocalCtx
-    | RequestSaveGoal SaveGoalRequest
-    | SessionExpired
-
-
-init : ( Model, OutMsg )
-init =
-    ( Loading, RequestGoal )
-
-
-{-| Only the initial fetch is busy; `Failed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading ->
-            True
-
-        _ ->
-            False
-
-
-
--- UPDATE
-
-
-{-| The targets a user sets. Carbs are not one of them: they take the calories
-that protein and fat leave.
--}
-type Field
-    = Calories
-    | Protein
-    | Fat
-
-
-type Msg
-    = GoalLoaded (Result Client.ApiError GoalSnapshot)
-    | FieldChanged Field String
-    | FieldStepped Field Direction
-    | SaveClicked
-    | LocalCtxReceived LocalCtx
-    | SaveCompleted (Result Client.ApiError GoalSnapshot)
-    | RetryClicked
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        GoalLoaded (Ok snapshot) ->
-            case model of
-                Ready ready ->
-                    ( Ready (refreshedWith snapshot ready), Cmd.none, NoOp )
-
-                _ ->
-                    ( Ready (readyModelFor snapshot), Cmd.none, NoOp )
-
-        GoalLoaded (Err error) ->
-            case model of
-                Ready _ ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError = \_ unchanged -> unchanged
-                        }
-                        error
-                        model
-
-                Failed _ ->
-                    ( model, Cmd.none, NoOp )
-
-                Loading ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError = \_ _ -> Failed error
-                        }
-                        error
-                        model
-
-        FieldChanged field value ->
-            updateForm (setField field value) model
-
-        FieldStepped field direction ->
-            updateForm (stepField field direction) model
-
-        SaveClicked ->
-            case model of
-                Ready ready ->
-                    case validate ready.form of
-                        Ok targets ->
-                            ( Ready
-                                { ready
-                                    | save = AwaitingLocalCtx targets
-                                    , formState = Pristine
-                                }
-                            , Cmd.none
-                            , RequestLocalCtx
-                            )
-
-                        Err message ->
-                            ( Ready { ready | save = ValidationFailed message }, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        LocalCtxReceived context ->
-            case model of
-                Ready ready ->
-                    case ready.save of
-                        AwaitingLocalCtx targets ->
-                            ( Ready { ready | save = Saving }
-                            , Cmd.none
-                            , RequestSaveGoal
-                                { localDate = context.date
-                                , deviceTimezone = context.timezone
-                                , targets = targets
-                                }
-                            )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        SaveCompleted result ->
-            case model of
-                Ready ready ->
-                    case ( ready.save, result ) of
-                        ( Saving, Ok snapshot ) ->
-                            ( Ready (refreshedWith snapshot { ready | save = Idle })
-                            , Cmd.none
-                            , NoOp
-                            )
-
-                        ( Saving, Err error ) ->
-                            Client.failure
-                                { noOp = NoOp
-                                , sessionExpired = SessionExpired
-                                , applyError =
-                                    \_ _ ->
-                                        Ready { ready | save = SaveFailed error }
-                                }
-                                error
-                                model
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RetryClicked ->
-            ( Loading, Cmd.none, RequestGoal )
-
-
-updateForm : (Form -> Form) -> Model -> ( Model, Cmd Msg, OutMsg )
-updateForm transform model =
-    case model of
-        Ready ready ->
-            ( Ready
-                { ready
-                    | form = fillCarbs (transform ready.form)
-                    , formState = Edited
-                    , save = editingSave ready.save
-                }
-            , Cmd.none
-            , NoOp
-            )
-
-        _ ->
-            ( model, Cmd.none, NoOp )
-
-
-fieldValue : Field -> Form -> String
-fieldValue field form =
-    case field of
-        Calories ->
-            form.calorieTarget
-
-        Protein ->
-            form.proteinTargetG
-
-        Fat ->
-            form.fatTargetG
-
-
-setField : Field -> String -> Form -> Form
-setField field value form =
-    case field of
-        Calories ->
-            { form | calorieTarget = value }
-
-        Protein ->
-            { form | proteinTargetG = value }
-
-        Fat ->
-            { form | fatTargetG = value }
-
-
-stepField : Field -> Direction -> Form -> Form
-stepField field direction form =
-    let
-        ( step, minimum ) =
-            case field of
-                Calories ->
-                    ( 50, 50 )
-
-                Protein ->
-                    ( 5, 0 )
-
-                Fat ->
-                    ( 1, 0 )
-
-        current : Float
-        current =
-            fieldValue field form |> String.toFloat |> Maybe.withDefault 0
-
-        next : Float
-        next =
-            case direction of
-                Stepper.Up ->
-                    current + step
-
-                Stepper.Down ->
-                    current - step
-    in
-    setField field (Number.toFixedTrimmed 4 (clamp minimum maximumTyped next)) form
-
-
-{-| Carbs are never typed: every edit recomputes them so the goal adds up.
--}
-fillCarbs : Form -> Form
-fillCarbs form =
-    let
-        limited : Form
-        limited =
-            { form
-                | calorieTarget = limitFraction form.calorieTarget
-                , proteinTargetG = limitFraction form.proteinTargetG
-                , fatTargetG = limitFraction form.fatTargetG
-            }
-    in
-    { limited
-        | carbsTargetG =
-            Maybe.map3 (\calories protein fat -> (calories - protein * 4 - fat * 9) / 4)
-                (formattable limited.calorieTarget)
-                (formattable limited.proteinTargetG)
-                (formattable limited.fatTargetG)
-                |> Maybe.map (Number.toFixedTrimmed 6)
-                |> Maybe.withDefault ""
-    }
-
-
-maximumTyped : Float
-maximumTyped =
-    100000000
-
-
-{-| `Number.toFixed` wraps above 32 bits, which would turn a huge goal into a
-wrong one instead of an invalid one.
--}
-formattable : String -> Maybe Float
-formattable raw =
-    case String.toFloat raw of
-        Just value ->
-            if abs value <= maximumTyped then
-                Just value
-
-            else
-                Nothing
-
-        Nothing ->
-            Nothing
-
-
-{-| Dividing by 4 adds two decimals, so four typed decimals is the most that
-keeps the derived carbs within the server's six.
--}
-limitFraction : String -> String
-limitFraction raw =
-    case String.split "." raw of
-        [ whole, fraction ] ->
-            whole ++ "." ++ String.left 4 fraction
-
-        _ ->
-            raw
-
-
-{-| The calories protein and fat use when that is already more than the goal.
--}
-overspentCalories : Form -> Maybe Float
-overspentCalories form =
-    case ( String.toFloat form.carbsTargetG, String.toFloat form.calorieTarget ) of
-        ( Just carbs, Just calories ) ->
-            if carbs < 0 && calories > 0 then
-                Just (calories - carbs * 4)
-
-            else
-                Nothing
-
-        _ ->
-            Nothing
-
-
-refreshedWith : GoalSnapshot -> ReadyModel -> ReadyModel
-refreshedWith snapshot ready =
-    case ready.formState of
-        Pristine ->
-            { ready | status = Goals.statusOf snapshot, form = formFor snapshot.targets }
-
-        Edited ->
-            { ready | status = Goals.statusOf snapshot }
-
-
-editingSave : SaveState -> SaveState
-editingSave save =
-    case save of
-        ValidationFailed _ ->
-            Idle
-
-        SaveFailed _ ->
-            Idle
-
-        _ ->
-            save
-
-
-validate : Form -> Result String GoalTargets
-validate form =
-    let
-        maybeTargets : Maybe GoalTargets
-        maybeTargets =
-            Maybe.map4 GoalTargets
-                (String.toFloat form.calorieTarget)
-                (String.toFloat form.proteinTargetG)
-                (String.toFloat form.carbsTargetG)
-                (String.toFloat form.fatTargetG)
-    in
-    case maybeTargets of
-        Just targets ->
-            if targets.calorieTarget <= 0 then
-                Err (I18n.en TidGoalSettingsErrorCaloriesPositive)
-
-            else if
-                targets.proteinTargetG
-                    < 0
-                    || targets.carbsTargetG
-                    < 0
-                    || targets.fatTargetG
-                    < 0
-            then
-                Err (I18n.en TidGoalSettingsErrorMacrosNonNegative)
-
-            else if
-                abs
-                    (targets.calorieTarget
-                        - ((targets.proteinTargetG * 4)
-                            + (targets.carbsTargetG * 4)
-                            + (targets.fatTargetG * 9)
-                          )
-                    )
-                    > 0.0001
-            then
-                Err (I18n.en TidGoalSettingsErrorCaloriesMacros)
-
-            else
-                Ok targets
-
-        _ ->
-            Err (I18n.en TidGoalSettingsErrorInvalidNumbers)
-
-
-readyModelFor : GoalSnapshot -> ReadyModel
-readyModelFor snapshot =
-    { status = Goals.statusOf snapshot
-    , form = formFor snapshot.targets
-    , formState = Pristine
-    , save = Idle
-    }
-
-
-formFor : GoalTargets -> Form
-formFor targets =
-    { calorieTarget = String.fromFloat targets.calorieTarget
-    , proteinTargetG = String.fromFloat targets.proteinTargetG
-    , carbsTargetG = String.fromFloat targets.carbsTargetG
-    , fatTargetG = String.fromFloat targets.fatTargetG
-    }
-
-
-
--- VIEW
-
-
-view : Env -> Model -> Element Msg
-view env model =
+view : Env -> GoalsView -> Element (Action GoalsEvent)
+view env page =
     UiPage.pageContainer
-        (case model of
-            Loading ->
-                [ header env
-                , Skeleton.busy
-                    { label = I18n.t env.language TidCommonLoading }
-                    [ skeletonView env ]
-                ]
+        (header env
+            :: (case page.status of
+                    Status.Loading ->
+                        [ Skeleton.busy
+                            { label = I18n.t env.language TidCommonLoading }
+                            [ skeletonView env ]
+                        ]
 
-            Failed error ->
-                [ header env
-                , Feedback.errorRetry env.theme
-                    env.language
-                    env.device
-                    { message = Client.displayError env.language error
-                    , pose = ApiProblem.pose error
-                    , title = ApiProblem.title env.language error
-                    , onRetry = RetryClicked
-                    }
-                ]
+                    Status.Failed problem ->
+                        [ Problem.retry env problem ]
 
-            Ready ready ->
-                [ header env
-                , case ready.save of
-                    SaveFailed error ->
-                        Feedback.errorBanner env.theme (Client.displayError env.language error)
-
-                    Idle ->
-                        Element.none
-
-                    ValidationFailed _ ->
-                        Element.none
-
-                    AwaitingLocalCtx _ ->
-                        Element.none
-
-                    Saving ->
-                        Element.none
-                , caloriesCard env ready.form
-                , macrosCard env ready.form
-                , case formMessage env.language ready of
-                    Just message ->
-                        Feedback.errorBanner env.theme message
-
-                    Nothing ->
-                        Element.none
-                , Button.textButtonWithAttributes env.device
-                    env.theme
-                    [ UiCommon.testId "action-primary" ]
-                    { tone = Button.Primary
-                    , width = Button.FullWidth
-                    , label = I18n.t env.language TidGoalSettingsSave
-                    , onPress = SaveClicked
-                    , submitState =
-                        Just
-                            (if overspentCalories ready.form /= Nothing then
-                                Button.Disabled
-
-                             else
-                                Button.submittingOrIdle (isSaving ready.save)
+                    Status.Ready ->
+                        [ caloriesCard env page
+                        , macrosCard env page
+                        , Feedback.maybeErrorBanner env.theme page.error
+                        , saveButton env page
+                        , Typography.mutedParagraph env.theme
+                            (page.message
+                                ++ " "
+                                ++ I18n.t env.language TidGoalSettingsChangesFromToday
                             )
-                    , submittingLabel = Just (I18n.t env.language TidCommonSaving)
-                    , trailing = Nothing
-                    }
-                , Typography.mutedParagraph env.theme
-                    (statusMessage env.language ready.status
-                        ++ " "
-                        ++ I18n.t env.language TidGoalSettingsChangesFromToday
-                    )
-                ]
+                        ]
+               )
         )
 
 
-formMessage : Language -> ReadyModel -> Maybe String
-formMessage language ready =
-    case ( overspentCalories ready.form, ready.save ) of
-        ( Just used, _ ) ->
+saveButton : Env -> GoalsView -> Element (Action GoalsEvent)
+saveButton env page =
+    Button.textButtonWithAttributes env.device
+        env.theme
+        [ UiCommon.testId "action-primary" ]
+        { tone = Button.Primary
+        , width = Button.FullWidth
+        , label = I18n.t env.language TidGoalSettingsSave
+        , onPress = Send GoalsEvent.Submit
+        , submitState =
             Just
-                (I18n.t language
-                    (TidGoalSettingsErrorMacrosExceedCalories (Number.toFixedTrimmed 0 used))
+                (if page.overspent then
+                    Button.Disabled
+
+                 else
+                    Button.submittingOrIdle page.busy
                 )
-
-        ( Nothing, ValidationFailed message ) ->
-            Just message
-
-        _ ->
-            Nothing
+        , submittingLabel = Just (I18n.t env.language TidCommonSaving)
+        , trailing = Nothing
+        }
 
 
-caloriesCard : Env -> Form -> Element Msg
-caloriesCard env form =
+caloriesCard : Env -> GoalsView -> Element (Action GoalsEvent)
+caloriesCard env page =
     Surface.section env.theme
         { header = Nothing
         , body =
@@ -571,7 +86,7 @@ caloriesCard env form =
                     (Typography.mutedCaption env.theme
                         (I18n.t env.language TidGoalSettingsCaloriesPerDay)
                     )
-                , fieldStepper env Stepper.Hero form Calories
+                , fieldStepper env Stepper.Hero GoalField.Calories page.calories
                 , Element.el [ Element.centerX ]
                     (Typography.mutedCaption env.theme
                         (I18n.t env.language TidGoalSettingsCaloriesHint)
@@ -582,20 +97,21 @@ caloriesCard env form =
         }
 
 
-macrosCard : Env -> Form -> Element Msg
-macrosCard env form =
+macrosCard : Env -> GoalsView -> Element (Action GoalsEvent)
+macrosCard env page =
     let
+        percents : { proteinPct : Int, carbsPct : Int, fatPct : Int }
+        percents =
+            if page.overspent then
+                Nutrients.macroPercents
+                    { protein = grams page.protein, carbs = 0, fat = grams page.fat }
+
+            else
+                Nutrients.sharePercents page.macroShares
+
         grams : String -> Float
         grams =
             String.toFloat >> Maybe.withDefault 0
-
-        percents : { proteinPct : Int, carbsPct : Int, fatPct : Int }
-        percents =
-            Nutrients.macroPercents
-                { protein = grams form.proteinTargetG
-                , carbs = grams form.carbsTargetG
-                , fat = grams form.fatTargetG
-                }
 
         ofCalories : Int -> String
         ofCalories percent =
@@ -609,7 +125,7 @@ macrosCard env form =
                 { color = env.theme.protein
                 , name = I18n.t env.language TidNutrientProtein
                 , share = ofCalories percents.proteinPct
-                , value = fieldStepper env Stepper.Compact form Protein
+                , value = fieldStepper env Stepper.Compact GoalField.Protein page.protein
                 }
             , macroRow env
                 { color = env.theme.carbs
@@ -617,13 +133,13 @@ macrosCard env form =
                 , share =
                     I18n.t env.language
                         (TidGoalSettingsShareFillsRest (String.fromInt percents.carbsPct))
-                , value = carbsValue form
+                , value = carbsValue page.carbs
                 }
             , macroRow env
                 { color = env.theme.fat
                 , name = I18n.t env.language TidNutrientFat
                 , share = ofCalories percents.fatPct
-                , value = fieldStepper env Stepper.Compact form Fat
+                , value = fieldStepper env Stepper.Compact GoalField.Fat page.fat
                 }
             ]
         , footer = Nothing
@@ -663,8 +179,8 @@ macroRow env config =
 
 {-| Centred under the numbers of the steppers above and below it.
 -}
-carbsValue : Form -> Element msg
-carbsValue form =
+carbsValue : String -> Element msg
+carbsValue carbs =
     Element.el
         [ Element.width (Element.px Stepper.compactWidth)
         , UiCommon.testId "goal-carbs"
@@ -672,29 +188,28 @@ carbsValue form =
         (Element.el
             (Element.centerX :: Font.semiBold :: Typography.numeral Typography.sizeCardTitle)
             (Element.text
-                (case String.toFloat form.carbsTargetG of
-                    Just carbs ->
-                        Number.toFixedTrimmed 0 (max 0 carbs) ++ " g"
+                (if String.isEmpty carbs then
+                    "–"
 
-                    Nothing ->
-                        "–"
+                 else
+                    carbs ++ " g"
                 )
             )
         )
 
 
-fieldStepper : Env -> Stepper.Size -> Form -> Field -> Element Msg
-fieldStepper env size form field =
+fieldStepper : Env -> Stepper.Size -> GoalField -> String -> Element (Action GoalsEvent)
+fieldStepper env size field value =
     let
         ( label, name ) =
             case field of
-                Calories ->
+                GoalField.Calories ->
                     ( TidGoalSettingsCalories, TidGoalSettingsCalories )
 
-                Protein ->
+                GoalField.Protein ->
                     ( TidGoalSettingsProtein, TidNutrientProtein )
 
-                Fat ->
+                GoalField.Fat ->
                     ( TidGoalSettingsFat, TidNutrientFat )
     in
     Stepper.stepper env.device
@@ -705,13 +220,15 @@ fieldStepper env size form field =
             I18n.t env.language (TidGoalSettingsDecrease (I18n.t env.language name))
         , increaseLabel =
             I18n.t env.language (TidGoalSettingsIncrease (I18n.t env.language name))
-        , value = fieldValue field form
-        , onChange = FieldChanged field
-        , onStep = FieldStepped field
+        , value = value
+        , onChange = \typed -> Send (GoalsEvent.Set { field = field, value = typed })
+        , onStep =
+            \direction ->
+                Send (GoalsEvent.Step { field = field, up = direction == Stepper.Up })
         }
 
 
-header : Env -> Element Msg
+header : Env -> Element msg
 header env =
     UiPage.titledHeaderLink env
         { backHref = Route.routeToPath (Route.DiaryDay Nothing Nothing)
@@ -721,40 +238,8 @@ header env =
         }
 
 
-statusMessage : Language -> GoalStatus -> String
-statusMessage language status =
-    case ( status.source, status.effectiveFrom ) of
-        ( Default, Nothing ) ->
-            I18n.t language TidGoalSettingsStatusDefaultForDate
-
-        ( Saved, Just effectiveFrom ) ->
-            I18n.t language
-                (TidGoalSettingsStatusSavedFrom (LocalDate.display language effectiveFrom))
-
-        ( Saved, Nothing ) ->
-            I18n.t language TidGoalSettingsStatusSavedActive
-
-        ( Default, Just effectiveFrom ) ->
-            I18n.t language
-                (TidGoalSettingsStatusDefaultAfter (LocalDate.display language effectiveFrom))
-
-
-isSaving : SaveState -> Bool
-isSaving save =
-    case save of
-        AwaitingLocalCtx _ ->
-            True
-
-        Saving ->
-            True
-
-        _ ->
-            False
-
-
 {-| The page body below `UiPage.pageContainer`. The caller owns the single
-`Skeleton.busy` wrapper so the page view and `Page.bootstrapView` cannot nest
-status regions.
+`Skeleton.busy` wrapper.
 -}
 skeletonView : Env -> Element msg
 skeletonView env =

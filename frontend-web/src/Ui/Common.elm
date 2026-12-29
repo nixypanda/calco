@@ -4,12 +4,14 @@ module Ui.Common exposing
     , isSmall
     , minWidthZero
     , skeletonRegion
+    , stableColumn
     , testId
     , toCssColor
     , uiClass
     )
 
-import Element exposing (Device)
+import Element exposing (Device, Element)
+import Element.Keyed
 import Html.Attributes
 
 
@@ -71,3 +73,13 @@ toCssColor color =
         ++ ", "
         ++ String.fromFloat alpha
         ++ ")"
+
+
+{-| A column whose children keep their DOM nodes when one that was `Element.none`
+appears or goes. Without it, an error above a field shifts everything below it,
+and the field being typed in loses the focus.
+-}
+stableColumn : List (Element.Attribute msg) -> List (Element msg) -> Element msg
+stableColumn attributes children =
+    Element.Keyed.column attributes
+        (List.indexedMap (\index child -> ( String.fromInt index, child )) children)

@@ -1,32 +1,17 @@
-module Page.Food.Search exposing
-    ( BarcodeScannerState(..)
-    , Model
-    , Msg(..)
-    , OutMsg(..)
-    , QuickAddButtonState(..)
-    , QuickAddState
-    , RecentItemsResult
-    , SearchScope(..)
-    , contentView
-    , init
-    , isBusy
-    , isScanning
-    , retarget
-    , skeletonView
-    , update
-    )
+module Page.Food.Search exposing (view)
 
-import Api.Client as Client
-import Api.Foods as Foods
-import Api.Logs as Logs
-import Data.BarcodeScan exposing (ScannerEvent)
-import Data.FoodLog as FoodLog exposing (FoodLog)
-import Data.ItemRef as ItemRef
-import Data.LocalCtx exposing (LocalCtx)
-import Data.MealSlot exposing (MealSlot)
-import Data.Nutrition as Nutrition
-import Data.Route exposing (Route(..))
-import Data.Search as Search exposing (Completion, QueryState)
+import Action exposing (Action(..))
+import Core.BarcodeScanner as BarcodeScanner exposing (BarcodeScanner)
+import Core.ChipState as ChipState
+import Core.ChipView exposing (ChipView)
+import Core.Problem exposing (Problem)
+import Core.RecentView exposing (RecentView)
+import Core.ResultView exposing (ResultView)
+import Core.SearchBody as SearchBody
+import Core.SearchEvent as SearchEvent exposing (SearchEvent)
+import Core.SearchScope as SearchScope exposing (SearchScope)
+import Core.SearchView exposing (SearchView)
+import Core.Status as Status exposing (Status)
 import Element exposing (Element)
 import Element.Background as Background
 import Element.Border as Border
@@ -36,12 +21,6 @@ import Html.Attributes
 import Html.Events
 import I18n
 import Json.Decode as Decode
-import Lib.Date exposing (LocalDate)
-import Lib.Loadable exposing (Loadable(..))
-import Lib.Text as Text
-import Lib.Ticket as Ticket exposing (Ticket)
-import Process
-import Task
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Button as Button
@@ -56,826 +35,14 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
-import View.BarcodeScanner as BarcodeScanner
-import View.Product
+import View.BarcodeScanner as Camera
+import View.Problem as Problem
+import View.Product as Product
 import View.Search as SearchView
 
 
-
--- MODEL
-
-
-type alias Model =
-    { search : QueryState
-    , scope : SearchScope
-    , results : Loadable Client.ApiError (List Foods.SearchResult)
-    , barcodeQuery : String
-    , barcodeLookup : Loadable Client.ApiError Foods.ProductDetail
-    , barcodeToken : Ticket
-    , barcodeScanner : BarcodeScannerState
-    , recentItems : Loadable Client.ApiError (List Logs.RecentItem)
-    , date : Maybe LocalDate
-    , mealSlot : Maybe MealSlot
-    , quickAdd : QuickAddState
-    , addedItems : List { key : String, token : Ticket }
-    , addedToken : Ticket
-    , completionSelection : Maybe Completion
-    }
-
-
-type SearchScope
-    = All
-    | History
-    | Custom
-    | Barcode
-
-
-type BarcodeScannerState
-    = ScannerIdle
-    | ScannerStarting
-    | ScannerActive
-    | ScannerFailed String
-
-
-{-| What the barcode pane should render, derived once from the query, lookup,
-and scanner state so the view never reconciles those three fields itself.
--}
-type BarcodeBody
-    = BarcodeScanInProgress
-    | BarcodeAwaitingInput
-    | BarcodeInputPending
-    | BarcodeLookingUp
-    | BarcodeNotFound
-    | BarcodeLookupFailed Client.ApiError
-    | BarcodeOpening
-
-
-{-| Which body the search pane shows for the current scope.
--}
-type SearchBody
-    = RecentsBody
-    | ResultsBody
-    | BarcodeResultsBody BarcodeBody
-
-
-{-| Whether the ad-hoc log section belongs on screen for the current state.
--}
-type AdHocSection
-    = AdHocShown
-    | AdHocHidden
-
-
-type QuickAddState
-    = QuickAddIdle
-    | QuickAddRequestingCtx QuickAddTarget
-    | QuickAddSubmitting QuickAddTarget
-    | QuickAddFailed Client.Message
-
-
-type alias QuickAddTarget =
-    { item : Logs.RecentItem, quantity : Nutrition.Quantity }
-
-
-type QuickAddButtonState
-    = QuickAddCanAdd
-    | QuickAddAdding
-    | QuickAddBlocked
-    | QuickAddAdded
-
-
-init : Maybe LocalDate -> Maybe MealSlot -> Model
-init date mealSlot =
-    { search = Search.empty
-    , scope = History
-    , results = NotAsked
-    , barcodeQuery = ""
-    , barcodeLookup = NotAsked
-    , barcodeToken = Ticket.initial
-    , barcodeScanner = ScannerIdle
-    , recentItems =
-        case date of
-            Just _ ->
-                Loading
-
-            Nothing ->
-                NotAsked
-    , date = date
-    , mealSlot = mealSlot
-    , quickAdd = QuickAddIdle
-    , addedItems = []
-    , addedToken = Ticket.initial
-    , completionSelection = Nothing
-    }
-
-
-{-| This page has no page-level pending state. The recents fetch, query results
-and barcode lookup all fill their own slots with in-place, non-announcing
-skeletons, so the page root must not report `aria-busy` without a page status
-region. Keep these sub-skeletons silent; a page-level `Skeleton.busy` would
-duplicate status announcements when an in-place fetch is still running.
--}
-isBusy : Model -> Bool
-isBusy _ =
-    False
-
-
-isScanning : Model -> Bool
-isScanning model =
-    model.barcodeScanner == ScannerStarting || model.barcodeScanner == ScannerActive
-
-
-retarget : Maybe LocalDate -> Maybe MealSlot -> Model -> ( Model, Bool )
-retarget date mealSlot model =
-    if model.date == date && model.mealSlot == mealSlot then
-        ( model, False )
-
-    else
-        ( { model
-            | date = date
-            , mealSlot = mealSlot
-            , recentItems =
-                case date of
-                    Just _ ->
-                        Loading
-
-                    Nothing ->
-                        NotAsked
-            , quickAdd = QuickAddIdle
-            , addedItems = []
-          }
-        , True
-        )
-
-
-
--- UPDATE
-
-
-type Msg
-    = QueryChanged String
-    | ScopeSelected SearchScope
-    | BarcodeChanged String
-    | BarcodeSubmitted
-    | BarcodeScanClicked
-    | BarcodeScanCancelClicked
-    | BarcodeScannerEventReceived ScannerEvent
-    | BarcodeLookupCompleted Ticket (Result Client.ApiError Foods.BarcodeLookupResponse)
-    | CategorySuggestionsCompleted Ticket (Result Client.ApiError Foods.CategorySuggestionResponse)
-    | CompleteFirstSuggestion
-    | CompletionClicked Completion
-    | CompletionSelectionChanged (Maybe Completion)
-    | DebounceElapsed Ticket String
-    | CategoryDebounceElapsed Ticket String
-    | SearchCompleted Ticket (Result Client.ApiError Foods.SearchResponse)
-    | RecentItemsLoaded (Maybe LocalDate) (Maybe MealSlot) RecentItemsResult
-    | RecentQuickAddClicked Logs.RecentItem Nutrition.Quantity
-    | RecentItemClicked Logs.RecentItem
-    | LocalCtxReceived LocalCtx
-    | QuickAddCompleted (Result Client.ApiError FoodLog)
-    | ClearRecentAdded String Ticket
-    | ResultClicked String
-    | CreateAdHocLogClicked
-    | RetrySearchClicked
-    | RetryRecentsClicked
-    | RetryBarcodeClicked
-
-
-type alias RecentItemsResult =
-    Result Client.ApiError Logs.RecentItemsResponse
-
-
-type OutMsg
-    = NoOp
-    | RequestSearch Ticket Foods.SearchRequest
-    | RequestBarcodeScanStopAndSearch Ticket Foods.SearchRequest
-    | RequestBarcodeLookup Ticket String
-    | RequestRecentItems (Maybe LocalDate) (Maybe MealSlot)
-    | RequestBarcodeScanStart
-    | RequestBarcodeScanStop
-    | RequestCategorySuggestions Ticket Foods.CategorySuggestionRequest
-    | RequestLocalCtx
-    | RequestCreateLog Logs.CreateLogRequest
-    | LogCreated FoodLog
-    | Navigate Route
-    | SessionExpired
-
-
-debounceConfig : Search.Debounce Msg
-debounceConfig =
-    { delayMs = 300
-    , onSearchElapsed = DebounceElapsed
-    , onCategoryElapsed = CategoryDebounceElapsed
-    }
-
-
-categorySuggestionsLimit : Int
-categorySuggestionsLimit =
-    8
-
-
-applyQueryChange : String -> Model -> ( Model, Cmd Msg, OutMsg )
-applyQueryChange rawQuery model =
-    let
-        ( search, debounceCmd ) =
-            Search.onQueryChangedDebounced rawQuery model.search debounceConfig
-
-        results : Loadable Client.ApiError (List Foods.SearchResult)
-        results =
-            if String.isEmpty (String.trim rawQuery) then
-                NotAsked
-
-            else
-                Loading
-    in
-    ( { model | search = search, results = results, completionSelection = Nothing }
-    , debounceCmd
-    , NoOp
-    )
-
-
-applyScopeChange : SearchScope -> Model -> ( Model, Cmd Msg, OutMsg )
-applyScopeChange scope model =
-    if scope == model.scope then
-        ( model, Cmd.none, NoOp )
-
-    else
-        let
-            leavingBarcode : Bool
-            leavingBarcode =
-                model.scope == Barcode && scope /= Barcode
-
-            query : String
-            query =
-                String.trim model.search.query
-
-            priorSearch : QueryState
-            priorSearch =
-                model.search
-
-            nextSearch : QueryState
-            nextSearch =
-                { priorSearch
-                    | searchToken = Ticket.next priorSearch.searchToken
-
-                    -- Bumping the category token invalidates both a pending
-                    -- suggestion debounce and an already in-flight response, so
-                    -- neither can repopulate the list after the scope changed.
-                    , categoryToken = Ticket.next priorSearch.categoryToken
-                    , categorySuggestions = []
-                }
-
-            nextModel : Model
-            nextModel =
-                { model
-                    | scope = scope
-                    , search = nextSearch
-                    , results =
-                        if isTextScope scope && not (String.isEmpty query) then
-                            Loading
-
-                        else
-                            NotAsked
-                    , barcodeLookup = NotAsked
-                    , barcodeToken = Ticket.next model.barcodeToken
-                    , barcodeScanner =
-                        if leavingBarcode then
-                            ScannerIdle
-
-                        else
-                            model.barcodeScanner
-                }
-        in
-        if isTextScope scope && not (String.isEmpty query) then
-            ( nextModel
-            , Cmd.none
-            , if leavingBarcode then
-                RequestBarcodeScanStopAndSearch nextSearch.searchToken
-                    { query = query, scope = searchRequestScope scope }
-
-              else
-                RequestSearch nextSearch.searchToken
-                    { query = query, scope = searchRequestScope scope }
-            )
-
-        else if leavingBarcode then
-            ( nextModel, Cmd.none, RequestBarcodeScanStop )
-
-        else
-            ( nextModel, Cmd.none, NoOp )
-
-
-applyBarcodeSubmit : Model -> ( Model, Cmd Msg, OutMsg )
-applyBarcodeSubmit model =
-    let
-        barcode : String
-        barcode =
-            String.trim model.barcodeQuery
-
-        nextToken : Ticket
-        nextToken =
-            Ticket.next model.barcodeToken
-    in
-    if String.isEmpty barcode then
-        ( { model | barcodeLookup = NotAsked, barcodeToken = nextToken }, Cmd.none, NoOp )
-
-    else
-        ( { model | barcodeLookup = Loading, barcodeToken = nextToken }
-        , Cmd.none
-        , RequestBarcodeLookup nextToken barcode
-        )
-
-
-{-| Starting a scan clears any previous lookup and invalidates its in-flight
-response, so a stale not-found result cannot resurface behind the camera.
--}
-startScanner : Model -> ( Model, Cmd Msg, OutMsg )
-startScanner model =
-    ( { model
-        | barcodeScanner = ScannerStarting
-        , barcodeLookup = NotAsked
-        , barcodeToken = Ticket.next model.barcodeToken
-      }
-    , Cmd.none
-    , RequestBarcodeScanStart
-    )
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        QueryChanged rawQuery ->
-            applyQueryChange rawQuery model
-
-        CompletionSelectionChanged selection ->
-            ( { model | completionSelection = selection }, Cmd.none, NoOp )
-
-        ScopeSelected scope ->
-            applyScopeChange scope model
-
-        BarcodeChanged rawBarcode ->
-            ( { model
-                | barcodeQuery = rawBarcode
-                , barcodeLookup =
-                    if String.isEmpty (String.trim rawBarcode) then
-                        NotAsked
-
-                    else
-                        model.barcodeLookup
-              }
-            , Cmd.none
-            , NoOp
-            )
-
-        BarcodeSubmitted ->
-            applyBarcodeSubmit model
-
-        BarcodeScanClicked ->
-            case model.barcodeScanner of
-                ScannerStarting ->
-                    ( model, Cmd.none, NoOp )
-
-                ScannerActive ->
-                    ( model, Cmd.none, NoOp )
-
-                ScannerIdle ->
-                    startScanner model
-
-                ScannerFailed _ ->
-                    startScanner model
-
-        BarcodeScanCancelClicked ->
-            ( { model | barcodeScanner = ScannerIdle }, Cmd.none, RequestBarcodeScanStop )
-
-        BarcodeScannerEventReceived event ->
-            applyBarcodeScannerEvent event model
-
-        BarcodeLookupCompleted token result ->
-            if token /= model.barcodeToken then
-                ( model, Cmd.none, NoOp )
-
-            else
-                case result of
-                    Ok response ->
-                        ( { model | barcodeLookup = Success response.product }
-                        , Cmd.none
-                        , Navigate
-                            (FoodShow response.product.id
-                                model.date
-                                model.mealSlot
-                                response.lookup.note
-                            )
-                        )
-
-                    Err error ->
-                        if Client.isUnauthorized error then
-                            ( { model | barcodeLookup = Failure error }, Cmd.none, SessionExpired )
-
-                        else
-                            ( { model | barcodeLookup = Failure error }, Cmd.none, NoOp )
-
-        CategorySuggestionsCompleted token result ->
-            if token /= model.search.categoryToken then
-                ( model, Cmd.none, NoOp )
-
-            else
-                case result of
-                    Ok response ->
-                        ( { model
-                            | search =
-                                Search.setCategorySuggestions token response.items model.search
-                          }
-                        , Cmd.none
-                        , NoOp
-                        )
-
-                    Err error ->
-                        if Client.isUnauthorized error then
-                            ( { model
-                                | search =
-                                    Search.setCategorySuggestions token [] model.search
-                              }
-                            , Cmd.none
-                            , SessionExpired
-                            )
-
-                        else
-                            ( { model
-                                | search =
-                                    Search.setCategorySuggestions token [] model.search
-                              }
-                            , Cmd.none
-                            , NoOp
-                            )
-
-        CompleteFirstSuggestion ->
-            case
-                List.head (Search.completions model.search.query model.search.categorySuggestions)
-            of
-                Just completion ->
-                    applyQueryChange (Search.applyCompletion completion model.search.query) model
-
-                Nothing ->
-                    ( model, Cmd.none, NoOp )
-
-        CompletionClicked completion ->
-            applyQueryChange (Search.applyCompletion completion model.search.query) model
-
-        DebounceElapsed token query ->
-            if token == model.search.searchToken then
-                ( model
-                , Cmd.none
-                , RequestSearch token { query = query, scope = searchRequestScope model.scope }
-                )
-
-            else
-                ( model, Cmd.none, NoOp )
-
-        CategoryDebounceElapsed token query ->
-            if token == model.search.categoryToken then
-                ( model
-                , Cmd.none
-                , RequestCategorySuggestions token
-                    { query = query, limit = categorySuggestionsLimit }
-                )
-
-            else
-                ( model, Cmd.none, NoOp )
-
-        SearchCompleted token result ->
-            if token /= model.search.searchToken then
-                ( model, Cmd.none, NoOp )
-
-            else
-                case result of
-                    Ok response ->
-                        ( { model | results = Success response.items }, Cmd.none, NoOp )
-
-                    Err error ->
-                        if Client.isUnauthorized error then
-                            ( { model | results = Failure error }, Cmd.none, SessionExpired )
-
-                        else
-                            ( { model | results = Failure error }, Cmd.none, NoOp )
-
-        RecentItemsLoaded date mealSlot result ->
-            if model.date /= date || model.mealSlot /= mealSlot then
-                ( model, Cmd.none, NoOp )
-
-            else
-                case result of
-                    Ok response ->
-                        ( { model | recentItems = Success (List.take 10 response.items) }
-                        , Cmd.none
-                        , NoOp
-                        )
-
-                    Err error ->
-                        if Client.isUnauthorized error then
-                            ( { model | recentItems = Failure error }, Cmd.none, SessionExpired )
-
-                        else
-                            ( { model | recentItems = Failure error }, Cmd.none, NoOp )
-
-        RecentQuickAddClicked item quantity ->
-            if canStartQuickAdd model.quickAdd then
-                ( { model
-                    | quickAdd =
-                        QuickAddRequestingCtx { item = item, quantity = quantity }
-                  }
-                , Cmd.none
-                , RequestLocalCtx
-                )
-
-            else
-                ( model, Cmd.none, NoOp )
-
-        RecentItemClicked item ->
-            case item.item of
-                FoodLog.ProductLogItem product ->
-                    ( model
-                    , Cmd.none
-                    , Navigate (FoodShow product.id model.date model.mealSlot Nothing)
-                    )
-
-                FoodLog.MealLogItem meal ->
-                    ( model, Cmd.none, Navigate (MealShow meal.id) )
-
-                FoodLog.AdHocLogItem _ ->
-                    ( model, Cmd.none, NoOp )
-
-        LocalCtxReceived context ->
-            case model.quickAdd of
-                QuickAddRequestingCtx target ->
-                    case quickAddRequest context model target of
-                        Just request ->
-                            ( { model | quickAdd = QuickAddSubmitting target }
-                            , Cmd.none
-                            , RequestCreateLog request
-                            )
-
-                        Nothing ->
-                            ( { model
-                                | quickAdd =
-                                    QuickAddFailed
-                                        (Client.Literal
-                                            (I18n.en TidFoodSearchErrorCouldNotReadDate)
-                                        )
-                              }
-                            , Cmd.none
-                            , NoOp
-                            )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        QuickAddCompleted result ->
-            case result of
-                Ok log ->
-                    let
-                        key : Maybe String
-                        key =
-                            case model.quickAdd of
-                                QuickAddRequestingCtx target ->
-                                    Just (quickAddTargetKey target)
-
-                                QuickAddSubmitting target ->
-                                    Just (quickAddTargetKey target)
-
-                                QuickAddIdle ->
-                                    Nothing
-
-                                QuickAddFailed _ ->
-                                    Nothing
-
-                        nextToken : Ticket
-                        nextToken =
-                            Ticket.next model.addedToken
-                    in
-                    ( { model
-                        | quickAdd = QuickAddIdle
-                        , addedToken = nextToken
-                        , addedItems =
-                            case key of
-                                Just value ->
-                                    { key = value, token = nextToken }
-                                        :: List.filter
-                                            (\addedItem -> addedItem.key /= value)
-                                            model.addedItems
-
-                                Nothing ->
-                                    model.addedItems
-                      }
-                    , case key of
-                        Just value ->
-                            clearRecentAddedAfter value nextToken
-
-                        Nothing ->
-                            Cmd.none
-                    , LogCreated log
-                    )
-
-                Err error ->
-                    if Client.isUnauthorized error then
-                        ( { model | quickAdd = QuickAddIdle }, Cmd.none, SessionExpired )
-
-                    else
-                        ( { model
-                            | quickAdd =
-                                QuickAddFailed (Client.FromApi error)
-                          }
-                        , Cmd.none
-                        , NoOp
-                        )
-
-        ClearRecentAdded key token ->
-            ( { model
-                | addedItems =
-                    List.filter
-                        (\addedItem ->
-                            addedItem.key /= key || addedItem.token /= token
-                        )
-                        model.addedItems
-              }
-            , Cmd.none
-            , NoOp
-            )
-
-        ResultClicked id ->
-            ( model, Cmd.none, Navigate (FoodShow id model.date model.mealSlot Nothing) )
-
-        CreateAdHocLogClicked ->
-            ( model
-            , Cmd.none
-            , Navigate
-                (AdHocLogCreate model.date
-                    model.mealSlot
-                    (if model.scope == Barcode then
-                        Text.blankToMaybe model.barcodeQuery
-
-                     else
-                        Nothing
-                    )
-                )
-            )
-
-        RetrySearchClicked ->
-            retrySearch model
-
-        RetryRecentsClicked ->
-            ( { model | recentItems = Loading }
-            , Cmd.none
-            , RequestRecentItems model.date model.mealSlot
-            )
-
-        RetryBarcodeClicked ->
-            applyBarcodeSubmit model
-
-
-retrySearch : Model -> ( Model, Cmd Msg, OutMsg )
-retrySearch model =
-    let
-        search : QueryState
-        search =
-            model.search
-
-        token : Ticket
-        token =
-            Ticket.next search.searchToken
-    in
-    ( { model | search = { search | searchToken = token }, results = Loading }
-    , Cmd.none
-    , RequestSearch token
-        { query = String.trim search.query, scope = searchRequestScope model.scope }
-    )
-
-
-applyBarcodeScannerEvent :
-    { event : String, barcode : Maybe String, message : Maybe String }
-    -> Model
-    -> ( Model, Cmd Msg, OutMsg )
-applyBarcodeScannerEvent event model =
-    case event.event of
-        "started" ->
-            ( { model | barcodeScanner = ScannerActive }, Cmd.none, NoOp )
-
-        "stopped" ->
-            ( { model | barcodeScanner = ScannerIdle }, Cmd.none, NoOp )
-
-        "failed" ->
-            ( { model
-                | barcodeScanner =
-                    ScannerFailed
-                        (Maybe.withDefault (I18n.en TidFoodSearchErrorScannerStart) event.message)
-              }
-            , Cmd.none
-            , NoOp
-            )
-
-        "detected" ->
-            case event.barcode |> Maybe.map String.trim of
-                Just barcode ->
-                    if String.isEmpty barcode then
-                        ( model, Cmd.none, NoOp )
-
-                    else
-                        applyBarcodeSubmit
-                            { model | barcodeQuery = barcode, barcodeScanner = ScannerIdle }
-
-                Nothing ->
-                    ( model, Cmd.none, NoOp )
-
-        _ ->
-            ( model, Cmd.none, NoOp )
-
-
-quickAddRequest : LocalCtx -> Model -> QuickAddTarget -> Maybe Logs.CreateLogRequest
-quickAddRequest context model target =
-    let
-        resolvedDate : Maybe LocalDate
-        resolvedDate =
-            case model.date of
-                Just date ->
-                    Just date
-
-                Nothing ->
-                    Just context.date
-    in
-    resolvedDate
-        |> Maybe.map
-            (\logDate ->
-                FoodLog.itemRef target.item.item
-                    |> Maybe.map
-                        (\item ->
-                            { logDate = logDate
-                            , deviceTimezone = Just context.timezone
-                            , mealSlot = model.mealSlot
-                            , item = item
-                            , quantity = target.quantity
-                            , notes = Nothing
-                            }
-                        )
-            )
-        |> Maybe.andThen identity
-
-
-recentItemKey : Logs.RecentItem -> Nutrition.Quantity -> String
-recentItemKey item quantity =
-    FoodLog.itemRef item.item
-        |> Maybe.map
-            (\ref -> ItemRef.itemTypeToString ref.itemType ++ ":" ++ ref.id)
-        |> Maybe.withDefault "ad-hoc"
-        |> (\key -> key ++ ":" ++ Nutrition.quantityText quantity)
-
-
-quickAddTargetKey : QuickAddTarget -> String
-quickAddTargetKey target =
-    recentItemKey target.item target.quantity
-
-
-quickAddIsAdding : String -> QuickAddState -> Bool
-quickAddIsAdding key quickAdd =
-    case quickAdd of
-        QuickAddRequestingCtx target ->
-            quickAddTargetKey target == key
-
-        QuickAddSubmitting target ->
-            quickAddTargetKey target == key
-
-        QuickAddIdle ->
-            False
-
-        QuickAddFailed _ ->
-            False
-
-
-canStartQuickAdd : QuickAddState -> Bool
-canStartQuickAdd quickAdd =
-    case quickAdd of
-        QuickAddRequestingCtx _ ->
-            False
-
-        QuickAddSubmitting _ ->
-            False
-
-        QuickAddIdle ->
-            True
-
-        QuickAddFailed _ ->
-            True
-
-
-clearRecentAddedAfter : String -> Ticket -> Cmd Msg
-clearRecentAddedAfter key token =
-    Process.sleep 500 |> Task.perform (\_ -> ClearRecentAdded key token)
-
-
-
--- VIEW
-
-
-contentView : Env -> Model -> Element Msg
-contentView env model =
+view : Env -> Maybe String -> SearchView -> Element (Action SearchEvent)
+view env menu page =
     Element.column
         [ Element.width Element.fill
         , Element.height Element.fill
@@ -886,67 +53,544 @@ contentView env model =
             , title = I18n.t env.language TidNavSearch
             , actions = []
             }
-            :: searchInputView env model
-            :: searchContentView env model
-            :: adHocLogSection env model
+            :: searchInputView env menu page
+            :: bodyView env page
+            :: (if page.offersAdHoc then
+                    [ adHocLogView env ]
+
+                else
+                    []
+               )
         )
 
 
-{-| The route-boot body. The search controls are synchronous in the loaded
-page, so the boot shell reproduces their real geometry instead of a generic
-card stack. The body below them matches the page's first load: the recents
-section (header, recent rows and quick-add chips) that `/search` shows while
-the recent-items fetch is pending. This is not a page-level busy wrapper:
-`Page.bootstrapView` owns the one status region.
--}
-skeletonView : Env -> Element msg
-skeletonView env =
-    Element.column
-        [ Element.width Element.fill
-        , Element.height Element.fill
-        , Element.spacing DesignTokens.space16
-        ]
-        [ if UiCommon.isSmall env.device then
-            Element.none
-
-          else
-            Skeleton.elLine env.theme { size = Typography.sizePageTitle, width = Element.px 160 }
-        , searchControlsSkeleton env
-        , recentsSectionSkeleton env
-        ]
-
-
-searchControlsSkeleton : Env -> Element msg
-searchControlsSkeleton env =
+searchInputView : Env -> Maybe String -> SearchView -> Element (Action SearchEvent)
+searchInputView env menu page =
     Element.column
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         , UiCommon.testId "search-controls"
         ]
-        [ scopeControlSkeleton env.theme
-        , Skeleton.barCustom env.theme { width = Element.fill, height = 44 }
+        [ scopeControl env page.scope
+        , case page.body of
+            SearchBody.Barcode barcode ->
+                barcodeInputView env barcode
+
+            _ ->
+                textSearchInputView env menu page
         ]
 
 
-{-| Mirrors `scopeControl`: four equal 44px segments inside the 4px padded,
-1px bordered track, with the loaded 24px gap before the search field.
--}
-scopeControlSkeleton : Theme -> Element msg
-scopeControlSkeleton theme =
+textSearchInputView : Env -> Maybe String -> SearchView -> Element (Action SearchEvent)
+textSearchInputView env menu page =
+    SearchView.searchInput env
+        { id = "food-search-completions"
+        , onChange = SearchEvent.Query
+        , text = page.query
+        , label = UiInput.LabelInside page.prompt
+        , completions = page.completions
+        , highlighted = menu
+        , onComplete = SearchEvent.Complete
+        }
+
+
+barcodeInputView :
+    Env
+    -> { barcode | code : String, scanner : BarcodeScanner, lookingUp : Bool }
+    -> Element (Action SearchEvent)
+barcodeInputView env barcode =
+    let
+        input : Element (Action SearchEvent)
+        input =
+            UiInput.searchInput env.theme
+                { onChange = Send << SearchEvent.Barcode
+                , text = barcode.code
+                , label = UiInput.LabelInside (I18n.t env.language TidFoodSearchEnterBarcode)
+                , extraAttrs =
+                    [ onEnterSubmit (Send SearchEvent.LookUpBarcode)
+                    , UiInput.numericInputMode
+                    ]
+                }
+
+        searchButton : Element (Action SearchEvent)
+        searchButton =
+            Button.textButton env.device
+                env.theme
+                { tone = Button.Ghost
+                , width = Button.FullWidth
+                , label = I18n.t env.language TidNavSearch
+                , onPress = Send SearchEvent.LookUpBarcode
+                , submitState =
+                    Just
+                        (if barcode.lookingUp then
+                            Button.Submitting
+
+                         else if String.isEmpty (String.trim barcode.code) then
+                            Button.Disabled
+
+                         else
+                            Button.Idle
+                        )
+                , submittingLabel = Just (I18n.t env.language TidFoodSearchSearching)
+                , trailing = Nothing
+                }
+
+        scanButton : Element (Action SearchEvent)
+        scanButton =
+            case barcode.scanner of
+                BarcodeScanner.Starting ->
+                    Button.textButton env.device
+                        env.theme
+                        { tone = Button.Primary
+                        , width = Button.FullWidth
+                        , label = I18n.t env.language TidFoodSearchScan
+                        , onPress = Send SearchEvent.Scan
+                        , submitState = Just Button.Submitting
+                        , submittingLabel = Just (I18n.t env.language TidFoodSearchStarting)
+                        , trailing = Nothing
+                        }
+
+                BarcodeScanner.Scanning ->
+                    Button.textButton env.device
+                        env.theme
+                        { tone = Button.Destructive
+                        , width = Button.FullWidth
+                        , label = I18n.t env.language TidCommonCancel
+                        , onPress = Send SearchEvent.CancelScan
+                        , submitState = Nothing
+                        , submittingLabel = Nothing
+                        , trailing = Nothing
+                        }
+
+                _ ->
+                    Button.textButton env.device
+                        env.theme
+                        { tone = Button.Primary
+                        , width = Button.FullWidth
+                        , label = I18n.t env.language TidFoodSearchScan
+                        , onPress = Send SearchEvent.Scan
+                        , submitState = Just Button.Idle
+                        , submittingLabel = Just (I18n.t env.language TidFoodSearchStarting)
+                        , trailing = Nothing
+                        }
+
+        controls : Element (Action SearchEvent)
+        controls =
+            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ scanButton, searchButton ]
+
+        inputRow : Element (Action SearchEvent)
+        inputRow =
+            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ input, controls ]
+    in
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+        (inputRow :: barcodeScannerStateView env barcode.scanner)
+
+
+barcodeScannerStateView : Env -> BarcodeScanner -> List (Element msg)
+barcodeScannerStateView env scanner =
+    case scanner of
+        BarcodeScanner.Idle ->
+            []
+
+        BarcodeScanner.Failed message ->
+            [ Feedback.errorBanner env.theme message ]
+
+        BarcodeScanner.Starting ->
+            [ Camera.preview env.theme (I18n.t env.language TidFoodSearchStartingCamera) ]
+
+        BarcodeScanner.Scanning ->
+            [ Camera.preview env.theme (I18n.t env.language TidFoodSearchCenterBarcode) ]
+
+
+onEnterSubmit : msg -> Element.Attribute msg
+onEnterSubmit submitMsg =
+    Element.htmlAttribute
+        (Html.Events.preventDefaultOn "keydown"
+            (Decode.field "key" Decode.string
+                |> Decode.andThen
+                    (\key ->
+                        if key == "Enter" then
+                            Decode.succeed ( submitMsg, True )
+
+                        else
+                            Decode.fail "not handled"
+                    )
+            )
+        )
+
+
+scopeControl : Env -> SearchScope -> Element (Action SearchEvent)
+scopeControl env selectedScope =
     Element.row
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space4
         , Element.padding DesignTokens.space4
-        , Background.color theme.inset
+        , Background.color env.theme.inset
         , Border.width 1
-        , Border.color theme.divider
+        , Border.color env.theme.divider
         , Border.rounded DesignTokens.radiusControl
         ]
-        (List.repeat 4
-            (Element.el [ Element.width (Element.fillPortion 1) ]
-                (Skeleton.barCustom theme { width = Element.fill, height = 44 })
+        (List.map (scopeSegment env selectedScope) searchScopes)
+
+
+scopeSegment : Env -> SearchScope -> SearchScope -> Element (Action SearchEvent)
+scopeSegment env selectedScope scope =
+    let
+        selected : Bool
+        selected =
+            scope == selectedScope
+
+        foreground : Element.Color
+        foreground =
+            if selected then
+                env.theme.accentInk
+
+            else
+                env.theme.text2
+
+        background : Element.Color
+        background =
+            if selected then
+                env.theme.accentSoft
+
+            else
+                env.theme.inset
+    in
+    Input.button
+        [ Element.width (Element.fillPortion 1)
+        , Element.height (Element.px DesignTokens.minimumTargetSize)
+        , Background.color background
+        , Border.rounded DesignTokens.radiusControl
+        , Font.color foreground
+        , Font.medium
+        , Typography.caption
+        , Element.htmlAttribute
+            (Html.Attributes.attribute "aria-pressed"
+                (if selected then
+                    "true"
+
+                 else
+                    "false"
+                )
             )
-        )
+        , UiCommon.uiClass "ui-motion ui-pressable"
+        , if selected then
+            Element.mouseOver []
+
+          else
+            Element.mouseOver [ Background.color env.theme.accentSoft ]
+        ]
+        { onPress = Just (Send (SearchEvent.Scope scope))
+        , label =
+            Element.el
+                [ Element.centerX
+                , Element.centerY
+                , Element.clip
+                , UiCommon.uiClass "ui-text-ellipsis"
+                ]
+                (Element.text (scopeLabel env.language scope))
+        }
+
+
+searchScopes : List SearchScope
+searchScopes =
+    [ SearchScope.All, SearchScope.History, SearchScope.MyFoods, SearchScope.Barcode ]
+
+
+scopeLabel : Language -> SearchScope -> String
+scopeLabel language scope =
+    case scope of
+        SearchScope.All ->
+            I18n.t language TidFoodSearchScopeAll
+
+        SearchScope.History ->
+            I18n.t language TidFoodSearchScopeHistory
+
+        SearchScope.MyFoods ->
+            I18n.t language TidFoodSearchScopeCustom
+
+        SearchScope.MyMeals ->
+            I18n.t language TidTitleMyMeals
+
+        SearchScope.Barcode ->
+            I18n.t language TidFoodSearchScopeBarcode
+
+
+bodyView : Env -> SearchView -> Element (Action SearchEvent)
+bodyView env page =
+    case page.body of
+        SearchBody.Recents recents ->
+            recentsView env page.addError recents
+
+        SearchBody.Results results ->
+            resultsView env page results
+
+        SearchBody.Barcode barcode ->
+            barcodeBodyView env barcode
+
+
+resultsView :
+    Env
+    -> SearchView
+    ->
+        { results
+            | status : Status
+            , rows : List ResultView
+            , hasMore : Bool
+            , loadingMore : Bool
+            , moreError : Maybe String
+        }
+    -> Element (Action SearchEvent)
+resultsView env page results =
+    let
+        -- A meal can only be previewed on its page here, not logged from it.
+        foods : List ResultView
+        foods =
+            List.filter (not << .isMeal) results.rows
+    in
+    case results.status of
+        Status.Loading ->
+            resultsSectionSkeleton env
+
+        Status.Failed problem ->
+            Problem.retry env problem
+
+        Status.Ready ->
+            if List.isEmpty foods && not results.hasMore then
+                textEmptyState env page.scope
+
+            else
+                Element.el [ Element.width Element.fill, UiCommon.testId "search-results" ]
+                    (Surface.section env.theme
+                        { header =
+                            Just
+                                (Typography.subsectionTitle env.theme
+                                    (I18n.t env.language TidFoodSearchResults)
+                                )
+                        , body =
+                            List.map
+                                (\item ->
+                                    SearchView.resultRow env
+                                        { query = page.query
+                                        , item = item
+                                        , onSelect = Send (SearchEvent.OpenProduct item.id)
+                                        }
+                                )
+                                foods
+                                ++ Feedback.errorBanners env.theme results.moreError
+                        , footer =
+                            if results.hasMore then
+                                Just (loadMoreButton env results.loadingMore)
+
+                            else
+                                Nothing
+                        }
+                    )
+
+
+loadMoreButton : Env -> Bool -> Element (Action SearchEvent)
+loadMoreButton env loading =
+    Button.textButton env.device
+        env.theme
+        { tone = Button.Ghost
+        , width = Button.FullWidth
+        , label = I18n.t env.language TidFoodSearchShowMore
+        , onPress = Send SearchEvent.LoadMore
+        , submitState = Just (Button.submittingOrIdle loading)
+        , submittingLabel = Just (I18n.t env.language TidCommonLoading)
+        , trailing = Nothing
+        }
+
+
+textEmptyState : Env -> SearchScope -> Element msg
+textEmptyState env scope =
+    Feedback.emptyStateWithIcon env.theme
+        { icon = Icon.SearchX
+        , message =
+            case scope of
+                SearchScope.History ->
+                    I18n.t env.language TidFoodSearchNoLoggedFoods
+
+                SearchScope.MyFoods ->
+                    I18n.t env.language TidFoodSearchNoCustomFoods
+
+                _ ->
+                    I18n.t env.language TidFoodSearchNoFoods
+        }
+
+
+barcodeBodyView :
+    Env
+    ->
+        { barcode
+            | code : String
+            , scanner : BarcodeScanner
+            , lookingUp : Bool
+            , notFound : Bool
+            , problem : Maybe Problem
+        }
+    -> Element (Action SearchEvent)
+barcodeBodyView env barcode =
+    if List.member barcode.scanner [ BarcodeScanner.Starting, BarcodeScanner.Scanning ] then
+        Element.none
+
+    else if barcode.lookingUp then
+        barcodeSectionSkeleton env
+
+    else if barcode.notFound then
+        Feedback.emptyStateWithIcon env.theme
+            { icon = Icon.SearchX, message = I18n.t env.language TidFoodSearchBarcodeNotFound }
+
+    else
+        case barcode.problem of
+            Just problem ->
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = problem.message
+                    , pose = Problem.pose problem.pose
+                    , title = problem.title
+                    , onRetry = Send SearchEvent.LookUpBarcode
+                    }
+
+            Nothing ->
+                if String.trim barcode.code == "" then
+                    Feedback.emptyState env.theme
+                        (I18n.t env.language TidFoodSearchEnterBarcodePrompt)
+
+                else
+                    Element.none
+
+
+recentsView :
+    Env
+    -> Maybe String
+    -> { recents | status : Status, rows : List RecentView }
+    -> Element (Action SearchEvent)
+recentsView env addError recents =
+    Element.column
+        [ Element.width Element.fill
+        , Element.height Element.fill
+        , Element.spacing DesignTokens.space8
+        ]
+        [ Feedback.maybeErrorBanner env.theme addError
+        , case recents.status of
+            Status.Loading ->
+                recentsSectionSkeleton env
+
+            Status.Failed problem ->
+                Problem.retry env problem
+
+            Status.Ready ->
+                if List.isEmpty recents.rows then
+                    Feedback.emptyStateWithIcon env.theme
+                        { icon = Icon.Utensils
+                        , message = I18n.t env.language TidFoodSearchNoRecents
+                        }
+
+                else
+                    Element.el [ Element.width Element.fill, UiCommon.testId "search-recents" ]
+                        (Surface.section env.theme
+                            { header =
+                                Just
+                                    (Typography.sectionTitle env.theme
+                                        (I18n.t env.language TidFoodSearchRecent)
+                                    )
+                            , body = List.map (recentItemRow env) recents.rows
+                            , footer = Nothing
+                            }
+                        )
+        ]
+
+
+recentItemRow : Env -> RecentView -> Element (Action SearchEvent)
+recentItemRow env item =
+    Element.column
+        [ Element.width Element.fill, UiCommon.testId "recent-item" ]
+        [ Surface.listRow
+            { onSelect = Send (openRecent item)
+            , leading = [ Product.macroDotGhost ]
+            , title = Typography.wrappedListItemTitle env.theme item.name
+            , subtitle = [ Typography.mutedCaptionParagraph env.theme item.detail ]
+            , trailing = []
+            }
+
+        -- Quick-add chips sit outside `Surface.listRow`, whose subtitle slot is
+        -- inside the row-select button and cannot hold nested buttons.
+        , Element.wrappedRow
+            [ Element.width Element.fill
+            , Element.spacing DesignTokens.space8
+            , Element.paddingEach
+                { top = 0
+                , right = 0
+                , bottom = DesignTokens.space16
+                , left = 0
+                }
+            ]
+            (List.map (quickAddChip env item) item.chips)
+        ]
+
+
+openRecent : RecentView -> SearchEvent
+openRecent item =
+    case item.mealId of
+        Just id ->
+            SearchEvent.OpenMeal id
+
+        Nothing ->
+            SearchEvent.OpenProduct (Maybe.withDefault "" item.productId)
+
+
+quickAddChip : Env -> RecentView -> ChipView -> Element (Action SearchEvent)
+quickAddChip env item chip =
+    let
+        ( tone, submitState, submittingLabel ) =
+            case chip.state of
+                ChipState.Ready ->
+                    ( Button.Soft, Nothing, Nothing )
+
+                ChipState.Adding ->
+                    ( Button.Soft
+                    , Just Button.Submitting
+                    , Just (I18n.t env.language TidFoodSearchAdding)
+                    )
+
+                ChipState.Added ->
+                    ( Button.Primary, Just Button.Submitted, Nothing )
+
+                ChipState.Blocked ->
+                    ( Button.Soft, Just Button.Disabled, Nothing )
+    in
+    Button.textButton env.device
+        env.theme
+        { tone = tone
+        , width = Button.ContentWidth
+        , label = "+ " ++ chip.label
+        , onPress = Send (SearchEvent.QuickAdd { key = item.key, quantity = chip.quantity })
+        , submitState = submitState
+        , submittingLabel = submittingLabel
+        , trailing = Nothing
+        }
+
+
+adHocLogView : Env -> Element (Action SearchEvent)
+adHocLogView env =
+    Surface.formSection env.theme
+        (I18n.t env.language TidFoodSearchAdHocTitle)
+        [ Typography.mutedParagraph env.theme (I18n.t env.language TidFoodSearchAdHocDescription)
+        , Button.textButton env.device
+            env.theme
+            { tone = Button.Ghost
+            , width = Button.FullWidth
+            , label = I18n.t env.language TidFoodSearchEnterManually
+            , onPress = Send SearchEvent.CreateAdHoc
+            , submitState = Just Button.Idle
+            , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
+            , trailing = Nothing
+            }
+        ]
 
 
 resultsSectionSkeleton : Env -> Element msg
@@ -1063,687 +707,3 @@ barcodeSectionSkeleton env =
             , footer = Nothing
             }
         )
-
-
-searchBody : Model -> SearchBody
-searchBody model =
-    case model.scope of
-        Barcode ->
-            BarcodeResultsBody (barcodeBody model)
-
-        _ ->
-            textSearchBody model
-
-
-textSearchBody : Model -> SearchBody
-textSearchBody model =
-    if not (String.isEmpty (String.trim model.search.query)) then
-        ResultsBody
-
-    else
-        case model.results of
-            NotAsked ->
-                RecentsBody
-
-            Loading ->
-                ResultsBody
-
-            Failure _ ->
-                ResultsBody
-
-            Success _ ->
-                ResultsBody
-
-
-barcodeBody : Model -> BarcodeBody
-barcodeBody model =
-    case model.barcodeScanner of
-        ScannerStarting ->
-            BarcodeScanInProgress
-
-        ScannerActive ->
-            BarcodeScanInProgress
-
-        ScannerIdle ->
-            barcodeLookupBody model
-
-        ScannerFailed _ ->
-            barcodeLookupBody model
-
-
-barcodeLookupBody : Model -> BarcodeBody
-barcodeLookupBody model =
-    case model.barcodeLookup of
-        Loading ->
-            BarcodeLookingUp
-
-        Success _ ->
-            BarcodeOpening
-
-        Failure error ->
-            case error of
-                Client.BadStatus 404 _ _ ->
-                    BarcodeNotFound
-
-                _ ->
-                    BarcodeLookupFailed error
-
-        NotAsked ->
-            if String.isEmpty (String.trim model.barcodeQuery) then
-                BarcodeAwaitingInput
-
-            else
-                BarcodeInputPending
-
-
-{-| The ad-hoc log actions are always reachable for text scopes, but the
-barcode pane only offers them once a lookup has genuinely found nothing.
--}
-adHocSection : Model -> AdHocSection
-adHocSection model =
-    case searchBody model of
-        BarcodeResultsBody BarcodeNotFound ->
-            AdHocShown
-
-        BarcodeResultsBody _ ->
-            AdHocHidden
-
-        RecentsBody ->
-            AdHocShown
-
-        ResultsBody ->
-            AdHocShown
-
-
-adHocLogSection : Env -> Model -> List (Element Msg)
-adHocLogSection env model =
-    case adHocSection model of
-        AdHocShown ->
-            [ adHocLogView env ]
-
-        AdHocHidden ->
-            []
-
-
-adHocLogView : Env -> Element Msg
-adHocLogView env =
-    Surface.formSection env.theme
-        (I18n.t env.language TidFoodSearchAdHocTitle)
-        [ Typography.mutedParagraph env.theme (I18n.t env.language TidFoodSearchAdHocDescription)
-        , Button.textButton env.device
-            env.theme
-            { tone = Button.Ghost
-            , width = Button.FullWidth
-            , label = I18n.t env.language TidFoodSearchEnterManually
-            , onPress = CreateAdHocLogClicked
-            , submitState = Just Button.Idle
-            , submittingLabel = Just (I18n.t env.language TidFoodSearchEnterManually)
-            , trailing = Nothing
-            }
-        ]
-
-
-searchInputView : Env -> Model -> Element Msg
-searchInputView env model =
-    Element.column
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space16
-        , UiCommon.testId "search-controls"
-        ]
-        [ scopeControl env model.scope
-        , if model.scope == Barcode then
-            barcodeInputView env model
-
-          else
-            textSearchInputView env model
-        ]
-
-
-textSearchInputView : Env -> Model -> Element Msg
-textSearchInputView env model =
-    let
-        options : List Completion
-        options =
-            Search.completions model.search.query model.search.categorySuggestions
-    in
-    SearchView.searchInput env
-        { id = "food-search-completions"
-        , onChange = QueryChanged
-        , text = model.search.query
-        , label = UiInput.LabelInside (searchLabel env.language model.scope)
-        , completions = options
-        , selection = model.completionSelection
-        , onSelectionChanged = CompletionSelectionChanged
-        , onTabComplete = CompleteFirstSuggestion
-        , onCompletionClick = CompletionClicked
-        }
-
-
-barcodeInputView : Env -> Model -> Element Msg
-barcodeInputView env model =
-    let
-        input : Element Msg
-        input =
-            UiInput.searchInput env.theme
-                { onChange = BarcodeChanged
-                , text = model.barcodeQuery
-                , label = UiInput.LabelInside (I18n.t env.language TidFoodSearchEnterBarcode)
-                , extraAttrs = [ onEnterSubmit BarcodeSubmitted, UiInput.numericInputMode ]
-                }
-
-        searchButton : Element Msg
-        searchButton =
-            Button.textButton env.device
-                env.theme
-                { tone = Button.Ghost
-                , width = Button.FullWidth
-                , label = I18n.t env.language TidNavSearch
-                , onPress = BarcodeSubmitted
-                , submitState =
-                    Just
-                        (if model.barcodeLookup == Loading then
-                            Button.Submitting
-
-                         else if String.isEmpty (String.trim model.barcodeQuery) then
-                            Button.Disabled
-
-                         else
-                            Button.Idle
-                        )
-                , submittingLabel = Just (I18n.t env.language TidFoodSearchSearching)
-                , trailing = Nothing
-                }
-
-        scanButton : Element Msg
-        scanButton =
-            case model.barcodeScanner of
-                ScannerStarting ->
-                    Button.textButton env.device
-                        env.theme
-                        { tone = Button.Primary
-                        , width = Button.FullWidth
-                        , label = I18n.t env.language TidFoodSearchScan
-                        , onPress = BarcodeScanClicked
-                        , submitState = Just Button.Submitting
-                        , submittingLabel = Just (I18n.t env.language TidFoodSearchStarting)
-                        , trailing = Nothing
-                        }
-
-                ScannerActive ->
-                    Button.textButton env.device
-                        env.theme
-                        { tone = Button.Destructive
-                        , width = Button.FullWidth
-                        , label = I18n.t env.language TidCommonCancel
-                        , onPress = BarcodeScanCancelClicked
-                        , submitState = Nothing
-                        , submittingLabel = Nothing
-                        , trailing = Nothing
-                        }
-
-                _ ->
-                    Button.textButton env.device
-                        env.theme
-                        { tone = Button.Primary
-                        , width = Button.FullWidth
-                        , label = I18n.t env.language TidFoodSearchScan
-                        , onPress = BarcodeScanClicked
-                        , submitState = Just Button.Idle
-                        , submittingLabel = Just (I18n.t env.language TidFoodSearchStarting)
-                        , trailing = Nothing
-                        }
-
-        controls : Element Msg
-        controls =
-            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ scanButton, searchButton ]
-
-        inputRow : Element Msg
-        inputRow =
-            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ input, controls ]
-    in
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-        (inputRow :: barcodeScannerStateView env model.barcodeScanner)
-
-
-barcodeScannerStateView : Env -> BarcodeScannerState -> List (Element Msg)
-barcodeScannerStateView env scanner =
-    case scanner of
-        ScannerIdle ->
-            []
-
-        ScannerFailed message ->
-            [ Feedback.errorBanner env.theme message ]
-
-        ScannerStarting ->
-            [ BarcodeScanner.preview env.theme (I18n.t env.language TidFoodSearchStartingCamera) ]
-
-        ScannerActive ->
-            [ BarcodeScanner.preview env.theme (I18n.t env.language TidFoodSearchCenterBarcode) ]
-
-
-scopeControl : Env -> SearchScope -> Element Msg
-scopeControl env selectedScope =
-    Element.row
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space4
-        , Element.padding DesignTokens.space4
-        , Background.color env.theme.inset
-        , Border.width 1
-        , Border.color env.theme.divider
-        , Border.rounded DesignTokens.radiusControl
-        ]
-        (List.map (scopeSegment env selectedScope) searchScopes)
-
-
-scopeSegment : Env -> SearchScope -> SearchScope -> Element Msg
-scopeSegment env selectedScope scope =
-    let
-        selected : Bool
-        selected =
-            scope == selectedScope
-
-        foreground : Element.Color
-        foreground =
-            if selected then
-                env.theme.accentInk
-
-            else
-                env.theme.text2
-
-        background : Element.Color
-        background =
-            if selected then
-                env.theme.accentSoft
-
-            else
-                env.theme.inset
-    in
-    Input.button
-        [ Element.width (Element.fillPortion 1)
-        , Element.height (Element.px DesignTokens.minimumTargetSize)
-        , Background.color background
-        , Border.rounded DesignTokens.radiusControl
-        , Font.color foreground
-        , Font.medium
-        , Typography.caption
-        , Element.htmlAttribute
-            (Html.Attributes.attribute "aria-pressed"
-                (if selected then
-                    "true"
-
-                 else
-                    "false"
-                )
-            )
-        , UiCommon.uiClass "ui-motion ui-pressable"
-        , if selected then
-            Element.mouseOver []
-
-          else
-            Element.mouseOver [ Background.color env.theme.accentSoft ]
-        ]
-        { onPress = Just (ScopeSelected scope)
-        , label =
-            Element.el
-                [ Element.centerX
-                , Element.centerY
-                , Element.clip
-                , UiCommon.uiClass "ui-text-ellipsis"
-                ]
-                (Element.text (scopeLabel env.language scope))
-        }
-
-
-bodyView : Env -> Model -> Element Msg
-bodyView env model =
-    case model.results of
-        NotAsked ->
-            Feedback.emptyState env.theme (I18n.t env.language TidFoodSearchEmptyPrompt)
-
-        Loading ->
-            resultsSectionSkeleton env
-
-        Failure error ->
-            loadFailedView env error RetrySearchClicked
-
-        Success items ->
-            if List.isEmpty items then
-                textEmptyState env model.scope
-
-            else
-                Element.el
-                    [ Element.width Element.fill
-                    , UiCommon.testId "search-results"
-                    ]
-                    (Surface.section env.theme
-                        { header =
-                            Just
-                                (Typography.subsectionTitle env.theme
-                                    (I18n.t env.language TidFoodSearchResults)
-                                )
-                        , body =
-                            List.map
-                                (\item ->
-                                    SearchView.resultRow env
-                                        { query = model.search.query
-                                        , item = item
-                                        , onSelect = ResultClicked
-                                        }
-                                )
-                                items
-                        , footer = Nothing
-                        }
-                    )
-
-
-searchContentView : Env -> Model -> Element Msg
-searchContentView env model =
-    case searchBody model of
-        RecentsBody ->
-            recentsView env model
-
-        ResultsBody ->
-            bodyView env model
-
-        BarcodeResultsBody body ->
-            barcodeBodyView env body
-
-
-barcodeBodyView : Env -> BarcodeBody -> Element Msg
-barcodeBodyView env body =
-    case body of
-        BarcodeScanInProgress ->
-            Element.none
-
-        BarcodeAwaitingInput ->
-            Feedback.emptyState env.theme (I18n.t env.language TidFoodSearchEnterBarcodePrompt)
-
-        BarcodeInputPending ->
-            Element.none
-
-        BarcodeLookingUp ->
-            barcodeSectionSkeleton env
-
-        BarcodeNotFound ->
-            Feedback.emptyStateWithIcon env.theme
-                { icon = Icon.SearchX, message = I18n.t env.language TidFoodSearchBarcodeNotFound }
-
-        BarcodeLookupFailed error ->
-            loadFailedView env error RetryBarcodeClicked
-
-        BarcodeOpening ->
-            Feedback.emptyState env.theme (I18n.t env.language TidFoodSearchOpeningFood)
-
-
-loadFailedView : Env -> Client.ApiError -> Msg -> Element Msg
-loadFailedView env error onRetry =
-    Feedback.errorRetry env.theme
-        env.language
-        env.device
-        { message = Client.displayError env.language error
-        , pose = ApiProblem.pose error
-        , title = ApiProblem.title env.language error
-        , onRetry = onRetry
-        }
-
-
-textEmptyState : Env -> SearchScope -> Element Msg
-textEmptyState env scope =
-    Feedback.emptyStateWithIcon env.theme
-        { icon = Icon.SearchX
-        , message =
-            case scope of
-                History ->
-                    I18n.t env.language TidFoodSearchNoLoggedFoods
-
-                Custom ->
-                    I18n.t env.language TidFoodSearchNoCustomFoods
-
-                _ ->
-                    I18n.t env.language TidFoodSearchNoFoods
-        }
-
-
-searchScopes : List SearchScope
-searchScopes =
-    [ All, History, Custom, Barcode ]
-
-
-scopeLabel : Language -> SearchScope -> String
-scopeLabel language scope =
-    case scope of
-        All ->
-            I18n.t language TidFoodSearchScopeAll
-
-        History ->
-            I18n.t language TidFoodSearchScopeHistory
-
-        Custom ->
-            I18n.t language TidFoodSearchScopeCustom
-
-        Barcode ->
-            I18n.t language TidFoodSearchScopeBarcode
-
-
-searchLabel : Language -> SearchScope -> String
-searchLabel language scope =
-    case scope of
-        All ->
-            I18n.t language TidFoodSearchPromptAll
-
-        History ->
-            I18n.t language TidFoodSearchPromptHistory
-
-        Custom ->
-            I18n.t language TidFoodSearchPromptCustom
-
-        Barcode ->
-            I18n.t language TidFoodSearchEnterBarcode
-
-
-isTextScope : SearchScope -> Bool
-isTextScope scope =
-    scope /= Barcode
-
-
-searchRequestScope : SearchScope -> Foods.SearchScope
-searchRequestScope scope =
-    case scope of
-        History ->
-            Foods.SearchHistory
-
-        Custom ->
-            Foods.SearchCustom
-
-        _ ->
-            Foods.SearchAll
-
-
-onEnterSubmit : msg -> Element.Attribute msg
-onEnterSubmit submitMsg =
-    Element.htmlAttribute
-        (Html.Events.preventDefaultOn "keydown"
-            (Decode.field "key" Decode.string
-                |> Decode.andThen
-                    (\key ->
-                        if key == "Enter" then
-                            Decode.succeed ( submitMsg, True )
-
-                        else
-                            Decode.fail "not handled"
-                    )
-            )
-        )
-
-
-recentsView : Env -> Model -> Element Msg
-recentsView env model =
-    Element.column
-        [ Element.width Element.fill
-        , Element.height Element.fill
-        , Element.spacing DesignTokens.space8
-        ]
-        [ case model.quickAdd of
-            QuickAddFailed message ->
-                Feedback.errorBanner env.theme (Client.messageText env.language message)
-
-            QuickAddIdle ->
-                Element.none
-
-            QuickAddRequestingCtx _ ->
-                Element.none
-
-            QuickAddSubmitting _ ->
-                Element.none
-        , case model.recentItems of
-            NotAsked ->
-                noRecentsState env
-
-            Loading ->
-                recentsSectionSkeleton env
-
-            Failure error ->
-                loadFailedView env error RetryRecentsClicked
-
-            Success items ->
-                if List.isEmpty items then
-                    noRecentsState env
-
-                else
-                    Element.column
-                        [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                        [ Element.el
-                            [ Element.width Element.fill
-                            , UiCommon.testId "search-recents"
-                            ]
-                            (Surface.section env.theme
-                                { header =
-                                    Just
-                                        (Typography.sectionTitle env.theme
-                                            (I18n.t env.language TidFoodSearchRecent)
-                                        )
-                                , body =
-                                    List.map (recentItemRow env model) items
-                                , footer = Nothing
-                                }
-                            )
-                        ]
-        ]
-
-
-noRecentsState : Env -> Element Msg
-noRecentsState env =
-    Feedback.emptyStateWithIcon env.theme
-        { icon = Icon.Utensils, message = I18n.t env.language TidFoodSearchNoRecents }
-
-
-recentItemRow : Env -> Model -> Logs.RecentItem -> Element Msg
-recentItemRow env model item =
-    Element.column
-        [ Element.width Element.fill, UiCommon.testId "recent-item" ]
-        [ Surface.listRow
-            { onSelect = RecentItemClicked item
-            , leading = [ View.Product.macroDotGhost ]
-            , title = Typography.wrappedListItemTitle env.theme (FoodLog.itemName item.item)
-            , subtitle =
-                [ Typography.mutedCaptionParagraph env.theme
-                    (Text.dotSeparated
-                        [ FoodLog.itemBrand item.item, Nutrition.servingCaloriesText item ]
-                    )
-                ]
-            , trailing = []
-            }
-
-        -- Quick-add chips sit outside `Surface.listRow`, whose subtitle slot is
-        -- inside the row-select button and cannot hold nested buttons.
-        , quickAddChipRow env model item
-        ]
-
-
-quickAddChipRow : Env -> Model -> Logs.RecentItem -> Element Msg
-quickAddChipRow env model item =
-    Element.wrappedRow
-        [ Element.width Element.fill
-        , Element.spacing DesignTokens.space8
-        , Element.paddingEach
-            { top = 0
-            , right = 0
-            , bottom = DesignTokens.space16
-            , left = 0
-            }
-        ]
-        (List.map (quickAddChip env model item) (quickAddQuantities item))
-
-
-quickAddQuantities : Logs.RecentItem -> List Nutrition.Quantity
-quickAddQuantities item =
-    case List.map .quantity item.topQuantities of
-        [] ->
-            [ item.quantity ]
-
-        quantities ->
-            quantities
-
-
-quickAddChipState : Model -> Logs.RecentItem -> Nutrition.Quantity -> QuickAddButtonState
-quickAddChipState model item quantity =
-    let
-        key : String
-        key =
-            recentItemKey item quantity
-    in
-    if quickAddIsAdding key model.quickAdd then
-        QuickAddAdding
-
-    else if not (canStartQuickAdd model.quickAdd) then
-        -- A sibling chip is mid-flight, so this tap would be dropped by the
-        -- `canStartQuickAdd` guard. Show that the chip is unavailable instead.
-        QuickAddBlocked
-
-    else if List.any (\addedItem -> addedItem.key == key) model.addedItems then
-        QuickAddAdded
-
-    else
-        QuickAddCanAdd
-
-
-quickAddChip : Env -> Model -> Logs.RecentItem -> Nutrition.Quantity -> Element Msg
-quickAddChip env model item quantity =
-    let
-        state : QuickAddButtonState
-        state =
-            quickAddChipState model item quantity
-
-        label : String
-        label =
-            "+ " ++ Nutrition.displayQuantityText quantity
-
-        ( tone, submitState, submittingLabel ) =
-            case state of
-                QuickAddCanAdd ->
-                    ( Button.Soft, Nothing, Nothing )
-
-                QuickAddAdding ->
-                    ( Button.Soft
-                    , Just Button.Submitting
-                    , Just (I18n.t env.language TidFoodSearchAdding)
-                    )
-
-                QuickAddAdded ->
-                    ( Button.Primary, Just Button.Submitted, Nothing )
-
-                QuickAddBlocked ->
-                    ( Button.Soft, Just Button.Disabled, Nothing )
-    in
-    Button.textButton env.device
-        env.theme
-        { tone = tone
-        , width = Button.ContentWidth
-        , label = label
-        , onPress = RecentQuickAddClicked item quantity
-        , submitState = submitState
-        , submittingLabel = submittingLabel
-        , trailing = Nothing
-        }

@@ -3,6 +3,7 @@ use crate::{
     api::{Api, Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status},
+    date::display_timestamp,
     model::*,
     route::Route,
     text::non_blank,
@@ -79,12 +80,8 @@ impl SignIn {
                 Some(api) => ctx.api = api,
                 None => self.error = Some(ctx.t("ApiErrorBadUrl")),
             },
-            SignInEvent::Username(v) => {
-                (self.username, self.error, self.expired) = (v, None, self.expired && ctx.native)
-            }
-            SignInEvent::Password(v) => {
-                (self.password, self.error, self.expired) = (v, None, self.expired && ctx.native)
-            }
+            SignInEvent::Username(v) => (self.username, self.error) = (v, None),
+            SignInEvent::Password(v) => (self.password, self.error) = (v, None),
             SignInEvent::Submit => {
                 let username = non_blank(&self.username);
                 let problem = match &username {
@@ -126,11 +123,8 @@ impl SignIn {
             password: self.password.clone(),
             submit: ctx.t(if self.busy { keys[2] } else { keys[1] }),
             busy: self.busy,
-            error: self
-                .error
-                .clone()
-                .or_else(|| (self.expired && !ctx.native).then(|| ctx.t("LoginSessionExpired"))),
-            expired: self.expired && ctx.native && self.error.is_none(),
+            error: self.error.clone(),
+            expired: self.expired && (self.error.is_none() || !ctx.native),
         }
     }
 }
@@ -155,15 +149,17 @@ pub struct UserView {
     pub display_name: String,
     pub is_admin: bool,
     pub is_active: bool,
+    pub created: String,
 }
 
-fn user_view(user: &User) -> UserView {
+fn user_view(ctx: &Ctx, user: &User) -> UserView {
     UserView {
         id: user.id.clone(),
         username: user.username.clone(),
         display_name: user.display_name.clone(),
         is_admin: user.role == Role::Admin,
         is_active: user.status == "active",
+        created: display_timestamp(ctx.lang, &user.created_at),
     }
 }
 
@@ -179,7 +175,7 @@ pub fn view_users(ctx: &Ctx) -> UsersView {
     UsersView {
         status: ctx.status(&load),
         users: if let Load::Ready(users) = load {
-            users.iter().map(user_view).collect()
+            users.iter().map(|u| user_view(ctx, u)).collect()
         } else {
             Vec::new()
         },
@@ -339,6 +335,9 @@ impl EditUser {
                         if action == Some(UserAction::ResetPassword) {
                             self.password.clear();
                         }
+                        if !ctx.native {
+                            ctx.go(Route::Admin);
+                        }
                     }
                     Err(error) => self.error = Some(ctx.failed(error)),
                 }
@@ -374,7 +373,7 @@ impl EditUser {
         EditUserView {
             status: ctx.status(&load),
             user: if let Load::Ready(user) = load {
-                Some(user_view(user))
+                Some(user_view(ctx, user))
             } else {
                 None
             },

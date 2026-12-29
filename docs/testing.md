@@ -47,71 +47,38 @@ Coverage uses `cargo-llvm-cov`
 cd backend && cargo llvm-cov --ignore-filename-regex 'tests/'   # add --html --open, or --lcov
 ```
 
+## App core
+
+`core/tests/` drives the whole core through `support::Shell`, which answers its
+requests and effects in memory. Page rules, navigation, caching, validation and
+request bodies are tested here, once for both apps: `Shell::open` is the web,
+`Shell::open_native` is iOS.
+
 ## Web
 
-Properties cover `Lib.*`, pure `Data.*`, `Access`, `Store`, `Page.reconcile`,
-`Ui.Workspace.paneVisibility`, `Ui.CategoryTag.rows`, `Main.classifyDevice` and
-`reclassifyDevice`, and `Api.Client.failure`. Component tests keep validation,
-payload branches and arithmetic; update flows belong to page stories.
+Elm only draws, so its tests cover what it still decides: `Lib.*`, dates and
+the calendar grid, `Main`'s screen classes and focus rules, menus in `Chrome` and
+`Page.Settings.Landing`, `View.Chrome`, `View.Nutrients` percentages, one heading
+per page, and `Ui.*`.
 
-Only these wire types get a roundtrip:
+- `Data.Route.Route` roundtrips: `fromPath (routeToPath route) == route`, except
+  `/`, which is the core's path for its not-found page.
+- `Data.MealSlot.MealSlot` roundtrips: `fromString (toString slot) == Just slot`.
 
-| Type | Roundtrip |
-|---|---|
-| `Lib.Date.LocalDate` | `fromString (format date) == Just date` |
-| `Data.Route.Route` | `fromUrl (routeToPath route) == Just route` |
-| `Data.MealSlot.MealSlot` | exhaustive `fromString (toString slot) == Just slot` |
-| `Data.DiaryPrefs.DiaryPrefs` | `decoder (encoder prefs) == Ok prefs` |
-
-Request encoders get a property only for an optional or purpose-encoded branch:
-create log, update log, API-key create, ad-hoc log, chat request.
-`Lib.JsonTest` tests the generic `maybe`/`andMap` combinators, not a wire type.
-
-Helpers in `tests/Support/`: `Fuzz` (generators), `Fixtures` (dates, API errors,
-messages) and `Story` (`runSteps`, `step`, `bind`, `finish`, `ignoreCmd`,
-`modelFromUpdate`), `Color` and `ErrorState`. Page-specific builders stay beside their page.
-
-### Allowed exceptions
-
-Outside properties, roundtrips and stories, only:
-
-1. `Api.Client.failure` maps 401 to `SessionExpired` (one property).
-2. `Access.resolveRoute` exhaustive decision property.
-3. `Store` request-token/session property.
-4. API-key pane generation/re-entry race as one or two page-level pane-lifetime
-   stories; the generation race is one of them. A story may read a request ID or
-   copy ID to route a simulated completion, but must not assert equality on that
-   ID; IDs are an implementation detail, not user-visible output.
-5. Intentional decoder leniency/strictness:
-   - unknown meal slot decodes to `Nothing`;
-   - unknown API-key scope decodes to `UnknownScope`.
-6. `Ui.CategoryTag` overflow render.
+Helpers in `tests/Support/`: `Fuzz` (generators), `Fixtures` (dates) and `Color`.
 
 ### Mutation sanity checks
 
 Before calling web test work done, break each of these and see a test fail:
 
-- change the macro factors in `Data.Nutrition`;
 - change `addDays`/`previousDay` month-end behavior;
 - change `shiftMonth` year-boundary behavior;
 - change `Ui.MonthCalendar.monthRows` to six rows or `List.take 4` (the
   calendar partition property must fail);
-- remove the generation check in `Store.settle`;
-- change `Store.settle` so an `Err` result is not cached (the failed-settlement
-  law must fail);
-- remove the valid-date branch from `Data.LocalCtx.fromRaw` (a valid
-  `YYYY-MM-DD` plus timezone must still return `Just`);
-- change `Data.Route.fromUrl` so an unknown path does not decode to `NotFound`;
-- change `Data.Search.applyCompletion` so a plain-token completion rewrites
-  earlier tokens or drops the leading text;
-- change `Data.Nutrition.scaledSnapshotForQuantity` so a non-numeric current
-  amount is accepted instead of yielding `Nothing`;
-- remove an optional-field branch from `createLogRequestEncoder` or the API-key
-  expiry encoder;
-- change `Page.reconcile` to reinitialize existing panes;
+- change `Data.Route.fromPath` so an unknown path is not `NotFound`;
+- change the macro factors in `View.Nutrients.macroPercents`;
 - change `Ui.Workspace.paneLimit`;
-- change the `Ui.CategoryTag` overflow count;
-- remove a required field from an encoder covered by a branch property.
+- change the `Ui.CategoryTag` overflow count.
 
 ## Browser Layout Harness
 

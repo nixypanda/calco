@@ -6,6 +6,7 @@ pub mod cache;
 pub mod chat;
 pub mod ctx;
 pub mod date;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 pub mod i18n;
 pub mod level;
@@ -16,6 +17,8 @@ pub mod query;
 pub mod route;
 pub mod store;
 pub mod text;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod widget;
 
 pub use app::{CalCo, Event, Model, ViewModel};

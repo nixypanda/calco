@@ -1,5 +1,6 @@
 use crate::{
     amount,
+    ctx::Ctx,
     i18n::{Language, t},
     text::unique_by,
 };
@@ -224,7 +225,33 @@ pub fn label(lang: Language, code: &str) -> String {
     LABELS
         .iter()
         .find(|(c, _)| *c == code)
-        .map_or_else(|| code.to_owned(), |(_, key)| t(lang, key))
+        .map_or_else(|| label_from_code(code), |(_, key)| t(lang, key))
+}
+
+/// `RIBOFLAVIN_MG` is "Riboflavin (mg)".
+fn label_from_code(code: &str) -> String {
+    let (name, unit) = match code.rsplit_once('_') {
+        Some((name, "G" | "MG" | "UG" | "KCAL")) => (name, code.rsplit('_').next()),
+        _ => (code, None),
+    };
+    let words: Vec<String> = name
+        .split('_')
+        .map(|word| {
+            let (first, rest) = word.split_at(word.chars().next().map_or(0, char::len_utf8));
+            format!("{}{}", first.to_uppercase(), rest.to_lowercase())
+        })
+        .collect();
+    let suffix = unit.map(|u| format!(" ({})", u.to_lowercase()));
+    format!("{}{}", words.join(" "), suffix.unwrap_or_default())
+}
+
+/// The web shows the server's own names, in English whatever the language.
+pub fn name(ctx: &Ctx, code: &str, server_name: &str) -> String {
+    if ctx.native || server_name.is_empty() {
+        label(ctx.lang, code)
+    } else {
+        server_name.to_owned()
+    }
 }
 
 /// The table order: known nutrients as listed above, then the rest by code.

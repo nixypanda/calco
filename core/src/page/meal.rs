@@ -1,11 +1,12 @@
 use super::log_form::*;
 use crate::{
+    amount,
     api::{ApiError, Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status, after},
     date::LocalDate,
     model::*,
-    nutrition::{Nutrient, Quantity, is_mass_unit},
+    nutrition::{Macro, Nutrient, Quantity, Totals, is_mass_unit},
     query::DEBOUNCE_MS,
     route::Route,
 };
@@ -90,6 +91,8 @@ pub type View = MealView;
 pub struct ComponentView {
     pub name: String,
     pub quantity: String,
+    pub kcal: Option<String>,
+    pub dominant: Option<Macro>,
     pub missing: bool,
 }
 
@@ -181,6 +184,10 @@ impl Model {
             return Cmd::done();
         }
         self.started = true;
+        // The web page only previews the recipe, per 100 g until the user asks for another amount.
+        if !ctx.native {
+            return self.request_preview(ctx);
+        }
         self.form.suggest(usual_portion(meal));
         let date = self.date.unwrap_or(ctx.today);
         last_used(
@@ -326,6 +333,15 @@ impl Model {
                 .map(|c| ComponentView {
                     name: component_name(ctx, &c.item),
                     quantity: c.quantity.display(),
+                    kcal: c
+                        .nutrition_summary
+                        .as_ref()
+                        .and_then(|s| s.energy_kcal.as_deref())
+                        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)])),
+                    dominant: c
+                        .nutrition_summary
+                        .as_ref()
+                        .and_then(|s| Totals::of_summary(s).dominant()),
                     missing: matches!(&c.item, ItemRef::Product(id)
                         if matches!(ctx.store.foods.load(id), Load::Failed(e) if e.status() == Some(404))),
                 })

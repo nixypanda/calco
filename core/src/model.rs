@@ -295,6 +295,8 @@ pub struct Unit {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct NutrientDef {
     pub code: String,
+    #[serde(default)]
+    pub name: String,
     pub unit: String,
     pub category: String,
 }
@@ -302,6 +304,8 @@ pub struct NutrientDef {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Product {
     pub id: String,
+    #[serde(default)]
+    pub source: String,
     pub visibility: String,
     pub barcode: Option<String>,
     pub name: String,
@@ -336,6 +340,8 @@ pub struct SearchProduct {
     pub brand: Option<String>,
     #[serde(default)]
     pub categories: Vec<String>,
+    #[serde(default)]
+    pub barcode: Option<String>,
     pub nutrition_summary: Per100g,
 }
 
@@ -428,6 +434,8 @@ pub struct Created {
 pub struct MealComponent {
     pub item: ItemRef,
     pub quantity: Quantity,
+    #[serde(default)]
+    pub nutrition_summary: Option<Summary>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -548,6 +556,8 @@ pub struct User {
     pub display_name: String,
     pub role: Role,
     pub status: String,
+    #[serde(default)]
+    pub created_at: String,
 }
 
 #[derive(Deserialize)]
@@ -655,6 +665,8 @@ pub enum NutrientStatus {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct DetailNutrient {
     pub code: String,
+    #[serde(default)]
+    pub name: String,
     pub section: Section,
     #[serde(deserialize_with = "optional_decimal")]
     pub known_amount: Option<Decimal>,

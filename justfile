@@ -138,7 +138,7 @@ coverage-backend:
 
 # Start the web frontend development server.
 [working-directory("frontend-web")]
-dev-frontend-web:
+dev-frontend-web: build-web-core
     npm run dev
 
 # Backwards-compatible alias for `dev-frontend-web` (the web dev server).
@@ -146,12 +146,12 @@ dev-frontend: dev-frontend-web
 
 # Build the frontend.
 [working-directory("frontend-web")]
-build-frontend:
+build-frontend: build-web-core
     npm run build
 
 # Run frontend tests.
 [working-directory("frontend-web")]
-test-frontend:
+test-frontend: build-web-core
     elm-test
 
 # Format frontend Elm sources.
@@ -233,6 +233,22 @@ format-core:
 # Check the app core formatting and run its tests.
 check-core: test-core
     cargo fmt --manifest-path core/Cargo.toml --all -- --check
+
+# `--all-features` would let `wasm-opt` write a format that browsers can't read yet.
+#
+# Build the shared Rust core for the web app: WebAssembly, and the Elm types that cross the bridge.
+[working-directory("core")]
+build-web-core:
+    cargo run --quiet --features facet_typegen --bin elm_typegen --target-dir target/typegen \
+        -- ../frontend-web/core/elm
+    cargo rustc --quiet --lib --release --crate-type cdylib --target wasm32-unknown-unknown \
+        --target-dir target/web
+    wasm-bindgen --target web --no-typescript --out-dir ../frontend-web/core/wasm \
+        target/web/wasm32-unknown-unknown/release/calco_core.wasm
+    wasm-opt -Oz --enable-bulk-memory --enable-multivalue --enable-mutable-globals \
+        --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext \
+        ../frontend-web/core/wasm/calco_core_bg.wasm \
+        -o ../frontend-web/core/wasm/calco_core_bg.wasm
 
 # --- Native frontend ---
 

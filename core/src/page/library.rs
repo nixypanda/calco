@@ -80,6 +80,10 @@ pub struct LibraryItemView {
     pub brand: Option<String>,
     /// A recipe's total and its calories.
     pub portion: String,
+    pub kcal: Option<String>,
+    pub tags: Vec<String>,
+    /// How many foods a recipe has.
+    pub ingredients: Option<String>,
     pub dominant: Option<Macro>,
 }
 
@@ -243,8 +247,11 @@ fn food_row(ctx: &Ctx, food: &Product) -> LibraryItemView {
         detail: dot_separated([
             food.brand.clone(),
             non_blank(&food.categories.join(", ")),
-            kcal,
+            kcal.clone(),
         ]),
+        kcal,
+        tags: food.categories.clone(),
+        ingredients: None,
         brand: food.brand.as_deref().and_then(non_blank),
         portion: String::new(),
         dominant: Totals::of_summary(summary).dominant(),
@@ -264,6 +271,9 @@ fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
             kcal.clone(),
         ]),
         brand: None,
+        kcal: kcal.clone(),
+        tags: Vec::new(),
+        ingredients: Some(ctx.tf("MealComponentsCount", &[&meal.components.len().to_string()])),
         portion: dot_separated([meal.total_quantity.as_ref().map(Quantity::display), kcal]),
         dominant: summary.and_then(|s| Totals::of_summary(s).dominant()),
     }
@@ -299,12 +309,15 @@ pub struct CustomFoodView {
     pub servings: Vec<String>,
     pub brand: Option<String>,
     pub categories: Option<String>,
+    pub tags: Vec<String>,
     pub serving_sizes: Vec<ServingView>,
     pub default_portion: Option<String>,
     pub units: Vec<UnitView>,
     pub nutrition: Option<NutritionView>,
     pub source_url: Option<String>,
     pub source_label: Option<String>,
+    /// Only the user's own foods can change.
+    pub editable: bool,
     pub confirming_delete: bool,
     pub deleting: bool,
     pub error: Option<String>,
@@ -384,6 +397,7 @@ impl Food {
                 .collect(),
             brand: food.and_then(|f| non_blank(f.brand.as_deref()?)),
             categories: food.and_then(|f| non_blank(&f.categories.join(", "))),
+            tags: food.map(|f| f.categories.clone()).unwrap_or_default(),
             serving_sizes: serving_views(food),
             default_portion: food
                 .and_then(|f| f.default_quantity.as_ref().zip(f.default_unit.as_ref()))
@@ -394,6 +408,7 @@ impl Food {
             nutrition: food.map(|f| nutrition_view(ctx, &per_100g(f))),
             source_url,
             source_label,
+            editable: food.is_some_and(|f| f.source == "USER"),
             confirming_delete: self.confirming,
             deleting: self.deleting,
             error: self.error.clone(),

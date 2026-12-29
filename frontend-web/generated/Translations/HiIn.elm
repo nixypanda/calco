@@ -1047,6 +1047,9 @@ hiInTranslations tid =
         TidFoodSearchSearching ->
             "खोज रहा है"
 
+        TidFoodSearchShowMore ->
+            "और दिखाएँ"
+
         TidFoodSearchStarting ->
             "शुरू हो रहा है"
 

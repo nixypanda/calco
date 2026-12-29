@@ -106,9 +106,13 @@ pub fn whole(value: Decimal) -> String {
 }
 
 pub fn compact(value: Decimal) -> String {
+    compact_to(value, 2)
+}
+
+pub fn compact_to(value: Decimal, digits: u32) -> String {
     let thousand = Decimal::ONE_THOUSAND;
     if value >= thousand {
-        format!("{}k", trimmed(value / thousand, 2))
+        format!("{}k", trimmed(value / thousand, digits))
     } else {
         trimmed(value, 0)
     }

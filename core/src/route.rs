@@ -235,8 +235,14 @@ impl Route {
         )
     }
 
-    /// The page that stays open beside this one, if it is already there.
+    /// The page a link to this one opens beside it.
     pub fn context(&self) -> Option<Self> {
+        let diary = |date: &Option<LocalDate>| {
+            date.map(|_| Self::Diary {
+                date: *date,
+                calendar: None,
+            })
+        };
         match self {
             Self::Details(date) => Some(Self::Diary {
                 date: *date,
@@ -246,14 +252,28 @@ impl Route {
                 calendar: Some(month),
                 ..
             } => Some(Self::Calendar(Some(*month))),
-            Self::Food { date, slot, .. } => Some(Self::Search {
-                date: *date,
-                slot: *slot,
-            }),
+            Self::Search { date, .. } | Self::Food { date, .. } => diary(date),
             Self::CustomFood(_) => Some(Self::CustomFoods),
             Self::Meal { .. } => Some(Self::Meals),
             _ => None,
         }
+    }
+
+    /// Whether a wide layout shows this page beside the one it was opened from.
+    pub fn is_detail(&self) -> bool {
+        self.context().is_some() || matches!(self, Self::Food { .. })
+    }
+
+    /// Whether a wide layout can keep this page on the left.
+    pub fn stays_beside(&self) -> bool {
+        matches!(
+            self,
+            Self::Diary { .. }
+                | Self::Calendar(_)
+                | Self::Search { .. }
+                | Self::CustomFoods
+                | Self::Meals
+        )
     }
 
     pub fn title_key(&self) -> &'static str {

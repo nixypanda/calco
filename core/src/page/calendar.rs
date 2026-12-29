@@ -42,6 +42,7 @@ pub struct MonthView {
     pub key: String,
     pub title: String,
     pub total: String,
+    pub total_compact: String,
     pub cells: Vec<Option<CellView>>,
 }
 
@@ -52,6 +53,7 @@ pub struct CellView {
     pub is_today: bool,
     pub is_future: bool,
     pub kcal: Option<String>,
+    pub kcal_short: Option<String>,
     pub macro_shares: Vec<f64>,
     pub on_target: Option<bool>,
     pub accessibility: String,
@@ -124,7 +126,9 @@ impl Model {
             .flatten()
             .collect();
         let ready = loads.iter().filter(|l| matches!(l, Load::Ready(_))).count() as i32;
-        let months = (0..ready * CALENDAR_CHUNK)
+        // The web outlines the first months while they load.
+        let shown = if ctx.native { ready } else { ready.max(1) };
+        let months = (0..shown * CALENDAR_CHUNK)
             .map(|back| self.month(ctx, self.newest.shift(-back), &days))
             .collect();
         let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -155,6 +159,7 @@ impl Model {
         MonthView {
             key: month.to_string(),
             title: month.label(ctx.lang),
+            total_compact: amount::compact(total),
             total: ctx.tf("DiaryKcal", &[&amount::whole(total)]),
             cells: month
                 .cells()
@@ -188,6 +193,7 @@ fn cell_view(
         is_today: date == ctx.today,
         is_future: date > ctx.today,
         kcal: kcal.map(amount::compact),
+        kcal_short: kcal.map(|k| amount::compact_to(k, 1)),
         macro_shares: summary.map(shares).unwrap_or_default(),
         on_target: kcal
             .zip(target)

@@ -1,13 +1,13 @@
 import "./main.css";
+import { typingDelivered } from "./typing";
 import { Elm } from "./Main.elm";
 import { createBarcodeScanner } from "./barcodeScanner";
+import { startCore } from "./core";
 import { shrinkPhotos } from "./photoShrinker";
 
-// Elm owns the route-change scroll policy: it resets the document when the new
-// route's rendered workspace has exactly one visible pane (including Phone and
-// Tablet contextual routes with two model panes), and leaves two-pane desktop
-// layouts alone. Browser restoration would otherwise fight that policy on
-// back/forward.
+// Elm owns the route-change scroll policy: it resets the document when exactly
+// one pane is visible, and leaves two-pane desktop layouts alone. Browser
+// restoration would otherwise fight that policy on back/forward.
 if ("scrollRestoration" in window.history) {
     window.history.scrollRestoration = "manual";
 }
@@ -85,8 +85,8 @@ function applyBrowserTheme(preference) {
     }
 }
 
-const storedLanguage = readPreference("language");
-applyDocumentLanguage(storedLanguage);
+let currentLanguage = readPreference("language");
+applyDocumentLanguage(currentLanguage);
 applyBrowserTheme(currentThemePreference);
 
 const app = Elm.Main.init({
@@ -96,7 +96,7 @@ const app = Elm.Main.init({
         windowHeight: window.innerHeight,
         themeMode: currentThemePreference,
         systemPrefersDark: systemPrefersDark(),
-        language: storedLanguage,
+        language: currentLanguage,
     },
 });
 
@@ -114,32 +114,33 @@ if (darkModeQuery) {
     }
 }
 
-// Browser integration ports: Elm owns app state and asks JavaScript for the
-// few browser effects it cannot perform directly.
-let lastSentDate = null;
+const coreLanguages = {
+    en_US: "English",
+    hi_IN: "Hindi",
+};
 
-// The layout harness needs a deterministic date-gate window. In development a
-// `?holdLocalCtx=1` URL suppresses every automatic send until the harness calls
-// the exposed release function. `import.meta.env.DEV` is false in production
-// builds, so the flag is ignored and the immediate send is unchanged.
-const holdLocalCtx =
-    import.meta.env.DEV && new URLSearchParams(location.search).has("holdLocalCtx");
-let localCtxHeld = holdLocalCtx;
+const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const deviceDate = () => new Date().toLocaleDateString("en-CA");
 
-function sendLocalCtx() {
-    const date = new Date().toLocaleDateString("en-CA");
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    lastSentDate = date;
-    app.ports.localCtxReceived.send({ date, timezone });
-}
-
-function sendLocalCtxIfAllowed() {
-    if (!localCtxHeld) {
-        sendLocalCtx();
+function browserCountry() {
+    try {
+        return new Intl.Locale(navigator.language).region ?? null;
+    } catch {
+        return null;
     }
 }
 
-app.ports.requestLocalCtx.subscribe(sendLocalCtxIfAllowed);
+function readClock() {
+    return {
+        today: deviceDate(),
+        local_time: new Date().toLocaleTimeString("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+        }),
+        timezone: deviceTimeZone(),
+        country: browserCountry(),
+    };
+}
 
 // `crypto.randomUUID` only exists on https and localhost, and the app is also
 // opened over plain http on a home network.
@@ -151,56 +152,221 @@ function randomUuid() {
     return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
 
-function browserCountry() {
-    try {
-        return new Intl.Locale(navigator.language).region ?? null;
-    } catch {
-        return null;
+const currentPath = () => location.pathname + location.search;
+
+// Until the core has loaded, what the user does waits here.
+const waiting = [];
+let send = (event) => waiting.push(event);
+
+let currentPane = null;
+
+// Only the page on top uses the camera.
+function sendScannerEvent(event) {
+    if (currentPane?.page.Search) {
+        send({ Page: { pane: currentPane.id, event: { Search: { Scanner: event } } } });
+    } else if (currentPane?.page.Chat) {
+        const attachments = { Attachments: { Scanner: event } };
+        send({ Page: { pane: currentPane.id, event: { Chat: attachments } } });
     }
 }
 
-app.ports.requestChatCtx.subscribe(() => {
-    const now = new Date();
-    app.ports.chatCtxReceived.send({
-        today: now.toLocaleDateString("en-CA"),
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        localTime: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        country: browserCountry(),
-        freshId: randomUuid(),
-    });
+const scannerEvents = {
+    started: () => "Started",
+    stopped: () => "Stopped",
+    detected: ({ barcode }) => ({ Detected: barcode }),
+    failed: ({ message }) => ({ Failed: message }),
+};
+
+const barcodeScanner = createBarcodeScanner({
+    videoElementId: "calco-barcode-scanner-video",
+    onEvent: (event) => sendScannerEvent(scannerEvents[event.event](event)),
 });
 
-function releaseLocalCtx() {
-    if (!localCtxHeld) return;
-    localCtxHeld = false;
-    if (window.__calcoSendLocalCtx) {
-        delete window.__calcoSendLocalCtx;
-    }
-    sendLocalCtx();
-}
-
-if (holdLocalCtx) {
-    window.__calcoSendLocalCtx = releaseLocalCtx;
-} else {
-    // Elm blocks its first render until it knows the date, and a command sent
-    // from `init` would have been dispatched before the line above subscribed.
-    sendLocalCtx();
-}
-
-// A tab can outlive the day it booted on, and nothing else tells Elm the date
-// moved. Only push on an actual rollover: an unsolicited context is a no-op for
-// the save paths, but there is no reason to wake every pane once a minute.
-function sendLocalCtxIfDayChanged() {
-    if (!localCtxHeld && new Date().toLocaleDateString("en-CA") !== lastSentDate) {
-        sendLocalCtx();
+async function copyText(text) {
+    try {
+        // Missing on plain http; the text remains selectable.
+        await navigator.clipboard.writeText(text);
+        return "Done";
+    } catch {
+        return "Failed";
     }
 }
 
-setInterval(sendLocalCtxIfDayChanged, 60000);
+const chatTimeoutMs = 180000;
+const photoFiles = new Map();
+let chatRequest = null;
+
+async function sendChat({ url, request, photos }) {
+    chatRequest?.abort();
+    const controller = new AbortController();
+    chatRequest = controller;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, chatTimeoutMs);
+    const body = new FormData();
+    body.append("request", new Blob([request], { type: "application/json" }));
+    photos.forEach((id, index) => {
+        body.append("photos", photoFiles.get(id), `photo-${index + 1}.jpg`);
+    });
+    try {
+        const response = await fetch(url, { method: "POST", body, signal: controller.signal });
+        const retryAfter = Number.parseInt(response.headers.get("Retry-After"), 10);
+        return {
+            Http: {
+                status: response.status,
+                retry_after: Number.isNaN(retryAfter) ? null : retryAfter,
+                body: Array.from(new Uint8Array(await response.arrayBuffer())),
+            },
+        };
+    } catch {
+        return timedOut ? "TimedOut" : "Failed";
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+let chosenPhotos = [];
+
+app.ports.photosChosen.subscribe(({ files, event }) => {
+    // The picker's list empties itself.
+    chosenPhotos = Array.from(files);
+    send(event);
+});
+
+async function preparePhotos(limit) {
+    const { photos, unreadable } = await shrinkPhotos(chosenPhotos.slice(0, limit));
+    photos.forEach(({ file, url }) => photoFiles.set(url, file));
+    return { Photos: { ids: photos.map(({ url }) => url), unreadable } };
+}
+
+function forgetPhotos(ids) {
+    ids.forEach((id) => {
+        photoFiles.delete(id);
+        URL.revokeObjectURL(id);
+    });
+}
+
+const spaceAboveTarget = 16;
+
+function scrollTo(id) {
+    // Elm draws the target in the next frame, after anything already waiting for it.
+    requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+            const target = document.getElementById(id);
+            if (target) {
+                const top =
+                    id === "chat-end"
+                        ? document.documentElement.scrollHeight
+                        : target.getBoundingClientRect().top + window.scrollY - spaceAboveTarget;
+                window.scrollTo(0, top);
+            }
+        }),
+    );
+}
+
+function shell(operation, answer) {
+    const [[name, value]] =
+        typeof operation === "string" ? [[operation]] : Object.entries(operation);
+    switch (name) {
+        case "Navigate":
+            if (value.replace) {
+                history.replaceState(null, "", value.path);
+            } else {
+                history.pushState(null, "", value.path);
+            }
+            break;
+        case "CopyText":
+            copyText(value).then(answer);
+            break;
+        case "StartScanner":
+            barcodeScanner.start().catch(() => sendScannerEvent({ Failed: null }));
+            break;
+        case "StopScanner":
+            barcodeScanner.stop();
+            break;
+        case "PreparePhotos":
+            preparePhotos(value.limit).then(answer);
+            break;
+        case "ForgetPhotos":
+            forgetPhotos(value);
+            break;
+        case "SendChat":
+            sendChat(value).then(answer);
+            break;
+        case "CancelChat":
+            chatRequest?.abort();
+            break;
+        case "ReadClock":
+            answer({ Clock: { clock: readClock(), fresh_id: randomUuid() } });
+            break;
+        case "ScrollTo":
+            scrollTo(value);
+            break;
+        case "SetLanguage":
+            // Elm, which asked for it, has already saved it.
+            break;
+        default:
+            throw new Error(`The web shell can't do this: ${name}`);
+    }
+}
+
+function showView(view) {
+    currentPane = view.panes.at(-1) ?? null;
+    app.ports.coreView.send(view);
+}
+
+let clockDate = deviceDate();
+
+startCore({ onView: showView, shell })
+    .then((sendToCore) => {
+        clockDate = deviceDate();
+        sendToCore({
+            Start: {
+                api_base: location.origin,
+                language: coreLanguages[currentLanguage] ?? "English",
+                clock: readClock(),
+                path: currentPath(),
+                native: false,
+                widget: false,
+            },
+        });
+        send = sendToCore;
+        waiting.forEach(send);
+    })
+    .catch((error) => console.error("CalCo could not start", error));
+
+app.ports.coreEvent.subscribe((event) => {
+    send(event);
+    typingDelivered();
+});
+
+app.ports.openPath.subscribe((path) => {
+    history.pushState(null, "", path);
+    send({ Navigated: path });
+});
+
+app.ports.reportError.subscribe((message) => {
+    console.error(message);
+});
+
+// A tab can outlive the day it booted on, and nothing else tells the core the
+// date moved.
+function sendClockIfDayChanged() {
+    if (deviceDate() !== clockDate) {
+        clockDate = deviceDate();
+        send({ ClockChanged: readClock() });
+    }
+}
+
+setInterval(sendClockIfDayChanged, 60000);
 
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-        sendLocalCtxIfDayChanged();
+        sendClockIfDayChanged();
+    } else {
+        barcodeScanner.stop();
     }
 });
 
@@ -211,6 +377,7 @@ app.ports.persistThemeMode.subscribe((mode) => {
 });
 
 app.ports.persistLanguage.subscribe((language) => {
+    currentLanguage = language;
     applyDocumentLanguage(language);
     writePreference("language", language);
 });
@@ -219,62 +386,7 @@ app.ports.reloadPage.subscribe(() => {
     location.reload();
 });
 
-app.ports.revokePhotoPreviewUrls.subscribe((urls) => {
-    urls.forEach((url) => URL.revokeObjectURL(url));
-});
-
-app.ports.shrinkPhotos.subscribe(async ({ ticket, files }) => {
-    // Copied before the first await, because the picker's list empties itself.
-    const { photos, unreadable } = await shrinkPhotos(Array.from(files));
-    app.ports.photosShrunk.send({ ticket, photos, unreadable });
-});
-
-app.ports.copyText.subscribe(async (request) => {
-    const result = {
-        generation: request.generation,
-        requestId: request.requestId,
-        succeeded: false,
-    };
-    try {
-        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
-            throw new Error("Clipboard API unavailable");
-        }
-        await navigator.clipboard.writeText(request.text);
-        result.succeeded = true;
-    } catch (_) {
-        // Clipboard access can be blocked; the token remains selectable.
-    }
-    app.ports.copyTextResult.send(result);
-});
-
-// Barcode scanner port wiring.
-const barcodeScanner = createBarcodeScanner({
-    videoElementId: "calco-barcode-scanner-video",
-    onEvent: (event) => app.ports.barcodeScannerEvent.send(event),
-});
-
-app.ports.requestBarcodeScanStart.subscribe(() => {
-    barcodeScanner.start().catch(() => {
-        app.ports.barcodeScannerEvent.send({
-            event: "failed",
-            message: "Barcode scanning could not be started. Enter the barcode manually.",
-        });
-    });
-});
-
-app.ports.requestBarcodeScanStop.subscribe(() => {
-    barcodeScanner.stop();
-});
-
 window.addEventListener("pagehide", () => {
     barcodeScanner.stop();
-    document.querySelectorAll('img[src^="blob:"]').forEach((image) => {
-        URL.revokeObjectURL(image.src);
-    });
-});
-
-document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-        barcodeScanner.stop();
-    }
+    forgetPhotos([...photoFiles.keys()]);
 });

@@ -1,17 +1,10 @@
-module Page.Users.Dashboard exposing
-    ( Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , contentView
-    , init
-    , isBusy
-    , skeletonView
-    , update
-    )
+module Page.Users.Dashboard exposing (contentView)
 
-import Api.Client as Client
-import Data.Route exposing (Route(..))
-import Data.User exposing (User)
+import Action exposing (Action(..))
+import Core.Status as Status
+import Core.UserView exposing (UserView)
+import Core.UsersEvent as UsersEvent exposing (UsersEvent)
+import Core.UsersView exposing (UsersView)
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
@@ -20,105 +13,31 @@ import Ui.Chip as Chip
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
-import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
+import View.Problem as Problem
+import View.User
 
 
-
--- MODEL
-
-
-type Model
-    = Loading
-    | LoadFailed Client.ApiError
-    | Loaded (List User)
-
-
-init : ( Model, OutMsg )
-init =
-    ( Loading, RequestUsers )
-
-
-{-| Only the initial fetch is busy; `LoadFailed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading ->
-            True
-
-        _ ->
-            False
-
-
-
--- UPDATE
-
-
-type Msg
-    = UsersLoaded (Result Client.ApiError (List User))
-    | NavigateCreateUser
-    | NavigateEditUser String
-    | RetryClicked
-
-
-type OutMsg
-    = NoOp
-    | RequestUsers
-    | Navigate Route
-    | SessionExpired
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        UsersLoaded result ->
-            case result of
-                Ok users ->
-                    ( Loaded users, Cmd.none, NoOp )
-
-                Err error ->
-                    if Client.isUnauthorized error then
-                        ( model, Cmd.none, SessionExpired )
-
-                    else
-                        ( LoadFailed error, Cmd.none, NoOp )
-
-        NavigateCreateUser ->
-            ( model, Cmd.none, Navigate AdminCreateUser )
-
-        NavigateEditUser userId ->
-            ( model, Cmd.none, Navigate (AdminEditUser userId) )
-
-        RetryClicked ->
-            ( Loading, Cmd.none, RequestUsers )
-
-
-
--- VIEW
-
-
-contentView : Env -> Model -> Element Msg
-contentView env model =
+contentView : Env -> UsersView -> Element (Action UsersEvent)
+contentView env page =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ UiPage.titledHeader env
             { back = Nothing
             , title = I18n.t env.language TidTitleAdmin
             , actions = []
             }
-        , bodyView env model
+        , bodyView env page
         ]
 
 
-bodyView : Env -> Model -> Element Msg
-bodyView env model =
-    case model of
-        Loaded users ->
+bodyView : Env -> UsersView -> Element (Action UsersEvent)
+bodyView env page =
+    case page.status of
+        Status.Ready ->
             Surface.section env.theme
                 { header =
                     Just
@@ -128,9 +47,10 @@ bodyView env model =
                 , body =
                     List.map
                         (\user ->
-                            userListRow env.theme { user = user, onSelect = NavigateEditUser }
+                            userListRow env.theme
+                                { user = user, onSelect = Send << UsersEvent.Open }
                         )
-                        users
+                        page.users
                 , footer =
                     Just
                         (Element.el
@@ -140,7 +60,7 @@ bodyView env model =
                                 { tone = Button.Ghost
                                 , width = Button.FullWidth
                                 , label = I18n.t env.language TidUsersCreateUser
-                                , onPress = NavigateCreateUser
+                                , onPress = Send UsersEvent.Create
                                 , submitState = Nothing
                                 , submittingLabel = Nothing
                                 , trailing = Nothing
@@ -149,30 +69,23 @@ bodyView env model =
                         )
                 }
 
-        Loading ->
+        Status.Loading ->
             Skeleton.busy
                 { label = I18n.t env.language TidCommonLoading }
                 [ skeletonView env ]
 
-        LoadFailed error ->
-            Feedback.errorRetry env.theme
-                env.language
-                env.device
-                { message = Client.displayError env.language error
-                , pose = ApiProblem.pose error
-                , title = ApiProblem.title env.language error
-                , onRetry = RetryClicked
-                }
+        Status.Failed problem ->
+            Problem.retry env problem
 
 
-userListRow : Theme -> { user : User, onSelect : String -> msg } -> Element msg
+userListRow : Theme -> { user : UserView, onSelect : String -> msg } -> Element msg
 userListRow theme config =
     Surface.listRow
         { onSelect = config.onSelect config.user.id
         , leading = []
         , title = Typography.wrappedListItemTitle theme config.user.username
         , subtitle = [ Typography.mutedBodyParagraph theme config.user.displayName ]
-        , trailing = [ Chip.statusBadge theme config.user.status ]
+        , trailing = [ Chip.statusBadge theme (View.User.status config.user) ]
         }
 
 

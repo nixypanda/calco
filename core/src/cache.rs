@@ -32,6 +32,15 @@ pub enum Load<'a, V> {
     Ready(&'a V),
 }
 
+impl<'a, V> Load<'a, V> {
+    pub fn error(self) -> Option<&'a ApiError> {
+        match self {
+            Load::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 impl<K: Clone + PartialEq, V> Cache<K, V> {
     fn find(&self, key: &K) -> Option<&Entry<K, V>> {
         self.entries.iter().find(|e| e.key == *key)
