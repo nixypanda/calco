@@ -39,8 +39,4 @@ enum WidgetSky: Equatable, Sendable {
     }
 
     static let moon = FamilyPalette.dynamic(light: 0x5A6A9C, dark: 0xC9D2EE)
-
-    /// One colour for every day: today's progress already has its own on Ringo.
-    static let bar = FamilyPalette.dynamic(light: 0x157F77, dark: 0x5FD9CD)
-    static let barLabel = FamilyPalette.dynamic(light: 0xFFFFFF, dark: 0x000000)
 }

@@ -163,9 +163,11 @@ private struct DaySummaryCalories {
         guard case let .over(_, overKcal) = status else { return 104 }
         return 104 * (1 - 0.16 * CalorieStatus.ringoFat(overKcal: overKcal))
     }
+}
 
+private extension CalorieStatus {
     var barColor: Color {
-        switch status {
+        switch self {
         case let .under(level, _): FamilyPalette.level(level)
         case .onTarget: FamilyPalette.level(.met)
         case let .over(band, _): FamilyPalette.over(band: band)
@@ -285,7 +287,7 @@ private struct DaySummarySmall: View {
                 DaySummaryMacros(stats: layout.stats, scale: scale)
                 DaySummaryCaloriesBar(
                     progress: calories.progress,
-                    color: calories.barColor,
+                    color: calories.status.barColor,
                     track: WidgetSky(layout: layout).barTrack(colorScheme),
                 )
                 .frame(height: Self.barHeight * scale)
@@ -352,8 +354,13 @@ private struct DaySummaryMedium: View {
     private var bars: some View {
         HStack(alignment: .bottom, spacing: Self.columnGap * scale) {
             ForEach(layout.days, id: \.date) { day in
-                DaySummaryDayBar(day: day, height: height(day.kcal) * scale, scale: scale)
-                    .frame(width: day.isToday ? Self.todayWidth * scale : nil)
+                DaySummaryDayBar(
+                    day: day,
+                    targetKcal: layout.targetKcal,
+                    height: height(day.kcal) * scale,
+                    scale: scale,
+                )
+                .frame(width: day.isToday ? Self.todayWidth * scale : nil)
             }
         }
         .padding(.horizontal, Self.margin * scale)
@@ -370,14 +377,21 @@ private struct DaySummaryDayBar: View {
     private static let barRadius: CGFloat = 10
 
     let day: WidgetDayLayout.Day
+    let targetKcal: Double
     let height: CGFloat
     let scale: CGFloat
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        let barRadius = Self.barRadius * scale
-        UnevenRoundedRectangle(topLeadingRadius: barRadius, topTrailingRadius: barRadius, style: .continuous)
+        shape
             .fill(fill)
+            .overlay {
+                if isPale, renderingMode == .fullColor {
+                    shape
+                        .strokeBorder(FamilyPalette.level(.met).opacity(0.5), lineWidth: 1)
+                        .padding(.bottom, -Spacing.xxs)
+                }
+            }
             .widgetAccentable(isFilled)
             .frame(maxWidth: .infinity)
             .frame(height: height)
@@ -393,14 +407,38 @@ private struct DaySummaryDayBar: View {
         day.kcal > 0
     }
 
-    /// Tinted and clear widgets keep only opacity, so a solid bar would hide its letter.
+    private var shape: UnevenRoundedRectangle {
+        let barRadius = Self.barRadius * scale
+        return UnevenRoundedRectangle(topLeadingRadius: barRadius, topTrailingRadius: barRadius, style: .continuous)
+    }
+
+    private var status: CalorieStatus {
+        CalorieStatus.calorieStatus(eaten: day.kcal, target: targetKcal)
+    }
+
+    /// The palest level almost disappears against a light sky.
+    private var isPale: Bool {
+        guard isFilled, case .under(.far, _) = status else { return false }
+        return true
+    }
+
     private var fill: Color {
         guard isFilled else { return FamilyPalette.text.opacity(0.12) }
-        return WidgetSky.bar.opacity(renderingMode == .fullColor ? 1 : 0.4)
+        return renderingMode == .fullColor ? status.barColor : FamilyPalette.text.opacity(tintedOpacity)
+    }
+
+    /// Tinted and clear widgets keep only opacity. It stays low enough for the letter to show.
+    private var tintedOpacity: Double {
+        switch status {
+        case .under(.far, _): 0.22
+        case .under: 0.35
+        case .onTarget, .over: 0.5
+        }
     }
 
     private var label: Color {
-        isFilled && renderingMode == .fullColor ? WidgetSky.barLabel : FamilyPalette.text.opacity(0.7)
+        guard isFilled, renderingMode == .fullColor else { return FamilyPalette.text.opacity(0.7) }
+        return isPale ? FamilyPalette.text : .black.opacity(0.85)
     }
 }
 

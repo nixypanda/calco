@@ -190,7 +190,9 @@ The four roles are shared. In CalCo:
   stays full in the over colour.
 - **Medium** (`systemMedium`): the eaten grams in a row under the status, and
   the last 7 days' calories as bars, with Ringo standing on today
-  (ringo-spec §2). The bars share one colour: over days aren't marked.
+  (ringo-spec §2). Each bar has its calorie level's colour, apricot when
+  over. Past days are compared with the current target, because the snapshot has
+  no older ones.
 - The sky behind follows his mood (`WidgetSky`): lagoon up to and on target,
   apricot over it, dusk when he is `stuffed`, and the plate when signed out. The
   status text stays neutral on it and says "kcal over", so meaning is not
