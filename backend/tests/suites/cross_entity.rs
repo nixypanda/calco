@@ -296,3 +296,63 @@ async fn shared_content_keeps_creator_writes_and_food_logs_private(pool: DbPool)
     let (status, _, _) = send(&router, req).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn a_log_keeps_its_nutrition_until_its_quantity_changes(pool: DbPool) {
+    let router = app(pool).await;
+    let (_, user) = bootstrap_and_user(&router).await;
+    let food = |kcal: i64| {
+        json!({
+            "name": "Oats",
+            "categories": [],
+            "nutrients": [
+                { "code": "ENERGY_KCAL", "amount_per_100g": kcal },
+                { "code": "PROTEIN_G", "amount_per_100g": 5 },
+                { "code": "CARBS_G", "amount_per_100g": 10 },
+                { "code": "FAT_G", "amount_per_100g": 2 }
+            ],
+            "servings": []
+        })
+    };
+    let created: Value = post_json(
+        &router,
+        "/api/foods/custom",
+        &user,
+        &food(100),
+        StatusCode::CREATED,
+    )
+    .await;
+    let food_uri = format!("/api/foods/custom/{}", created["id"].as_str().unwrap());
+    let item = json!({ "type": "product", "id": created["id"] });
+    let quantity = json!({ "amount": 100, "unit": "g" });
+    let log: Value = post_json(
+        &router,
+        "/api/logs",
+        &user,
+        &json!({ "log_date": "2026-09-14", "item": item, "quantity": quantity }),
+        StatusCode::CREATED,
+    )
+    .await;
+    let log_uri = format!("/api/logs/{}", log["id"].as_str().unwrap());
+    let _: Value = put_json(&router, &food_uri, &user, &food(500), StatusCode::OK).await;
+
+    let detail_edits = [
+        json!({ "notes": "late" }),
+        json!({ "log_date": "2026-09-15" }),
+        json!({ "meal_slot": "dinner", "item": item, "quantity": quantity }),
+    ];
+    for body in &detail_edits {
+        let updated: Value = put_json(&router, &log_uri, &user, body, StatusCode::OK).await;
+        assert_eq!(updated["nutrients"], log["nutrients"], "{body}");
+    }
+    let resized = json!({ "quantity": { "amount": 200, "unit": "g" } });
+    let updated: Value = put_json(&router, &log_uri, &user, &resized, StatusCode::OK).await;
+    assert_ne!(updated["nutrients"], log["nutrients"]);
+
+    delete_no_content(&router, &food_uri, &user).await;
+    let resized_item = json!({ "notes": "x", "item": item, "quantity": resized["quantity"] });
+    for body in detail_edits[..2].iter().chain([&resized_item]) {
+        let kept: Value = put_json(&router, &log_uri, &user, body, StatusCode::OK).await;
+        assert_eq!(kept["nutrients"], updated["nutrients"], "{body}");
+    }
+}

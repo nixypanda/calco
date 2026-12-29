@@ -254,19 +254,17 @@ impl FoodLogService {
         let existing = self.get_food_log(id, actor_id).await?;
 
         // Clients resend the stored quantity when only the notes changed, and it
-        // may predate the cap.
-        if let Some(quantity) = &input.quantity
-            && (!is_resent_amount(quantity.amount(), existing.quantity_amount())
-                || quantity.unit() != existing.quantity_unit())
-        {
+        // may predate the limits.
+        let new_quantity = input.quantity.filter(|quantity| {
+            !is_resent_amount(quantity.amount(), existing.quantity_amount())
+                || quantity.unit() != existing.quantity_unit()
+        });
+        if let Some(quantity) = &new_quantity {
             check_entered_quantity("quantity", quantity.amount())?;
         }
-
-        let item = input.item;
-        let quantity = input.quantity.unwrap_or_else(|| {
-            Quantity::new(existing.quantity_amount(), existing.quantity_unit().clone())
-                .expect("existing food log quantity must be valid")
-        });
+        let new_item = input
+            .item
+            .filter(|item| Some(item) != existing.item().as_ref().as_ref());
         let log_date = input.log_date.unwrap_or(existing.log_date());
         let meal_slot = match input.meal_slot {
             Some(opt) => opt,
@@ -280,16 +278,26 @@ impl FoodLogService {
             .notes
             .unwrap_or_else(|| existing.notes().map(str::to_owned));
 
+        if new_item.is_none() && new_quantity.is_none() {
+            let updated = existing.update_details(log_date, meal_slot, device_timezone, notes);
+            self.food_log_repo.update(&updated).await?;
+            return Ok(updated);
+        }
+        let quantity = new_quantity.unwrap_or_else(|| {
+            Quantity::new(existing.quantity_amount(), existing.quantity_unit().clone())
+                .expect("existing food log quantity must be valid")
+        });
+
         let updated = match existing.item() {
             FoodLogItemSnapshot::AdHoc { .. } => {
-                if item.is_some() {
+                if new_item.is_some() {
                     return Err(JournalError::Validation(
                         "the item of an ad-hoc food log cannot be changed".into(),
                     ));
                 }
                 existing.update_ad_hoc_log(log_date, meal_slot, device_timezone, quantity, notes)?
             }
-            _ => match item.or_else(|| existing.item().as_ref()) {
+            _ => match new_item.or_else(|| existing.item().as_ref()) {
                 Some(FoodLogItemRef::Product(product_id)) => {
                     let product = self
                         .catalog

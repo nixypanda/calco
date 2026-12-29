@@ -479,6 +479,25 @@ impl FoodLog {
         self.updated_at
     }
 
+    /// Keeps the logged nutrition: a food edited or deleted since must not change
+    /// what was eaten.
+    pub fn update_details(
+        &self,
+        log_date: NaiveDate,
+        meal_slot: Option<MealSlot>,
+        device_timezone: Option<String>,
+        notes: Option<String>,
+    ) -> Self {
+        Self {
+            log_date,
+            meal_slot,
+            device_timezone,
+            notes,
+            updated_at: Utc::now(),
+            ..self.clone()
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_product_log(
         &self,
