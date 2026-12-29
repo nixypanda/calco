@@ -14,16 +14,16 @@ rustPlatform.buildRustPackage {
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../core/Cargo.lock
-      ../core/Cargo.toml
-      ../core/i18n
-      ../core/src
+      ../frontend-core/Cargo.lock
+      ../frontend-core/Cargo.toml
+      ../frontend-core/i18n
+      ../frontend-core/src
       ../frontend-web/i18n
     ];
   };
-  sourceRoot = "source/core";
+  sourceRoot = "source/frontend-core";
 
-  cargoLock.lockFile = ../core/Cargo.lock;
+  cargoLock.lockFile = ../frontend-core/Cargo.lock;
 
   nativeBuildInputs = [
     binaryen

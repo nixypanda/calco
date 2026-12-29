@@ -2,7 +2,7 @@
 
 The Elm app in `frontend-web/` draws the pages and runs on the shared Rust core,
 compiled to WebAssembly. What the app does (requests, caching, validation,
-routes, navigation, most text) is in [`core/`](../core/README.md), so the state,
+routes, navigation, most text) is in [`frontend-core/`](../frontend-core/README.md), so the state,
 routing and API rules of the [family web conventions](../../co-design/web.md)
 don't apply here; its rules for views do. Visual rules are in
 [design-spec](../../co-design/design-spec.md). This document has what is specific
@@ -16,9 +16,9 @@ Page/*.elm --Action--> Page.elm --Event--> Main port --> index.js, core.js --> c
      +-- Core.* views <-- Main port <-- the new view, or work for the browser <-+
 ```
 
-- `core/elm/Core/*` are Elm types and JSON codecs that `just build-web-core`
+- `frontend-web/core/elm/Core/*` are Elm types and JSON codecs that `just build-web-core`
   generates from the core's `ViewModel` and `Event`, with the WebAssembly in
-  `core/wasm/`. Neither is committed: never edit them, change the Rust type.
+  `frontend-web/core/wasm/`. Neither is committed: never edit them, change the Rust type.
 - A page is `view env menu page`, where `page` is the core's view of it. It
   returns `Action`s: `Send` an event to the core, or something Elm keeps for
   itself, such as an open menu or the suggestion under the arrow keys.
@@ -32,7 +32,7 @@ Page/*.elm --Action--> Page.elm --Event--> Main port --> index.js, core.js --> c
 
 ## Routes And Navigation
 
-The core parses these (`core/src/route.rs`); `Data.Route` writes links and
+The core parses these (`frontend-core/src/route.rs`); `Data.Route` writes links and
 reads the path of the page on screen, so change both:
 
 ```text

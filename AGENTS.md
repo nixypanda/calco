@@ -15,7 +15,7 @@ worktree). It isn't on GitHub. **If it's missing, stop and ask; don't guess.**
 | iOS | `co-design/ios.md`, `frontend-ios/AGENTS.md`, then `docs/ios-design.md` |
 | tests | `co-design/testing.md`, then `docs/testing.md` |
 | anything visual | `co-design/design-spec.md`, `co-design/ringo-spec.md` |
-| shared app core | `core/README.md` |
+| shared app core | `frontend-core/README.md` |
 | importers, database tools | `tools/AGENTS.md` |
 
 Change a shared rule there; CalCo's own decisions stay here.
@@ -37,7 +37,7 @@ Change a shared rule there; CalCo's own decisions stay here.
 - Don't add replay protection to new write paths
   ([decision](docs/decisions/2026-11-20-no-replay-protection.md)).
 - Web and iOS: pages draw the core's view and send it events; what the app does
-  lives in `core/`. iOS: no `Feature`/`View` suffixes.
+  lives in `frontend-core/`. iOS: no `Feature`/`View` suffixes.
 - Keep a test only if it proves a contract, a non-trivial branch, a race, a
   security rule, validation, or an effect. Don't restate code.
 

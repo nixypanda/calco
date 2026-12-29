@@ -1,7 +1,7 @@
 # Architecture
 
 ```text
-Elm frontend-web, SwiftUI frontend-ios (both on the Rust core/)
+Elm frontend-web, SwiftUI frontend-ios (both on the Rust core in frontend-core/)
   -> HTTP JSON under /api
 Rust axum backend
   -> sqlx

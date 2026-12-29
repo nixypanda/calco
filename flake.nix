@@ -89,7 +89,7 @@
                 elmPackages.elm-format
                 elmPackages.elm-review
                 elmPackages.elm-test
-                # The same version as `wasm-bindgen` in core/Cargo.toml.
+                # The same version as `wasm-bindgen` in frontend-core/Cargo.toml.
                 wasm-bindgen-cli_0_2_130
                 binaryen
 

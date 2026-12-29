@@ -1,4 +1,4 @@
-# CalCo app core (`core`)
+# CalCo app core (`frontend-core`)
 
 What the app does, written once in Rust with [Crux](https://redbadger.github.io/crux/):
 pages, navigation, requests, caching, validation and dynamic text. A shell draws

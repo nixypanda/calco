@@ -6,7 +6,7 @@ Read the root `AGENTS.md`, then `../../co-design/web.md`
 
 - `just dev-frontend` serves `http://localhost:1234` and proxies `/api/*` to
   `http://localhost:3001`.
-- The app runs on [`core/`](../core/README.md): change behaviour there, and only
+- The app runs on [`frontend-core/`](../frontend-core/README.md): change behaviour there, and only
   how it looks here. `just build-web-core` rebuilds it; the other web commands do
   that first. Vite picks up the new files.
 - Reusable parts of a page live in `src/Component/`: at the root when several page

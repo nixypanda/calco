@@ -19,7 +19,7 @@ from pathlib import Path
 
 import dev_simulator as native
 
-CORE = Path(native.REPO_ROOT, "core")
+CORE = Path(native.REPO_ROOT, "frontend-core")
 PACKAGE = Path(native.REPO_ROOT, "frontend-ios", "Core")
 DEVICE = "aarch64-apple-ios"
 SIMULATOR = "aarch64-apple-ios-sim"

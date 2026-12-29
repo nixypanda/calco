@@ -224,20 +224,20 @@ check-skeleton-layout *ARGS:
 
 # Run the app core tests.
 test-core:
-    cargo test --manifest-path core/Cargo.toml --locked
+    cargo test --manifest-path frontend-core/Cargo.toml --locked
 
 # Format the app core sources.
 format-core:
-    cargo fmt --manifest-path core/Cargo.toml --all
+    cargo fmt --manifest-path frontend-core/Cargo.toml --all
 
 # Check the app core formatting and run its tests.
 check-core: test-core
-    cargo fmt --manifest-path core/Cargo.toml --all -- --check
+    cargo fmt --manifest-path frontend-core/Cargo.toml --all -- --check
 
 # `--all-features` would let `wasm-opt` write a format that browsers can't read yet.
 #
 # Build the shared Rust core for the web app: WebAssembly, and the Elm types that cross the bridge.
-[working-directory("core")]
+[working-directory("frontend-core")]
 build-web-core:
     cargo run --quiet --features facet_typegen --bin elm_typegen --target-dir target/typegen \
         -- ../frontend-web/core/elm

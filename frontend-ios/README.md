@@ -1,7 +1,7 @@
 # CalCo native client (`frontend-ios`)
 
 SwiftUI for **iOS 26 and iPadOS 26**, on the shared Rust core in
-[`core/`](../core/README.md). Xcode version, folders, naming and test rules are
+[`frontend-core/`](../frontend-core/README.md). Xcode version, folders, naming and test rules are
 the [family iOS conventions](../../co-design/ios.md); its reducer rules don't
 apply here.
 
@@ -14,7 +14,7 @@ apply here.
 - `frontend-ios/Core` is a generated, git-ignored Swift package. The `just`
   recipes build it; before opening Xcode or calling `xcodebuild` in a fresh
   checkout, run `just build-ios-core` inside `nix develop`, and again after
-  changing `core/`.
+  changing `frontend-core/`.
 - The `CalCoWidget` Home Screen widget extension shares an App Group with the
   app (`CALCO_APP_GROUP`: `group.dev.calco.CalCo`; `Test` uses
   `group.dev.calco.CalCo.Test`). The app target depends on and embeds it, and
@@ -140,7 +140,7 @@ Screen behaviour is in [Native Design](../docs/ios-design.md).
 
 `Tests/` is a synchronized folder for `CalCoTests` (Swift Testing, hosted). Most
 tests use `@testable import CalCo`; no network or database required. Page
-behaviour is tested in `core/tests`; `AppCoreTests` covers the bridge. Keep
+behaviour is tested in `frontend-core/tests`; `AppCoreTests` covers the bridge. Keep
 unit-test derived data separate from app-only builds.
 
 Tests run in parallel in one process, so:

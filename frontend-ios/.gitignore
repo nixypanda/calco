@@ -33,5 +33,5 @@ timeline.xctimeline
 !Data/
 !Data/*.swift
 
-# Built from ../core by scripts/build_core.py
+# Built from ../frontend-core by scripts/build_core.py
 /Core/

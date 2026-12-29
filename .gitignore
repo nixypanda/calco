@@ -56,5 +56,5 @@ data-fixed*/
 **/apps/*.md
 
 # Rust core build output
-core/target/
-core/generated/
+frontend-core/target/
+frontend-core/generated/

@@ -49,7 +49,7 @@ cd backend && cargo llvm-cov --ignore-filename-regex 'tests/'   # add --html --o
 
 ## App core
 
-`core/tests/` drives the whole core through `support::Shell`, which answers its
+`frontend-core/tests/` drives the whole core through `support::Shell`, which answers its
 requests and effects in memory. Page rules, navigation, caching, validation and
 request bodies are tested here, once for both apps: `Shell::open` is the web,
 `Shell::open_native` is iOS.

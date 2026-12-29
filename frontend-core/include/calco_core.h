@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* See core/src/ffi.rs. Input is only read during the call. Results are freed with calco_free; a
+/* See frontend-core/src/ffi.rs. Input is only read during the call. Results are freed with calco_free; a
    null `data` means the input was unreadable. */
 typedef struct CalCoHandle CalCoHandle;
 typedef struct {
