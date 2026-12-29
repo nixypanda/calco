@@ -144,6 +144,7 @@ def make_product(
             {"code": "g", "name": "Gram", "kind": "mass"},
             {"code": "serving", "name": "Serving", "kind": "serving"},
         ],
+        "updated_at": "2026-11-01T10:00:00Z",
     }
 
 
@@ -713,6 +714,7 @@ def make_log(
         "quantity": {"amount": amount, "unit": unit},
         "nutrients": nutrient_amounts(float(amount)),
         "notes": notes,
+        "updated_at": "2026-11-01T10:00:00Z",
     }
 
 
@@ -1082,6 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
                 {"code": "g", "name": "Gram", "kind": "mass"},
                 {"code": "serving", "name": "Serving", "kind": "serving"},
             ],
+            "updated_at": "2026-11-01T10:00:00Z",
         }
 
     def _authorized(self) -> bool:

@@ -1,0 +1,557 @@
+mod support;
+use calco_core::{
+    app::PageEvent,
+    ctx::{ShellOp, ShellReply},
+    page::{
+        chat::*, chat_attachments::Event as Attach, chat_editor::Event as Edit,
+        search::ScannerEvent,
+    },
+};
+use serde_json::{Value, json};
+use support::*;
+
+fn act(shell: &mut Shell, event: Event) {
+    shell.page(PageEvent::Chat(event));
+}
+
+fn view(shell: &Shell) -> View {
+    shown!(shell, Chat)
+}
+
+fn attach(shell: &mut Shell, event: Attach) {
+    act(shell, Event::Attachments(event));
+}
+
+fn say(shell: &mut Shell, text: &str) {
+    act(shell, Event::Composer(text.into()));
+    act(shell, Event::Send);
+    assert_eq!(shell.question(), Some(&ShellOp::ReadClock));
+    shell.answer(ShellReply::Clock {
+        clock: clock(TODAY),
+        fresh_id: "chat-1".into(),
+    });
+}
+
+fn sent(shell: &Shell) -> Value {
+    match shell.question() {
+        Some(ShellOp::SendChat { request, .. }) => serde_json::from_str(request).expect("json"),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn http(shell: &mut Shell, status: u16, body: Value) {
+    shell.answer(ShellReply::Http {
+        status,
+        retry_after: None,
+        body: body.to_string().into_bytes(),
+    });
+}
+
+fn hear(shell: &mut Shell, message: &str, card: Value) {
+    http(
+        shell,
+        200,
+        json!({ "message": message, "card": card, "web_searches": [] }),
+    );
+}
+
+fn refuse(shell: &mut Shell, status: u16, code: &str) {
+    http(
+        shell,
+        status,
+        json!({ "error": { "code": code, "message": "no" } }),
+    );
+}
+
+fn draft(name: &str, kcal: &str) -> Value {
+    json!({
+        "name": name, "brand": null, "categories": [], "default_quantity": null, "default_unit": null, "barcode": null,
+        "nutrients": [
+            { "code": "ENERGY_KCAL", "amount_per_100g": kcal }, { "code": "PROTEIN_G", "amount_per_100g": "3" },
+            { "code": "CARBS_G", "amount_per_100g": "4" }, { "code": "FAT_G", "amount_per_100g": "5" },
+        ],
+        "servings": [{ "unit": "cup", "grams_per_unit": "200" }],
+    })
+}
+
+fn new_food() -> Value {
+    json!({ "id": "f1", "draft": draft("Curd", "60"), "changed_codes": [], "assumptions": ["full fat"], "edits": null,
+        "source": { "kind": "web", "source_url": "https://www.dairy.example/curd", "warnings": ["energy_mismatch", "from_the_future"], "extra": { "kept": true } } })
+}
+
+fn edited_food() -> Value {
+    with(
+        new_food(),
+        json!({ "edits": { "food_id": "curd", "updated_at": "v7", "before": draft("Curd", "50") } }),
+    )
+}
+
+fn card_log(id: &str, item: Value) -> Value {
+    json!({ "id": id, "log_date": TODAY, "meal_slot": "lunch", "item": item, "name": "Curd", "brand": null,
+        "quantity": { "amount": "1", "unit": "cup" }, "nutrients": nutrients("120", "6", "8", "10"), "assumptions": [] })
+}
+
+fn of_new_food() -> Value {
+    json!({ "type": "new_food", "food_id": "f1" })
+}
+
+fn one_off() -> Value {
+    json!({ "type": "one_off" })
+}
+
+fn with_card(foods: Value, logs: Value) -> Shell {
+    let mut shell = Shell::open("/ai");
+    say(&mut shell, "curd for lunch");
+    hear(
+        &mut shell,
+        "Here you go",
+        json!({ "foods": foods, "logs": logs }),
+    );
+    shell
+}
+
+fn row(shell: &Shell, id: &RowId) -> RowView {
+    let card = view(shell).card.expect("a card");
+    card.groups
+        .into_iter()
+        .flat_map(|g| g.rows)
+        .find(|r| r.id == *id)
+        .expect("the row")
+}
+
+fn food_id() -> RowId {
+    RowId::Food("f1".into())
+}
+
+fn log_id(id: &str) -> RowId {
+    RowId::Log(id.into())
+}
+
+#[test]
+fn a_message_sends_the_chat_and_the_card_comes_back_to_the_server_unchanged() {
+    let mut shell = with_card(json!([new_food()]), json!([card_log("l1", of_new_food())]));
+    say(&mut shell, "make it two");
+    let request = sent(&shell);
+    assert_eq!(
+        (
+            &request["conversation_id"],
+            &request["country"],
+            &request["local_time"]
+        ),
+        (&json!("chat-1"), &json!("IN"), &json!("12:30"))
+    );
+    assert_eq!(request["turns"].as_array().map(Vec::len), Some(3));
+    assert_eq!(
+        request["turns"][0],
+        json!({ "role": "user", "text": "curd for lunch", "photos": 0, "barcode": null })
+    );
+    assert_eq!(request["card"]["foods"][0], new_food());
+    hear(&mut shell, "Sure", json!(null));
+    let food = row(&shell, &food_id());
+    assert_eq!(
+        (food.origin.as_deref(), food.notes.len()),
+        (Some("Found online · dairy.example"), 2)
+    );
+}
+
+#[test]
+fn a_cancelled_message_returns_to_the_composer_and_ignores_its_late_reply() {
+    let mut shell = Shell::open("/ai");
+    say(&mut shell, "two rotis");
+    act(&mut shell, Event::Composer("and dal".into()));
+    act(&mut shell, Event::Cancel);
+    assert!(shell.told.contains(&ShellOp::CancelChat));
+    hear(&mut shell, "late", json!(null));
+    assert_eq!(
+        (view(&shell).composer.as_str(), view(&shell).messages.len()),
+        ("two rotis\nand dal", 0)
+    );
+}
+
+#[test]
+fn a_failed_reply_is_retried_with_the_same_turns_and_a_refused_one_is_taken_back() {
+    let mut shell = Shell::open("/ai");
+    say(&mut shell, "two rotis");
+    let first = sent(&shell);
+    shell.answer(ShellReply::TimedOut);
+    assert!(view(&shell).can_retry);
+    act(&mut shell, Event::Retry);
+    shell.answer(ShellReply::Clock {
+        clock: clock(TODAY),
+        fresh_id: "chat-2".into(),
+    });
+    assert_eq!(sent(&shell), first);
+    refuse(&mut shell, 413, "payload_too_large");
+    assert_eq!(
+        (
+            view(&shell).can_retry,
+            view(&shell).composer.as_str(),
+            view(&shell).messages.len()
+        ),
+        (false, "two rotis", 0)
+    );
+}
+
+#[test]
+fn a_retry_after_saving_still_ends_with_the_failed_message() {
+    let mut shell = with_card(json!([]), json!([card_log("l1", one_off())]));
+    say(&mut shell, "and tea");
+    shell.answer(ShellReply::TimedOut);
+    act(&mut shell, Event::SaveAll);
+    shell.reply("POST /api/logs/ad-hoc", log("a", "lunch", "120", "6"));
+    act(&mut shell, Event::Retry);
+    shell.answer(ShellReply::Clock {
+        clock: clock(TODAY),
+        fresh_id: String::new(),
+    });
+    let turns = sent(&shell)["turns"].clone();
+    assert_eq!(
+        (&turns[2]["text"], &turns[3]["text"]),
+        (&json!("Saved: Curd"), &json!("and tea"))
+    );
+    assert_eq!(sent(&shell)["card"], json!(null));
+}
+
+#[test]
+fn a_long_chat_sends_its_newest_turns_starting_with_the_user() {
+    let mut shell = Shell::open("/ai");
+    for i in 0..11 {
+        say(&mut shell, &format!("q{i}"));
+        hear(&mut shell, &format!("a{i}"), json!(null));
+    }
+    say(&mut shell, "last");
+    let turns = sent(&shell)["turns"].as_array().cloned().expect("turns");
+    assert_eq!(
+        (turns.len(), &turns[0]["text"], &turns[18]["text"]),
+        (19, &json!("q2"), &json!("last"))
+    );
+    act(&mut shell, Event::Cancel);
+    act(&mut shell, Event::Composer("x".repeat(4001)));
+    act(&mut shell, Event::Send);
+    assert!(view(&shell).composer_error.is_some());
+}
+
+#[test]
+fn saving_writes_the_new_food_first_and_points_its_log_at_it() {
+    let mut shell = with_card(
+        json!([new_food()]),
+        json!([card_log("l1", of_new_food()), card_log("l2", one_off())]),
+    );
+    act(&mut shell, Event::SaveAll);
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(shell.waiting(), ["POST /api/foods/custom"]);
+    assert_eq!(
+        shell.body("POST /api/foods/custom")["source_url"],
+        "https://www.dairy.example/curd"
+    );
+    shell.reply("POST /api/foods/custom", json!({ "id": "curd" }));
+    assert_eq!(
+        shell.body("POST /api/logs")["item"],
+        json!({ "type": "product", "id": "curd" })
+    );
+    shell.reply("POST /api/logs", log("a", "lunch", "120", "6"));
+    assert_eq!(
+        shell.body("POST /api/logs/ad-hoc")["nutrients"],
+        nutrients("120", "6", "8", "10")
+    );
+    shell.reply("POST /api/logs/ad-hoc", log("b", "lunch", "120", "6"));
+    assert_eq!(
+        view(&shell).card.expect("a card").saved_count,
+        "3 of 3 saved"
+    );
+    assert_eq!(
+        view(&shell)
+            .messages
+            .last()
+            .map(|m| m.text.clone())
+            .as_deref(),
+        Some("Saved: Curd")
+    );
+}
+
+#[test]
+fn a_food_that_fails_holds_back_its_log_and_the_rest_still_save() {
+    let mut shell = with_card(
+        json!([new_food()]),
+        json!([card_log("l1", of_new_food()), card_log("l2", one_off())]),
+    );
+    act(&mut shell, Event::SaveAll);
+    shell.fail("POST /api/foods/custom", 422, "invalid");
+    assert_eq!(shell.waiting(), ["POST /api/logs/ad-hoc"]);
+    shell.reply("POST /api/logs/ad-hoc", log("b", "lunch", "120", "6"));
+    assert!(
+        row(&shell, &log_id("l1"))
+            .message
+            .expect("why")
+            .contains("Save the new food first")
+    );
+    act(&mut shell, Event::SaveRow(log_id("l1")));
+    assert_eq!(shell.waiting(), ["POST /api/foods/custom"]);
+}
+
+#[test]
+fn a_log_that_may_be_saved_is_sent_again_only_by_its_own_retry() {
+    let mut shell = with_card(json!([]), json!([card_log("l1", one_off())]));
+    act(&mut shell, Event::SaveAll);
+    shell.drop_connection("POST /api/logs/ad-hoc");
+    assert!(
+        row(&shell, &log_id("l1"))
+            .message
+            .expect("why")
+            .contains("may have been saved")
+    );
+    act(&mut shell, Event::SaveAll);
+    say(&mut shell, "anything else?");
+    act(&mut shell, Event::SaveRow(log_id("l1")));
+    assert!(
+        shell.waiting().is_empty(),
+        "the card is locked while a reply is on its way"
+    );
+    hear(
+        &mut shell,
+        "No",
+        json!({ "foods": [], "logs": [card_log("l1", one_off())] }),
+    );
+    act(&mut shell, Event::SaveAll);
+    assert!(shell.waiting().is_empty());
+    act(&mut shell, Event::SaveRow(log_id("l1")));
+    assert_eq!(shell.waiting(), ["POST /api/logs/ad-hoc"]);
+}
+
+#[test]
+fn an_edit_saves_over_the_version_the_chat_read_and_never_over_a_newer_one() {
+    let mut shell = with_card(
+        json!([edited_food()]),
+        json!([card_log("l1", of_new_food())]),
+    );
+    let changes: Vec<_> = row(&shell, &food_id())
+        .changes
+        .into_iter()
+        .map(|c| (c.label, c.before, c.after))
+        .collect();
+    assert_eq!(
+        changes,
+        [(
+            "Energy".into(),
+            Some("50 kcal".into()),
+            Some("60 kcal".into())
+        )]
+    );
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(
+        shell.body("PUT /api/foods/custom/curd")["expected_updated_at"],
+        "v7"
+    );
+    shell.fail("PUT /api/foods/custom/curd", 409, "conflict");
+    assert!(shell.waiting().is_empty());
+    assert!(
+        row(&shell, &food_id())
+            .message
+            .expect("why")
+            .contains("changed since")
+    );
+}
+
+#[test]
+fn editing_a_food_updates_the_logs_that_use_it() {
+    let mut shell = with_card(
+        json!([new_food()]),
+        json!([card_log("l1", of_new_food()), card_log("l2", one_off())]),
+    );
+    act(&mut shell, Event::EditRow(food_id()));
+    act(
+        &mut shell,
+        Event::Editor(Edit::Nutrient {
+            code: "ENERGY_KCAL".into(),
+            text: "".into(),
+        }),
+    );
+    act(&mut shell, Event::Editor(Edit::Done));
+    assert!(view(&shell).editor.expect("still open").error.is_some());
+    act(
+        &mut shell,
+        Event::Editor(Edit::Nutrient {
+            code: "ENERGY_KCAL".into(),
+            text: "80".into(),
+        }),
+    );
+    act(&mut shell, Event::Editor(Edit::Name("Dahi".into())));
+    act(&mut shell, Event::Editor(Edit::Done));
+    let followed = row(&shell, &log_id("l1"));
+    assert_eq!(
+        (followed.name.as_str(), followed.kcal.as_str()),
+        ("Dahi", "160 kcal")
+    );
+    assert_eq!(row(&shell, &log_id("l2")).name, "Curd");
+    assert!(
+        row(&shell, &food_id())
+            .notes
+            .iter()
+            .any(|n| n.contains("Energy"))
+    );
+}
+
+#[test]
+fn removing_a_food_logs_a_one_off_or_the_saved_food_it_would_have_changed() {
+    let remove = |food: Value| {
+        let mut shell = with_card(json!([food]), json!([card_log("l1", of_new_food())]));
+        act(&mut shell, Event::EditRow(food_id()));
+        act(&mut shell, Event::Editor(Edit::Remove));
+        act(&mut shell, Event::SaveAll);
+        shell
+    };
+    assert_eq!(remove(new_food()).waiting(), ["POST /api/logs/ad-hoc"]);
+    let shell = remove(edited_food());
+    assert_eq!(shell.body("POST /api/logs")["item"]["id"], "curd");
+    assert_eq!(row(&shell, &log_id("l1")).kcal, "100 kcal");
+}
+
+#[test]
+fn retyping_an_amount_scales_its_totals_without_drift() {
+    let mut shell = with_card(json!([]), json!([card_log("l1", one_off())]));
+    act(&mut shell, Event::EditRow(log_id("l1")));
+    for text in ["", "3", "", "7", "1"] {
+        act(&mut shell, Event::Editor(Edit::Amount(text.into())));
+    }
+    act(&mut shell, Event::Editor(Edit::Done));
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(
+        shell.body("POST /api/logs/ad-hoc")["nutrients"],
+        nutrients("120", "6", "8", "10")
+    );
+}
+
+#[test]
+fn a_new_chat_asks_only_over_an_unsaved_card_and_lets_its_photos_go() {
+    let mut shell = with_card(json!([]), json!([card_log("l1", one_off())]));
+    act(&mut shell, Event::NewChat);
+    assert!(view(&shell).confirming_new_chat);
+    act(&mut shell, Event::ConfirmNewChat);
+    assert!(view(&shell).messages.is_empty() && view(&shell).card.is_none());
+    add_photos(&mut shell, &["p1"]);
+    act(&mut shell, Event::NewChat);
+    assert!(!view(&shell).confirming_new_chat);
+    assert!(
+        shell
+            .told
+            .contains(&ShellOp::ForgetPhotos(vec!["p1".into()]))
+    );
+}
+
+fn add_photos(shell: &mut Shell, ids: &[&str]) {
+    attach(
+        shell,
+        Attach::PhotosChosen {
+            count: ids.len() as u32,
+        },
+    );
+    let ids = ids.iter().map(|id| (*id).to_owned()).collect();
+    shell.answer(ShellReply::Photos { ids, unreadable: 0 });
+}
+
+#[test]
+fn photos_go_with_every_later_message_and_stop_at_the_limits() {
+    let mut shell = Shell::open("/ai");
+    attach(&mut shell, Attach::PhotosChosen { count: 5 });
+    assert!(view(&shell).attachments.problem.is_some() && shell.question().is_none());
+    add_photos(&mut shell, &["a", "b", "c", "d"]);
+    assert!(!view(&shell).attachments.can_add_photos);
+    say(&mut shell, "");
+    hear(&mut shell, "Nice", json!(null));
+    add_photos(&mut shell, &["e", "f", "g", "h"]);
+    say(&mut shell, "these too");
+    let Some(ShellOp::SendChat { photos, .. }) = shell.question() else {
+        panic!("not sent")
+    };
+    assert_eq!(photos.len(), 8);
+    assert_eq!(
+        (
+            &sent(&shell)["turns"][0]["photos"],
+            &sent(&shell)["turns"][2]["photos"]
+        ),
+        (&json!(4), &json!(4))
+    );
+    refuse(&mut shell, 400, "photo_unreadable");
+    assert_eq!(
+        (
+            view(&shell).attachments.photos.len(),
+            view(&shell).messages.len()
+        ),
+        (4, 2)
+    );
+}
+
+#[test]
+fn a_photo_that_cannot_be_read_keeps_the_others() {
+    let mut shell = Shell::open("/ai");
+    attach(&mut shell, Attach::PhotosChosen { count: 2 });
+    act(&mut shell, Event::Composer("lunch".into()));
+    assert!(!view(&shell).can_send);
+    shell.answer(ShellReply::Photos {
+        ids: vec!["a".into()],
+        unreadable: 1,
+    });
+    let view = view(&shell);
+    assert_eq!(view.attachments.photos, ["a"]);
+    assert!(view.attachments.problem.is_some() && view.can_send);
+}
+
+#[test]
+fn a_barcode_goes_without_words_and_is_named_only_while_attached() {
+    let mut shell = Shell::open("/ai");
+    attach(&mut shell, Attach::TypeBarcode);
+    attach(&mut shell, Attach::Entry("12".into()));
+    attach(&mut shell, Attach::SubmitEntry);
+    assert!(
+        view(&shell)
+            .attachments
+            .entry
+            .expect("still open")
+            .error
+            .is_some()
+    );
+    attach(&mut shell, Attach::ScanBarcode);
+    attach(
+        &mut shell,
+        Attach::Scanner(ScannerEvent::Detected("89 01-23".into())),
+    );
+    attach(&mut shell, Attach::RemoveBarcode);
+    shell.reply(
+        "GET /api/foods/barcode/890123",
+        with(food("oats"), json!({ "lookup": { "note": null } })),
+    );
+    assert_eq!(view(&shell).attachments.barcode, None);
+    attach(&mut shell, Attach::ScanBarcode);
+    attach(
+        &mut shell,
+        Attach::Scanner(ScannerEvent::Detected("890123".into())),
+    );
+    shell.reply(
+        "GET /api/foods/barcode/890123",
+        with(food("oats"), json!({ "lookup": { "note": null } })),
+    );
+    assert_eq!(
+        view(&shell)
+            .attachments
+            .barcode
+            .and_then(|b| b.name)
+            .as_deref(),
+        Some("Oats")
+    );
+    say(&mut shell, "");
+    assert_eq!(sent(&shell)["turns"][0]["barcode"], "890123");
+    hear(&mut shell, "What is it?", json!(null));
+    assert!(view(&shell).offers_photo);
+}
+
+#[test]
+fn leaving_the_chat_closes_the_camera_and_a_server_without_chat_says_so() {
+    let mut shell = Shell::open("/ai");
+    attach(&mut shell, Attach::ScanBarcode);
+    shell.go("/home");
+    assert!(shell.told.contains(&ShellOp::StopScanner));
+    let mut shell = Shell::open("/ai");
+    say(&mut shell, "hello");
+    refuse(&mut shell, 503, "assistant_disabled");
+    assert!(!view(&shell).available && !view(&shell).can_retry);
+}

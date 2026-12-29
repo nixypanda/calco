@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct UnsupportedAccount: View {
-    var onDismiss: (() -> Void)?
+    let onDismiss: () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.xl) {
@@ -28,7 +28,7 @@ struct UnsupportedAccount: View {
                 String(localized: "auth.common.ok",
                        comment: "Generic confirmation button label"),
             ) {
-                onDismiss?()
+                onDismiss()
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("auth.unsupported.ok")

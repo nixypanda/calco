@@ -1,33 +1,36 @@
+import CalCoCore
 import SwiftUI
 import UIKit
 
 /// The camera part of a barcode scanner: the preview, or why there isn't one.
 struct BarcodeCameraSection: View {
-    let camera: BarcodeScan.Camera
-    let send: @MainActor (BarcodeScan.Action) -> Void
+    @Environment(AppCore.self) private var core
     @Environment(\.openURL) private var openURL
+    let scanner: BarcodeScanner
 
     var body: some View {
-        switch camera {
+        switch scanner {
         case .idle:
             EmptyView()
-        case .preparing:
+        case .starting:
             HStack(spacing: Spacing.s) {
                 ProgressView()
                 Text("barcode.camera.starting")
             }
-        case let .active(id):
-            BarcodeCameraView(
-                hint: String(localized: "barcode.camera.guide"),
-                accessibilityLabel: String(localized: "barcode.camera.preview"),
-                onDetected: { send(.detected($0, sessionID: id)) },
-                onFailure: { send(.cameraFailed($0, sessionID: id)) },
-            )
-            .framedPreview
-            .id(id)
-        case let .failed(problem):
-            Notice(message: message(problem), tone: .info, messageIdentifier: "search.barcode.cameraMessage")
-            if problem == .denied {
+        case .scanning:
+            if let scan = core.device.scan {
+                BarcodeCameraView(
+                    hint: String(localized: "barcode.camera.guide"),
+                    accessibilityLabel: String(localized: "barcode.camera.preview"),
+                    onDetected: { core.device.detected($0, in: scan) },
+                    onFailure: { core.device.cameraFailed($0, in: scan) },
+                )
+                .framedPreview
+                .id(scan)
+            }
+        case let .failed(message):
+            Notice(message: message, tone: .info, messageIdentifier: "search.barcode.cameraMessage")
+            if core.device.isCameraDenied {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         openURL(url)
@@ -40,16 +43,6 @@ struct BarcodeCameraSection: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("search.barcode.openSettings")
             }
-        }
-    }
-
-    private func message(_ problem: BarcodeScan.CameraProblem) -> String {
-        switch problem {
-        case .unsupported: String(localized: "barcode.camera.unsupported")
-        case .unavailable, .scanner(.becameUnavailable): String(localized: "barcode.camera.unavailable")
-        case .denied: String(localized: "barcode.camera.denied")
-        case .restricted: String(localized: "barcode.camera.restricted")
-        case .scanner(.couldNotStart): String(localized: "barcode.camera.failed")
         }
     }
 }

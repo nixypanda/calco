@@ -140,7 +140,7 @@ final class WidgetSummaryStoreTests {
     @Test func saveSanitizesNegativeAndNonFiniteValues() {
         let dirty = WidgetDaySummary(
             version: WidgetDaySummary.schemaVersion,
-            date: DiaryDeleteTestFixture.today.formatted,
+            date: "2026-12-03",
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
             eaten: WidgetDaySummary.Macros(kcal: -5, proteinG: .nan, carbsG: 150, fatG: 48),
             target: WidgetTestSupport.canonicalSummary().target,
@@ -157,7 +157,7 @@ final class WidgetSummaryStoreTests {
     @Test func saveDateChangeReturnsTrue() {
         let first = WidgetTestSupport.canonicalSummary()
         let moved = WidgetTestSupport.canonicalSummary(
-            date: DiaryDeleteTestFixture.history.formatted,
+            date: "2026-12-01",
         )
 
         #expect(store.save(first))

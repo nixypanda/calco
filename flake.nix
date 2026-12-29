@@ -29,6 +29,10 @@
               "rust-analyzer"
               "llvm-tools"
             ];
+            targets = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              "aarch64-apple-ios"
+              "aarch64-apple-ios-sim"
+            ];
           };
 
           rustPlatform = pkgs.makeRustPlatform {

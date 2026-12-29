@@ -1378,6 +1378,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTFail("The historical row hist-log-001 is not visible.")
             return
         }
+        moveClearOfTopButtons(app.descendants(matching: .any)[rowID])
         app.descendants(matching: .any)[rowID].tap()
 
         let amount = app.textFields["diary.editor.amount"]
@@ -1949,11 +1950,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         button.tap()
     }
 
+    /// A scroll can stop with the row under the floating top buttons, which then take the touch.
+    /// Moves it far enough to keep the day's summary on screen too.
+    private func moveClearOfTopButtons(_ row: XCUIElement) {
+        let list = app.collectionViews["diary.list"]
+        for _ in 0 ..< 3 where row.frame.minY < 120 {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            let end = start.withOffset(CGVector(dx: 0, dy: 330 - row.frame.minY))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+    }
+
     private func swipeDeleteDiaryLog(_ id: String) throws {
         let identifier = "diary.log.\(id)"
         let row = try XCTUnwrap(scrollToElement(
             identifier, marker: "diary.list", direction: .upward,
         ))
+        moveClearOfTopButtons(row)
         XCTAssertTrue(row.isHittable)
         let cell = app.cells.containing(.button, identifier: identifier).firstMatch
         XCTAssertTrue(cell.exists)
@@ -1968,6 +1981,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let row = try XCTUnwrap(scrollToElement(
             identifier, marker: "diary.list", direction: .upward,
         ))
+        moveClearOfTopButtons(row)
         XCTAssertTrue(row.isHittable)
         row.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Edit"].appears(within: Timeout.normal))
@@ -2339,6 +2353,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let row = try XCTUnwrap(scrollToElement(
             "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
         ))
+        moveClearOfTopButtons(row)
         XCTAssertTrue(row.isHittable)
         let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
         XCTAssertTrue(cell.exists)
@@ -5906,9 +5921,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             element.label.trimmingCharacters(in: .whitespacesAndNewlines) == expected
         }
         func hasUniqueVisibleTitle() -> Bool {
-            let navCandidates = app.navigationBars.allElementsBoundByIndex.flatMap {
-                $0.descendants(matching: .any).allElementsBoundByIndex
-            }.filter(matchesLabel)
+            // Only the title: buttons come and go while the page slides in.
+            let navCandidates = app.navigationBars.staticTexts
+                .matching(NSPredicate(format: "label == %@", expected)).allElementsBoundByIndex
             if !navCandidates.isEmpty {
                 return distinctVisibleFrames(navCandidates).count == 1
             }
@@ -7266,7 +7281,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(body.name, "Native QA Ad Hoc")
         XCTAssertNil(body.brand)
         XCTAssertEqual(body.categories, ["grain", "breakfast"])
-        XCTAssertEqual(body.defaultQuantity, 100)
+        XCTAssertEqual(body.defaultQuantity, "100")
         XCTAssertEqual(body.defaultUnit, "g")
         XCTAssertEqual(body.servings.map(\.unit), ["slice"])
         XCTAssertEqual(body.servings.map(\.gramsPerUnit), [25])
@@ -8119,7 +8134,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let name: String
         let brand: String?
         let categories: [String]
-        let defaultQuantity: Double?
+        let defaultQuantity: String?
         let defaultUnit: String?
         let nutrients: [Nutrient]
         let servings: [Serving]

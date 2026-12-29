@@ -1,0 +1,14 @@
+{
+  "AmountInvalid": "Enter a number greater than zero with up to 6 decimals.",
+  "AmountTooLarge": "That amount is too large.",
+  "LogMaybeSaved": "CalCo couldn't confirm this log. Check the diary before retrying.",
+  "MealPortionUnit": "Choose a weight unit: g, kg, mg or ug.",
+  "NutrientMissing": "Enter an amount for {0}.",
+  "NutrientInvalid": "Enter a valid amount for {0}.",
+  "NutrientTooLarge": "The amount for {0} is too large.",
+  "RowCopyFailed": "Couldn't copy {0}.",
+  "RowDeleteFailed": "Couldn't delete {0}.",
+  "RowMoveFailed": "Couldn't move {0}.",
+  "SearchScopeMyFoods": "My Foods",
+  "SearchScopeMyMeals": "My Meals"
+}

@@ -1,52 +1,27 @@
+import CalCoCore
 import SwiftUI
 
 struct NutrientEditor: View {
-    @FocusState private var focusedNutrient: String?
     let title: String
-    let help: String?
-    let state: NutrientEditorState
+    let rows: [FoodEditorRowView]
+    let choices: [Choice]
     let isDisabled: Bool
-    let onAmountChange: (String, String) -> Void
-    let onAddOptional: (String) -> Void
-    let onRemove: (String) -> Void
-
-    init(
-        title: String,
-        help: String? = nil,
-        state: NutrientEditorState,
-        isDisabled: Bool = false,
-        onAmountChange: @escaping (String, String) -> Void,
-        onAddOptional: @escaping (String) -> Void,
-        onRemove: @escaping (String) -> Void,
-    ) {
-        self.title = title
-        self.help = help
-        self.state = state
-        self.isDisabled = isDisabled
-        self.onAmountChange = onAmountChange
-        self.onAddOptional = onAddOptional
-        self.onRemove = onRemove
-    }
+    let send: (FoodEditorEvent) -> Void
 
     var body: some View {
         Section {
-            ForEach(state.rows) { row in
-                rowView(row)
+            ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
+                rowView(row, at: UInt32(index))
             }
 
-            if !state.availableOptionalDefinitions.isEmpty, !isDisabled {
+            if !choices.isEmpty, !isDisabled {
                 Menu {
-                    ForEach(state.availableOptionalDefinitions) { definition in
+                    ForEach(choices, id: \.code) { choice in
                         Button {
-                            onAddOptional(definition.code)
+                            send(.addNutrient)
+                            send(.nutrientCode(index: UInt32(rows.count), code: choice.code))
                         } label: {
-                            Text(
-                                String(
-                                    format: String(localized: "library.editor.nutrient.optional.label"),
-                                    definition.name,
-                                    definition.unit,
-                                ),
-                            )
+                            Text(choice.label)
                         }
                     }
                 } label: {
@@ -59,49 +34,44 @@ struct NutrientEditor: View {
             }
         } header: {
             Text(title)
-        } footer: {
-            if let help {
-                Text(help)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
-    private func rowView(_ row: NutrientEditorRow) -> some View {
+    private func rowView(_ row: FoodEditorRowView, at index: UInt32) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
                 nutrientLabel(row)
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
-                amountField(row)
+                amountField(row, at: index)
                     .frame(width: 96)
             }
             VStack(alignment: .leading, spacing: Spacing.s) {
                 nutrientLabel(row)
-                amountField(row)
+                amountField(row, at: index)
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if !row.isRequired, !isDisabled {
+            if !row.required, !isDisabled {
                 Button(role: .destructive) {
-                    onRemove(row.code)
+                    send(.removeNutrient(index))
                 } label: {
                     Label(
-                        String(format: String(localized: "library.nutrient.remove"), row.name),
+                        String(format: String(localized: "library.nutrient.remove"), row.label),
                         systemImage: "trash",
                     )
                 }
                 .labelStyle(.iconOnly)
-                .accessibilityIdentifier("library.nutrient.\(row.code).remove")
+                .accessibilityIdentifier("library.nutrient.\(row.key).remove")
             }
         }
     }
 
-    private func nutrientLabel(_ row: NutrientEditorRow) -> some View {
+    private func nutrientLabel(_ row: FoodEditorRowView) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-            Text(row.name)
+            Text(row.label)
                 .fixedSize(horizontal: false, vertical: true)
-            if row.isRequired {
+            if row.required {
                 Text(String(localized: "library.common.required"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -113,40 +83,20 @@ struct NutrientEditor: View {
         }
     }
 
-    private func amountField(_ row: NutrientEditorRow) -> some View {
+    private func amountField(_ row: FoodEditorRowView, at index: UInt32) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-            TextField(
-                "0",
-                text: Binding(
-                    get: {
-                        guard focusedNutrient != row.code, !row.amount.isEmpty else {
-                            return row.amount
-                        }
-                        let formatted = DisplayNumberFormat.decimal(row.amount)
-                        return formatted == "—" ? row.amount : formatted
-                    },
-                    set: {
-                        if FocusAwareAmountText.shouldStore(
-                            incoming: $0, current: row.amount,
-                            isFocused: focusedNutrient == row.code,
-                        ) {
-                            onAmountChange($0, row.code)
-                        }
-                    },
-                ),
-            )
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .focused($focusedNutrient, equals: row.code)
-            .disabled(isDisabled)
-            .accessibilityLabel(
-                String(
+            AmountField(
+                label: String(
                     format: String(localized: "library.editor.nutrient.accessibility"),
-                    row.name,
+                    row.label,
                     row.unit,
                 ),
-            )
-            .accessibilityIdentifier("library.nutrient.\(row.code).field")
+                prompt: "0",
+                value: row.amount,
+                alignment: .trailing,
+            ) { send(.nutrientAmount(index: index, amount: $0)) }
+                .disabled(isDisabled)
+                .accessibilityIdentifier("library.nutrient.\(row.key).field")
 
             Text(row.unit)
                 .foregroundStyle(.secondary)

@@ -53,7 +53,7 @@ def require_known_suites(only_testing: list[str]) -> None:
         )
 
 
-def test_command(udid: str, only_testing: list[str], audited: bool) -> list[str]:
+def test_command(udid: str, only_testing: list[str]) -> list[str]:
     command = [
         "/usr/bin/xcodebuild",
         "-project", native.PROJECT,
@@ -62,8 +62,6 @@ def test_command(udid: str, only_testing: list[str], audited: bool) -> list[str]
         "-destination", f"platform=iOS Simulator,id={udid}",
         "-derivedDataPath", DERIVED_DATA,
     ]
-    if audited:
-        command += [native.LOCKFILE_FLAG, native.MACRO_SKIP_FLAG]
     command += [f"-only-testing:{item}" for item in only_testing or [TARGET]]
     return command + ["test"]
 
@@ -117,9 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     if note:
         print(f"Note: {note}")
 
-    command = test_command(
-        device["udid"], args.only_testing, native.audited_pins_match()
-    )
+    command = test_command(device["udid"], args.only_testing)
     if args.dry_run:
         print(f"[dry-run] {shlex.join(command)}")
         return 0

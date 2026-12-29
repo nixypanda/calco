@@ -1,0 +1,676 @@
+//! What the backend sends and accepts.
+use crate::{
+    date::LocalDate,
+    i18n::{Language, t},
+    nutrition::{Nutrient, Quantity, Summary},
+};
+use facet::Facet;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(C)]
+pub enum MealSlot {
+    Breakfast,
+    Lunch,
+    Dinner,
+    Snack,
+    LateNightSnack,
+}
+
+impl MealSlot {
+    pub const ALL: [Self; 5] = [
+        Self::Breakfast,
+        Self::Lunch,
+        Self::Dinner,
+        Self::Snack,
+        Self::LateNightSnack,
+    ];
+
+    pub fn code(self) -> &'static str {
+        ["breakfast", "lunch", "dinner", "snack", "late_night_snack"][self as usize]
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|slot| slot.code() == raw)
+    }
+
+    pub fn label(self, lang: Language) -> String {
+        let keys = [
+            "MealSlotBreakfast",
+            "MealSlotLunch",
+            "MealSlotDinner",
+            "MealSlotSnack",
+            "MealSlotLateNightSnack",
+        ];
+        t(lang, keys[self as usize])
+    }
+}
+
+/// A slot added by a newer server shows under "Other" instead of failing the whole day.
+pub(crate) fn known_slot<'de, D: Deserializer<'de>>(d: D) -> Result<Option<MealSlot>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.and_then(|raw| MealSlot::parse(&raw)))
+}
+
+/// Drops items of a kind this version doesn't know.
+fn lossy<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    let raw = Vec::<Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+fn decimal<'de, D: Deserializer<'de>>(d: D) -> Result<Decimal, D::Error> {
+    optional_decimal(d)?.ok_or_else(|| serde::de::Error::custom("missing decimal"))
+}
+
+fn optional_decimal<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Decimal>, D::Error> {
+    let raw = match Value::deserialize(d)? {
+        Value::Null => return Ok(None),
+        Value::String(text) => text,
+        other => other.to_string(),
+    };
+    raw.parse()
+        .map(Some)
+        .map_err(|_| serde::de::Error::custom(format!("invalid decimal: {raw}")))
+}
+
+fn as_number<S: serde::Serializer>(value: &Decimal, s: S) -> Result<S::Ok, S::Error> {
+    rust_decimal::serde::float::serialize(value, s)
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Items<T> {
+    #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+    pub items: Vec<T>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LogItem {
+    Product {
+        id: String,
+        name: String,
+        #[serde(default)]
+        brand: Option<String>,
+    },
+    Meal {
+        id: String,
+        name: String,
+    },
+    AdHoc {
+        name: String,
+        #[serde(default)]
+        brand: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+enum RefTag {
+    Product(String),
+    Meal(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RefTag", into = "RefTag")]
+pub enum ItemRef {
+    Product(String),
+    Meal(String),
+}
+
+impl From<RefTag> for ItemRef {
+    fn from(tag: RefTag) -> Self {
+        match tag {
+            RefTag::Product(id) => Self::Product(id),
+            RefTag::Meal(id) => Self::Meal(id),
+        }
+    }
+}
+
+impl From<ItemRef> for RefTag {
+    fn from(item: ItemRef) -> Self {
+        match item {
+            ItemRef::Product(id) => Self::Product(id),
+            ItemRef::Meal(id) => Self::Meal(id),
+        }
+    }
+}
+
+impl LogItem {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Product { name, .. } | Self::Meal { name, .. } | Self::AdHoc { name, .. } => name,
+        }
+    }
+
+    pub fn brand(&self) -> Option<String> {
+        match self {
+            Self::Product { brand, .. } | Self::AdHoc { brand, .. } => brand.clone(),
+            Self::Meal { .. } => None,
+        }
+    }
+
+    pub fn item_ref(&self) -> Option<ItemRef> {
+        match self {
+            Self::Product { id, .. } => Some(ItemRef::Product(id.clone())),
+            Self::Meal { id, .. } => Some(ItemRef::Meal(id.clone())),
+            Self::AdHoc { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FoodLog {
+    pub id: String,
+    pub log_date: LocalDate,
+    pub device_timezone: Option<String>,
+    #[serde(deserialize_with = "known_slot")]
+    pub meal_slot: Option<MealSlot>,
+    pub item: LogItem,
+    pub quantity: Quantity,
+    pub nutrients: Vec<Nutrient>,
+    pub notes: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NewLog {
+    pub log_date: LocalDate,
+    pub item: ItemRef,
+    pub quantity: Quantity,
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meal_slot: Option<MealSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_timezone: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NewAdHocLog {
+    pub log_date: LocalDate,
+    pub name: String,
+    pub brand: Option<String>,
+    pub quantity: Quantity,
+    pub nutrients: Vec<Nutrient>,
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meal_slot: Option<MealSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_timezone: Option<String>,
+}
+
+/// `meal_slot: null` clears the slot, so a full edit always sends it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LogEdit {
+    pub quantity: Quantity,
+    pub meal_slot: Option<MealSlot>,
+    pub notes: Option<String>,
+    pub expected_updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LatestSlot {
+    pub source_date: LocalDate,
+    #[serde(deserialize_with = "known_slot")]
+    pub meal_slot: Option<MealSlot>,
+    pub items: Vec<FoodLog>,
+}
+
+#[derive(Deserialize)]
+pub struct LatestSlots {
+    pub slots: Vec<LatestSlot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct QuantityUsage {
+    pub quantity: Quantity,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RecentItem {
+    pub item: LogItem,
+    pub last_used_date: LocalDate,
+    pub quantity: Quantity,
+    #[serde(default)]
+    pub nutrition_summary: Summary,
+    #[serde(default)]
+    pub top_quantities: Vec<QuantityUsage>,
+}
+
+#[derive(Serialize)]
+pub struct LastUsedRequest {
+    pub from_date: LocalDate,
+    pub to_date: LocalDate,
+    pub meal_slot: Option<MealSlot>,
+    pub items: Vec<ItemRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DaySummary {
+    pub date: LocalDate,
+    #[serde(deserialize_with = "decimal")]
+    pub energy_kcal: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    pub protein_g: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    pub carbs_g: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    pub fat_g: Decimal,
+}
+
+#[derive(Deserialize)]
+pub struct DaySummaries {
+    pub days: Vec<DaySummary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Per100g {
+    pub per_100g: Summary,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProductNutrient {
+    pub code: String,
+    pub amount_per_100g: String,
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Serving {
+    pub unit: String,
+    pub grams_per_unit: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Unit {
+    pub code: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct NutrientDef {
+    pub code: String,
+    pub unit: String,
+    pub category: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Product {
+    pub id: String,
+    pub visibility: String,
+    pub barcode: Option<String>,
+    pub name: String,
+    pub brand: Option<String>,
+    pub categories: Vec<String>,
+    pub default_quantity: Option<String>,
+    pub default_unit: Option<String>,
+    pub nutrition_summary: Per100g,
+    pub nutrients: Vec<ProductNutrient>,
+    pub servings: Vec<Serving>,
+    pub allowed_units: Vec<Unit>,
+    pub source_url: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BarcodeLookup {
+    #[serde(flatten)]
+    pub product: Product,
+    pub lookup: LookupMeta,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LookupMeta {
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SearchProduct {
+    pub id: String,
+    pub name: String,
+    pub brand: Option<String>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    pub nutrition_summary: Per100g,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SearchMeal {
+    pub id: String,
+    pub name: String,
+    pub component_count: u32,
+    pub nutrition_summary: Option<Summary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LastUsed {
+    pub quantity: Quantity,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SearchItem {
+    Product {
+        product: SearchProduct,
+        #[serde(default)]
+        last_used: Option<LastUsed>,
+    },
+    Meal {
+        meal: SearchMeal,
+        #[serde(default)]
+        last_used: Option<LastUsed>,
+    },
+}
+
+impl SearchItem {
+    pub fn item_ref(&self) -> ItemRef {
+        match self {
+            Self::Product { product, .. } => ItemRef::Product(product.id.clone()),
+            Self::Meal { meal, .. } => ItemRef::Meal(meal.id.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SearchPage {
+    #[serde(deserialize_with = "lossy")]
+    pub items: Vec<SearchItem>,
+    #[serde(default)]
+    pub next_offset: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CategorySuggestion {
+    pub value: String,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FoodNutrientWrite {
+    pub code: String,
+    #[serde(serialize_with = "as_number")]
+    pub amount_per_100g: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ServingWrite {
+    pub unit: String,
+    #[serde(serialize_with = "as_number")]
+    pub grams_per_unit: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FoodWrite {
+    pub name: String,
+    pub brand: Option<String>,
+    pub categories: Vec<String>,
+    pub default_quantity: Option<String>,
+    pub default_unit: Option<String>,
+    pub nutrients: Vec<FoodNutrientWrite>,
+    pub servings: Vec<ServingWrite>,
+    pub source_url: Option<String>,
+    pub barcode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Created {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MealComponent {
+    pub item: ItemRef,
+    pub quantity: Quantity,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Meal {
+    pub id: String,
+    pub name: String,
+    pub notes: Option<String>,
+    pub total_quantity: Option<Quantity>,
+    pub nutrition_summary: Option<Summary>,
+    pub components: Vec<MealComponent>,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ComponentWrite {
+    pub item: ItemRef,
+    pub quantity: Quantity,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MealWrite {
+    pub name: String,
+    pub notes: Option<String>,
+    pub total_quantity: Option<Quantity>,
+    pub components: Vec<ComponentWrite>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MealNutrition {
+    pub nutrients: Vec<Nutrient>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalSource {
+    Default,
+    Saved,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Targets {
+    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
+    pub calorie_target: Decimal,
+    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
+    pub protein_target_g: Decimal,
+    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
+    pub carbs_target_g: Decimal,
+    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
+    pub fat_target_g: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Goal {
+    pub requested_date: LocalDate,
+    pub effective_from: Option<LocalDate>,
+    pub source: GoalSource,
+    #[serde(flatten)]
+    pub targets: Targets,
+}
+
+#[derive(Serialize)]
+pub struct GoalWrite {
+    pub local_date: LocalDate,
+    pub device_timezone: String,
+    #[serde(flatten)]
+    pub targets: Targets,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiaryPrefs {
+    pub enabled_meal_slots: Vec<MealSlot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Admin,
+    User,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Identity {
+    pub id: String,
+    pub username: String,
+    pub role: Role,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Profile {
+    pub display_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LoginSession {
+    pub identity: Identity,
+    pub profile: Option<Profile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BootstrapStatus {
+    pub admin_exists: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub role: Role,
+    pub status: String,
+}
+
+#[derive(Deserialize)]
+pub struct Users {
+    pub users: Vec<User>,
+}
+
+#[derive(Serialize)]
+pub struct NewUser {
+    pub username: String,
+    pub display_name: String,
+    pub initial_password: String,
+}
+
+#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(C)]
+pub enum KeyScope {
+    Read,
+    ReadWrite,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ApiKey {
+    pub id: String,
+    pub name: String,
+    pub token_hint: String,
+    pub scope: KeyScope,
+    pub created_at: String,
+    pub last_used_at: Option<String>,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CreatedApiKey {
+    #[serde(flatten)]
+    pub key: ApiKey,
+    pub token: String,
+}
+
+#[derive(Serialize)]
+pub struct NewApiKey {
+    pub name: String,
+    pub scope: KeyScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Details {
+    pub reference: Reference,
+    pub logged_items: u32,
+    pub nutrients: Vec<DetailNutrient>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Reference {
+    pub name: String,
+    pub authority: String,
+    pub jurisdiction: String,
+    pub population_label: String,
+    pub source_url: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    Overview,
+    Carbohydrates,
+    Fats,
+    Limits,
+    VitaminsMinerals,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guidance {
+    Informational,
+    Adequacy,
+    Maximum,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Coverage {
+    None,
+    Partial,
+    Complete,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NutrientStatus {
+    NoData,
+    PartialData,
+    Available,
+    BelowReference,
+    MetReference,
+    WithinLimit,
+    OverLimit,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DetailNutrient {
+    pub code: String,
+    pub section: Section,
+    #[serde(deserialize_with = "optional_decimal")]
+    pub known_amount: Option<Decimal>,
+    pub unit: String,
+    #[serde(deserialize_with = "optional_decimal")]
+    pub reference_amount: Option<Decimal>,
+    pub guidance_kind: Guidance,
+    pub coverage: Coverage,
+    pub status: NutrientStatus,
+}
+
+/// Only an https page is shown as a source, by its host without `www.`.
+pub fn source_page(raw: &str) -> Option<(String, String)> {
+    let url = url::Url::parse(raw)
+        .ok()
+        .filter(|u| u.scheme() == "https")?;
+    let host = url.host_str()?.trim_start_matches("www.").to_owned();
+    Some((url.to_string(), host))
+}

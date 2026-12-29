@@ -4,10 +4,10 @@ public enum EditorPresentation: Equatable, Sendable {
     case sheet
     /// Pushed on a stack above its parent.
     case page
-    /// Root of a detail pane, with nothing meaningful behind it.
+    /// In a detail pane, beside the list or day it was opened from.
     case pane
 
-    /// Sheets and panes have no parent to go back to, so they offer Cancel.
+    /// A pushed page goes back; sheets and panes offer Cancel.
     public var usesCancel: Bool {
         self != .page
     }

@@ -1,0 +1,402 @@
+//! The user's own foods and meals, and one custom food.
+use super::{
+    food::{ServingView, serving_views},
+    log_form::{LogForm, NutritionView, UnitView, nutrition_view, unit_choices},
+    meal::usual_portion,
+};
+use crate::{
+    amount,
+    api::{Cmd, Reply},
+    cache::Load,
+    ctx::{Ctx, Status},
+    model::*,
+    nutrition::{Macro, Quantity, Totals},
+    route::Route,
+    store::per_100g,
+    text::{dot_separated, non_blank},
+};
+use facet::Facet;
+use serde::{Deserialize, Serialize};
+
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum LibraryKind {
+    Foods,
+    Meals,
+}
+pub type Kind = LibraryKind;
+
+#[derive(Debug)]
+pub struct List {
+    kind: Kind,
+    query: String,
+    confirming: Option<String>,
+    deleting: Option<String>,
+    logging: Option<String>,
+    logged: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug)]
+#[repr(C)]
+pub enum LibraryListEvent {
+    Query(String),
+    Open(String),
+    Create,
+    Delete(String),
+    CancelDelete,
+    ConfirmDelete,
+    Edit(String),
+    DismissMessage,
+    /// Logs a meal's usual portion today.
+    QuickAdd(String),
+    #[serde(skip)]
+    #[facet(skip)]
+    Logged(String, #[facet(opaque)] Reply<FoodLog>),
+    #[serde(skip)]
+    #[facet(skip)]
+    Deleted(String, #[facet(opaque)] Reply<()>),
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LibraryListView {
+    pub kind: Kind,
+    pub status: Status,
+    pub query: String,
+    pub rows: Vec<LibraryItemView>,
+    pub empty: Option<String>,
+    pub confirming: Option<String>,
+    pub deleting: Option<String>,
+    pub logging: Option<String>,
+    pub logged: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LibraryItemView {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub brand: Option<String>,
+    /// A recipe's total and its calories.
+    pub portion: String,
+    pub dominant: Option<Macro>,
+}
+
+impl List {
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            query: String::new(),
+            confirming: None,
+            deleting: None,
+            logging: None,
+            logged: None,
+            error: None,
+        }
+    }
+
+    fn is_free(&self) -> bool {
+        self.deleting.is_none() && self.logging.is_none()
+    }
+
+    pub fn sync(&mut self, ctx: &mut Ctx) {
+        match self.kind {
+            Kind::Foods => ctx.need_custom_foods(()),
+            Kind::Meals => ctx.need_meals(()),
+        }
+    }
+
+    pub fn update(&mut self, event: LibraryListEvent, ctx: &mut Ctx) -> Cmd<LibraryListEvent> {
+        match (event, self.kind) {
+            (LibraryListEvent::Query(query), _) => self.query = query,
+            (LibraryListEvent::Open(id), Kind::Foods) => ctx.go(Route::CustomFood(id)),
+            (LibraryListEvent::Open(id), Kind::Meals) => ctx.go(Route::Meal {
+                id,
+                date: None,
+                slot: None,
+            }),
+            (LibraryListEvent::Create, Kind::Foods) => ctx.go(Route::CustomFoodCreate),
+            (LibraryListEvent::Create, Kind::Meals) => ctx.go(Route::MealCreate),
+            (LibraryListEvent::Delete(id), _) if self.is_free() => {
+                (self.confirming, self.error) = (Some(id), None);
+            }
+            (LibraryListEvent::Edit(id), Kind::Foods) => ctx.go(Route::CustomFoodEdit(id)),
+            (LibraryListEvent::Edit(id), Kind::Meals) => ctx.go(Route::MealEdit(id)),
+            (LibraryListEvent::DismissMessage, _) => (self.logged, self.error) = (None, None),
+            (LibraryListEvent::CancelDelete, _) => self.confirming = None,
+            (LibraryListEvent::ConfirmDelete, kind) => {
+                if let Some(id) = self.confirming.take() {
+                    self.deleting = Some(id.clone());
+                    let target = id.clone();
+                    let done = |r| LibraryListEvent::Deleted(id, r);
+                    return match kind {
+                        Kind::Foods => ctx.api.delete_food(&target, done),
+                        Kind::Meals => ctx.api.delete_meal(&target, done),
+                    };
+                }
+            }
+            (LibraryListEvent::QuickAdd(id), Kind::Meals) if self.is_free() => {
+                let meals = ctx.store.meals.get(&());
+                if let Some(meal) = meals.and_then(|all| all.iter().find(|m| m.id == id)) {
+                    let form = LogForm::new(usual_portion(meal), None);
+                    let log = form.new_log(
+                        ctx,
+                        ctx.today,
+                        ItemRef::Meal(id.clone()),
+                        form.quantity.clone(),
+                    );
+                    (self.logging, self.logged, self.error) = (Some(id.clone()), None, None);
+                    return ctx
+                        .api
+                        .create_log(&log, |r| LibraryListEvent::Logged(id, r));
+                }
+            }
+            (LibraryListEvent::Logged(id, reply), _) => {
+                self.logging = None;
+                match reply {
+                    Ok(log) => {
+                        ctx.store.log_saved(&log);
+                        self.logged = Some(id);
+                    }
+                    Err(error) => self.error = Some(ctx.failed_create(error)),
+                }
+            }
+            (LibraryListEvent::Delete(_) | LibraryListEvent::QuickAdd(_), _) => {}
+            (LibraryListEvent::Deleted(id, reply), kind) => {
+                self.deleting = None;
+                match (reply, kind) {
+                    (Err(error), _) if error.status() != Some(404) => {
+                        self.error = Some(ctx.failed(error));
+                    }
+                    (_, Kind::Foods) => ctx.store.food_deleted(&id),
+                    (_, Kind::Meals) => ctx.store.meal_deleted(&id),
+                }
+            }
+        }
+        Cmd::done()
+    }
+
+    pub fn view(&self, ctx: &Ctx) -> LibraryListView {
+        let (status, mut rows) = match self.kind {
+            Kind::Foods => {
+                let load = ctx.store.custom_foods.load(&());
+                (
+                    ctx.status(&load),
+                    ready(load)
+                        .iter()
+                        .map(|f| food_row(ctx, f))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            Kind::Meals => {
+                let load = ctx.store.meals.load(&());
+                (
+                    ctx.status(&load),
+                    ready(load).iter().map(|m| meal_row(ctx, m)).collect(),
+                )
+            }
+        };
+        let total = rows.len();
+        let query = self.query.trim().to_lowercase();
+        rows.retain(|r| {
+            r.name.to_lowercase().contains(&query) || r.detail.to_lowercase().contains(&query)
+        });
+        let empty = match (total, rows.len()) {
+            _ if status != Status::Ready => None,
+            (0, _) => Some("CustomFoodListEmpty"),
+            (_, 0) => Some("FoodSearchNoCustomFoods"),
+            _ => None,
+        };
+        LibraryListView {
+            kind: self.kind,
+            status,
+            query: self.query.clone(),
+            rows,
+            empty: empty.map(|k| ctx.t(k)),
+            confirming: self.confirming.clone(),
+            deleting: self.deleting.clone(),
+            logging: self.logging.clone(),
+            logged: self.logged.clone(),
+            error: self.error.clone(),
+        }
+    }
+}
+
+fn ready<T>(load: Load<'_, Vec<T>>) -> &[T] {
+    if let Load::Ready(items) = load {
+        items
+    } else {
+        &[]
+    }
+}
+
+fn food_row(ctx: &Ctx, food: &Product) -> LibraryItemView {
+    let summary = &food.nutrition_summary.per_100g;
+    let kcal = summary
+        .energy_kcal
+        .as_deref()
+        .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed_text(k, 0)]));
+    LibraryItemView {
+        id: food.id.clone(),
+        name: food.name.clone(),
+        detail: dot_separated([
+            food.brand.clone(),
+            non_blank(&food.categories.join(", ")),
+            kcal,
+        ]),
+        brand: food.brand.as_deref().and_then(non_blank),
+        portion: String::new(),
+        dominant: Totals::of_summary(summary).dominant(),
+    }
+}
+
+fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
+    let summary = meal.nutrition_summary.as_ref();
+    let kcal = summary
+        .and_then(|s| s.energy_kcal.as_deref())
+        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
+    LibraryItemView {
+        id: meal.id.clone(),
+        name: meal.name.clone(),
+        detail: dot_separated([
+            Some(ctx.tf("MealComponentsCount", &[&meal.components.len().to_string()])),
+            kcal.clone(),
+        ]),
+        brand: None,
+        portion: dot_separated([meal.total_quantity.as_ref().map(Quantity::display), kcal]),
+        dominant: summary.and_then(|s| Totals::of_summary(s).dominant()),
+    }
+}
+
+#[derive(Debug)]
+pub struct Food {
+    id: String,
+    confirming: bool,
+    deleting: bool,
+    error: Option<String>,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug)]
+#[repr(C)]
+pub enum CustomFoodEvent {
+    Edit,
+    Log,
+    Delete,
+    CancelDelete,
+    ConfirmDelete,
+    #[serde(skip)]
+    #[facet(skip)]
+    Deleted(#[facet(opaque)] Reply<()>),
+}
+pub type FoodEvent = CustomFoodEvent;
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CustomFoodView {
+    pub status: Status,
+    pub name: String,
+    pub detail: String,
+    pub servings: Vec<String>,
+    pub brand: Option<String>,
+    pub categories: Option<String>,
+    pub serving_sizes: Vec<ServingView>,
+    pub default_portion: Option<String>,
+    pub units: Vec<UnitView>,
+    pub nutrition: Option<NutritionView>,
+    pub source_url: Option<String>,
+    pub source_label: Option<String>,
+    pub confirming_delete: bool,
+    pub deleting: bool,
+    pub error: Option<String>,
+}
+pub type FoodView = CustomFoodView;
+
+impl Food {
+    pub fn new(id: String) -> Self {
+        Self {
+            id,
+            confirming: false,
+            deleting: false,
+            error: None,
+        }
+    }
+
+    pub fn sync(&mut self, ctx: &mut Ctx) {
+        ctx.need_food(self.id.clone());
+    }
+
+    pub fn update(&mut self, event: FoodEvent, ctx: &mut Ctx) -> Cmd<FoodEvent> {
+        match event {
+            FoodEvent::Edit => ctx.go(Route::CustomFoodEdit(self.id.clone())),
+            FoodEvent::Log => ctx.go(Route::Food {
+                id: self.id.clone(),
+                date: None,
+                slot: None,
+                note: None,
+            }),
+            FoodEvent::Delete => (self.confirming, self.error) = (!self.deleting, None),
+            FoodEvent::CancelDelete => self.confirming = false,
+            FoodEvent::ConfirmDelete => {
+                if std::mem::take(&mut self.confirming) {
+                    self.deleting = true;
+                    return ctx.api.delete_food(&self.id, FoodEvent::Deleted);
+                }
+            }
+            FoodEvent::Deleted(Err(error)) if error.status() != Some(404) => {
+                (self.deleting, self.error) = (false, Some(ctx.failed(error)));
+            }
+            FoodEvent::Deleted(_) => {
+                ctx.store.food_deleted(&self.id);
+                ctx.replace(Route::CustomFoods);
+            }
+        }
+        Cmd::done()
+    }
+
+    pub fn view(&self, ctx: &Ctx) -> FoodView {
+        let load = ctx.store.foods.load(&self.id);
+        let status = ctx.status(&load);
+        let food = if let Load::Ready(food) = load {
+            Some(food)
+        } else {
+            None
+        };
+        let source = food
+            .and_then(|f| f.source_url.as_deref())
+            .and_then(source_page);
+        let (source_url, source_label) = source.unzip();
+        FoodView {
+            status,
+            name: food.map(|f| f.name.clone()).unwrap_or_default(),
+            detail: food
+                .map(|f| dot_separated([f.brand.clone(), non_blank(&f.categories.join(", "))]))
+                .unwrap_or_default(),
+            servings: food
+                .into_iter()
+                .flat_map(|f| &f.servings)
+                .map(|s| {
+                    format!(
+                        "1 {} = {} g",
+                        s.unit,
+                        amount::trimmed_text(&s.grams_per_unit, 2)
+                    )
+                })
+                .collect(),
+            brand: food.and_then(|f| non_blank(f.brand.as_deref()?)),
+            categories: food.and_then(|f| non_blank(&f.categories.join(", "))),
+            serving_sizes: serving_views(food),
+            default_portion: food
+                .and_then(|f| f.default_quantity.as_ref().zip(f.default_unit.as_ref()))
+                .map(|(amount, unit)| Quantity::new(amount, unit).display()),
+            units: food
+                .map(|f| unit_choices(&f.allowed_units, ""))
+                .unwrap_or_default(),
+            nutrition: food.map(|f| nutrition_view(ctx, &per_100g(f))),
+            source_url,
+            source_label,
+            confirming_delete: self.confirming,
+            deleting: self.deleting,
+            error: self.error.clone(),
+        }
+    }
+}

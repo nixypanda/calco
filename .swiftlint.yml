@@ -3,6 +3,7 @@ included:
   - frontend-ios
 excluded:
   - frontend-ios/build
+  - frontend-ios/Core
 
 disabled_rules:
   # Reducers and their rendering intentionally stay together.

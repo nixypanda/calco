@@ -4,7 +4,7 @@ import Testing
 
 final class WidgetDayLayoutTests {
     private var todayString: String {
-        DiaryDeleteTestFixture.today.formatted
+        "2026-12-03"
     }
 
     private func macros(_ kcal: Double, _ protein: Double, _ carbs: Double, _ fat: Double) -> WidgetDaySummary.Macros {
@@ -254,7 +254,7 @@ final class WidgetDayLayoutTests {
     }
 
     @Test func staleAndFutureDatesRenderZeroEatenWithSameTargets() throws {
-        for date in [DiaryDeleteTestFixture.history.formatted, DiaryDeleteTestFixture.today.addingDays(1).formatted] {
+        for date in ["2026-12-01", "2026-12-04"] {
             let layout = try #require(makeLayout(eaten: canonicalEaten, target: canonicalTarget, date: date))
             #expect(layout.status == .under(leftKcal: 2200), "date \(date)")
             assertClose(layout.eatenKcal, 0)

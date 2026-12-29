@@ -55,15 +55,13 @@ def install_tool() -> Path:
     return TOOL
 
 
-def build_command(destination: str, derived: Path, audited: bool) -> list[str]:
+def build_command(destination: str, derived: Path) -> list[str]:
     command = [
         "/usr/bin/xcodebuild", "-project", native.PROJECT,
         "-scheme", "CalCo-E2E", "-configuration", "Test",
         "-destination", destination, "-derivedDataPath", str(derived),
-        native.LOCKFILE_FLAG, "-quiet",
+        "-quiet",
     ]
-    if audited:
-        command.append(native.MACRO_SKIP_FLAG)
     return command + ["COMPILER_INDEX_STORE_ENABLE=YES", "build-for-testing"]
 
 
@@ -121,13 +119,12 @@ def main() -> int:
         raise RuntimeError(f"Expected Outskirts {VERSION}, got {actual!r}.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if not args.skip_build:
-        audited = native.audited_pins_match()
         for label, destination in VARIANTS:
             log = OUTPUT / f"build-{label}.log"
             print(f"Building {label} index (no tests run); log: {log}", flush=True)
             with log.open("w") as handle:
                 subprocess.run(
-                    build_command(destination, OUTPUT / label, audited),
+                    build_command(destination, OUTPUT / label),
                     env=env, cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT, check=True,
                 )
     results = OUTPUT / "findings.json"

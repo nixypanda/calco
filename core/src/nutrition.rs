@@ -1,0 +1,241 @@
+use crate::{
+    amount,
+    i18n::{Language, t},
+    text::unique_by,
+};
+use facet::Facet;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+pub const ENERGY: &str = "ENERGY_KCAL";
+pub const PROTEIN: &str = "PROTEIN_G";
+pub const CARBS: &str = "CARBS_G";
+pub const FAT: &str = "FAT_G";
+pub const CORE: [&str; 4] = [ENERGY, PROTEIN, CARBS, FAT];
+
+pub const PROTEIN_KCAL: Decimal = Decimal::from_parts(4, 0, 0, false, 0);
+pub const CARBS_KCAL: Decimal = Decimal::from_parts(4, 0, 0, false, 0);
+pub const FAT_KCAL: Decimal = Decimal::from_parts(9, 0, 0, false, 0);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nutrient {
+    pub code: String,
+    pub amount: String,
+    pub unit: String,
+}
+
+#[derive(Facet, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Quantity {
+    pub amount: String,
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Summary {
+    pub energy_kcal: Option<String>,
+    pub protein_g: Option<String>,
+    pub carbs_g: Option<String>,
+    pub fat_g: Option<String>,
+    pub fiber_g: Option<String>,
+}
+
+#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub enum Macro {
+    Protein,
+    Carbs,
+    Fat,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Totals {
+    pub kcal: Decimal,
+    pub protein: Decimal,
+    pub carbs: Decimal,
+    pub fat: Decimal,
+}
+
+impl Quantity {
+    pub fn new(amount: impl Into<String>, unit: impl Into<String>) -> Self {
+        Self {
+            amount: amount.into(),
+            unit: unit.into(),
+        }
+    }
+
+    pub fn display(&self) -> String {
+        format!("{} {}", amount::trimmed_text(&self.amount, 2), self.unit)
+    }
+}
+
+pub fn value_of(code: &str, nutrients: &[Nutrient]) -> Decimal {
+    nutrients
+        .iter()
+        .find(|n| n.code == code)
+        .map(|n| amount::stored(&n.amount))
+        .unwrap_or_default()
+}
+
+impl Totals {
+    pub fn of<'a>(lists: impl IntoIterator<Item = &'a [Nutrient]>) -> Self {
+        lists.into_iter().fold(Self::default(), |sum, list| Self {
+            kcal: sum.kcal.saturating_add(value_of(ENERGY, list)),
+            protein: sum.protein.saturating_add(value_of(PROTEIN, list)),
+            carbs: sum.carbs.saturating_add(value_of(CARBS, list)),
+            fat: sum.fat.saturating_add(value_of(FAT, list)),
+        })
+    }
+
+    pub fn of_summary(summary: &Summary) -> Self {
+        let read = |v: &Option<String>| v.as_deref().map(amount::stored).unwrap_or_default();
+        Self {
+            kcal: read(&summary.energy_kcal),
+            protein: read(&summary.protein_g),
+            carbs: read(&summary.carbs_g),
+            fat: read(&summary.fat_g),
+        }
+    }
+
+    pub fn macro_kcal(&self) -> [Decimal; 3] {
+        [
+            (self.protein, PROTEIN_KCAL),
+            (self.carbs, CARBS_KCAL),
+            (self.fat, FAT_KCAL),
+        ]
+        .map(|(g, k)| g.saturating_mul(k))
+    }
+
+    /// Shares of the calories from protein, carbs and fat, in percent.
+    pub fn percents(&self) -> [Decimal; 3] {
+        let parts = self.macro_kcal();
+        let total = parts
+            .iter()
+            .fold(Decimal::ZERO, |a, b| a.saturating_add(*b));
+        parts.map(|p| {
+            p.checked_div(total)
+                .map(|f| f * Decimal::ONE_HUNDRED)
+                .unwrap_or_default()
+        })
+    }
+
+    /// Ties go to protein, then carbs.
+    pub fn dominant(&self) -> Option<Macro> {
+        let [protein, carbs, fat] = self.macro_kcal();
+        let top = protein.max(carbs).max(fat);
+        (!top.is_zero()).then_some(match top {
+            _ if protein == top => Macro::Protein,
+            _ if carbs == top => Macro::Carbs,
+            _ => Macro::Fat,
+        })
+    }
+}
+
+pub fn scale(nutrients: &[Nutrient], factor: Decimal) -> Vec<Nutrient> {
+    nutrients
+        .iter()
+        .map(|n| Nutrient {
+            amount: amount::canonical(amount::stored(&n.amount).saturating_mul(factor)),
+            ..n.clone()
+        })
+        .collect()
+}
+
+pub fn mass_grams(unit: &str) -> Option<Decimal> {
+    match unit {
+        "g" => Some(Decimal::ONE),
+        "kg" => Some(Decimal::ONE_THOUSAND),
+        "mg" => Some(Decimal::new(1, 3)),
+        "ug" => Some(Decimal::new(1, 6)),
+        _ => None,
+    }
+}
+
+pub fn is_mass_unit(unit: &str) -> bool {
+    mass_grams(unit).is_some()
+}
+
+/// Rescales a saved snapshot. Only weights convert into each other; a serving's weight isn't
+/// in the snapshot, so any other unit change has no answer.
+pub fn rescale(
+    saved: &Quantity,
+    current: &Quantity,
+    nutrients: &[Nutrient],
+) -> Option<Vec<Nutrient>> {
+    let ratio = if saved.unit == current.unit {
+        Decimal::ONE
+    } else {
+        mass_grams(&current.unit)?.checked_div(mass_grams(&saved.unit)?)?
+    };
+    let from = amount::stored_positive(&saved.amount)?;
+    let to = amount::parse(&current.amount).filter(|v| !v.is_zero())?;
+    Some(scale(nutrients, to.checked_mul(ratio)?.checked_div(from)?))
+}
+
+pub fn sum(lists: &[&[Nutrient]]) -> Vec<Nutrient> {
+    let all: Vec<&Nutrient> = lists.iter().flat_map(|l| l.iter()).collect();
+    unique_by(all.iter().copied(), |n| n.code.clone())
+        .into_iter()
+        .map(|first| {
+            let total = all
+                .iter()
+                .filter(|n| n.code == first.code)
+                .fold(Decimal::ZERO, |sum, n| {
+                    sum.saturating_add(amount::stored(&n.amount))
+                });
+            Nutrient {
+                amount: amount::canonical(total),
+                ..first.clone()
+            }
+        })
+        .collect()
+}
+
+const LABELS: [(&str, &str); 27] = [
+    (ENERGY, "NutrientEnergy"),
+    (PROTEIN, "NutrientProtein"),
+    (CARBS, "NutrientCarbohydrates"),
+    (FAT, "NutrientFat"),
+    ("FIBER_G", "NutrientFiber"),
+    ("SUGAR_G", "NutrientSugar"),
+    ("ADDED_SUGAR_G", "NutrientAddedSugars"),
+    ("STARCH_G", "NutrientStarch"),
+    ("SATURATED_FAT_G", "NutrientSaturatedFat"),
+    ("TRANS_FAT_G", "NutrientTransFat"),
+    ("MONOUNSATURATED_FAT_G", "NutrientMonounsaturatedFat"),
+    ("POLYUNSATURATED_FAT_G", "NutrientPolyunsaturatedFat"),
+    ("CHOLESTEROL_MG", "NutrientCholesterol"),
+    ("SODIUM_MG", "NutrientSodium"),
+    ("POTASSIUM_MG", "NutrientPotassium"),
+    ("CALCIUM_MG", "NutrientCalcium"),
+    ("IRON_MG", "NutrientIron"),
+    ("MAGNESIUM_MG", "NutrientMagnesium"),
+    ("PHOSPHORUS_MG", "NutrientPhosphorus"),
+    ("ZINC_MG", "NutrientZinc"),
+    ("VITAMIN_A_UG", "NutrientVitaminA"),
+    ("VITAMIN_B6_MG", "NutrientVitaminB6"),
+    ("VITAMIN_B12_UG", "NutrientVitaminB12"),
+    ("VITAMIN_C_MG", "NutrientVitaminC"),
+    ("VITAMIN_D_UG", "NutrientVitaminD"),
+    ("VITAMIN_E_MG", "NutrientVitaminE"),
+    ("FOLATE_UG", "NutrientFolate"),
+];
+
+pub fn label(lang: Language, code: &str) -> String {
+    LABELS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or_else(|| code.to_owned(), |(_, key)| t(lang, key))
+}
+
+/// The table order: known nutrients as listed above, then the rest by code.
+pub fn rank(code: &str) -> (usize, String) {
+    let position = LABELS.iter().position(|(c, _)| *c == code);
+    (
+        position.unwrap_or(LABELS.len()),
+        if position.is_some() {
+            String::new()
+        } else {
+            code.to_owned()
+        },
+    )
+}

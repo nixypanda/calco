@@ -19,7 +19,7 @@ import dev_simulator as native
 
 class ArchiveCommandTests(unittest.TestCase):
     def test_archive_uses_automatic_signing_and_fixed_team(self):
-        command = ipa.archive_command(False)
+        command = ipa.archive_command()
         self.assertEqual(command[-1], "archive")
         self.assertIn("generic/platform=iOS", command)
         self.assertIn("Release", command)
@@ -28,22 +28,8 @@ class ArchiveCommandTests(unittest.TestCase):
         self.assertIn(f"DEVELOPMENT_TEAM={ipa.TEAM}", command)
         self.assertNotIn("CODE_SIGNING_ALLOWED=NO", command)
 
-    def test_macro_flags_are_paired_and_ordered(self):
-        plain = ipa.archive_command(False)
-        audited = ipa.archive_command(True)
-        for command in (plain, audited):
-            self.assertEqual(
-                native.MACRO_SKIP_FLAG in command,
-                native.LOCKFILE_FLAG in command,
-            )
-        self.assertNotIn(native.LOCKFILE_FLAG, plain)
-        self.assertLess(
-            audited.index(native.LOCKFILE_FLAG),
-            audited.index(native.MACRO_SKIP_FLAG),
-        )
-
     def test_build_commands_archive_then_export(self):
-        commands = ipa.build_commands(False)
+        commands = ipa.build_commands()
         self.assertEqual(len(commands), 2)
         self.assertEqual(commands[0][-1], "archive")
         self.assertEqual(commands[1][1], "-exportArchive")
@@ -145,11 +131,6 @@ class MainDryRunTests(unittest.TestCase):
         })
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
-        self.audit_patch = mock.patch.object(
-            native, "audited_pins_match", return_value=True
-        )
-        self.audit_patch.start()
-        self.addCleanup(self.audit_patch.stop)
 
     def run_main(self, args: list[str]) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -172,7 +153,6 @@ class MainDryRunTests(unittest.TestCase):
         self.assertIn("-exportArchive", out)
         self.assertNotIn("CODE_SIGNING_ALLOWED=NO", out)
         self.assertIn(str(self.paths["IPA"]), out)
-        self.assertIn("-skipMacroValidation", out)
         self.assertFalse(self.paths["OUTPUT_DIR"].exists())
 
     def test_export_method_override_is_used(self):
@@ -182,13 +162,6 @@ class MainDryRunTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("export method release-testing", out)
         self.assertNotIn("CODE_SIGNING_ALLOWED=NO", out)
-
-    def test_unaudited_pins_leave_macro_validation_enabled(self):
-        with mock.patch.object(native, "audited_pins_match", return_value=False):
-            code, out, err = self.run_main([])
-        self.assertEqual(code, 0, err)
-        self.assertIn("left enabled", out)
-        self.assertNotIn("-skipMacroValidation", out)
 
     def test_missing_developer_dir_is_actionable(self):
         missing = Path(self.tmp.name) / "MissingXcode"

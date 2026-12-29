@@ -310,6 +310,7 @@ class MockContractTests(unittest.TestCase):
                 "nutrition_summary",
                 "nutrients",
                 "servings",
+                "updated_at",
                 "allowed_units",
             },
         )

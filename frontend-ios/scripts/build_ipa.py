@@ -5,8 +5,7 @@ Used by the ``build-frontend-ios-ipa`` just recipe. Every build is archived and
 exported with automatic signing for TEAM; there is no unsigned mode.
 
 Apple tools run in a minimal environment so the Nix dev shell's SDKROOT/LD_*
-values cannot break device builds. Macro validation is bypassed only for the
-audited Package.resolved graph, using the same policy as dev_simulator.py.
+values cannot break device builds.
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ class BuildError(Exception):
     """A build or packaging step could not produce the requested IPA."""
 
 
-def archive_command(skip_macro_validation: bool) -> list[str]:
+def archive_command() -> list[str]:
     """Archive the Release app for generic iOS devices."""
     command = [
         XCODEBUILD,
@@ -59,10 +58,6 @@ def archive_command(skip_macro_validation: bool) -> list[str]:
         "-derivedDataPath", str(DERIVED_DATA),
         "-quiet",
     ]
-    if skip_macro_validation:
-        # Audit and enforcement travel together: never resolve to a graph
-        # other than the audited Package.resolved.
-        command += [native.LOCKFILE_FLAG, native.MACRO_SKIP_FLAG]
     command += [
         "-allowProvisioningUpdates",
         "CODE_SIGN_STYLE=Automatic",
@@ -94,10 +89,10 @@ def export_command(options_path: Path) -> list[str]:
     ]
 
 
-def build_commands(skip_macro_validation: bool) -> list[list[str]]:
+def build_commands() -> list[list[str]]:
     """The archive and export commands for one signed build."""
     return [
-        archive_command(skip_macro_validation),
+        archive_command(),
         export_command(EXPORT_OPTIONS),
     ]
 
@@ -161,7 +156,6 @@ def main(argv: list[str] | None = None) -> int:
     export_method = args.export_method or DEFAULT_EXPORT_METHOD
     try:
         dev_dir = native.developer_dir()
-        skip_macro_validation = native.audited_pins_match()
     except native.UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -170,21 +164,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Output: {IPA}")
     print(f"DEVELOPER_DIR: {dev_dir}")
     print(f"Signing: automatic (team {TEAM}), export method {export_method}")
-    print(
-        "Macro validation: "
-        + (
-            "skipped for the audited pinned package graph "
-            "(-skipMacroValidation)."
-            if skip_macro_validation
-            else "left enabled because the resolved pins are not audited."
-        )
-    )
 
     try:
         if not args.dry_run:
             prepare_output(export_method)
         native.run_plan(
-            build_commands(skip_macro_validation),
+            build_commands(),
             dev_dir,
             args.dry_run,
         )

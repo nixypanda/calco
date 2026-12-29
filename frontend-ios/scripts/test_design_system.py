@@ -616,8 +616,8 @@ def diary_move_submenu_failures(sources: list[SwiftSource]) -> list[str]:
 
 
 def settings_root_failures(source: SwiftSource) -> list[str]:
-    # Adaptive layouts host the root list in exactly two NavigationStacks
-    # (compact stack and split sidebar); every host must stay Save-free,
+    # Adaptive layouts host the root list in exactly two navigation stacks
+    # (compact PaneStack and split sidebar); every host must stay Save-free,
     # and the root marker itself must appear exactly once.
     root_indexes = source.identifiers("settings.root")
     if len(root_indexes) != 1:
@@ -626,13 +626,13 @@ def settings_root_failures(source: SwiftSource) -> list[str]:
             f"found {len(root_indexes)}"
         ]
     hosts = []
-    for _, start, end in source.closures("NavigationStack"):
+    for _, start, end in [*source.closures("NavigationStack"), *source.closures("PaneStack")]:
         reachable = source.reachable(start, end)
         if any(index in reachable for index in root_indexes):
             hosts.append(reachable)
     if len(hosts) != 2:
         return [
-            f"{source.path}:1: settings.root: expected two NavigationStack root hosts, "
+            f"{source.path}:1: settings.root: expected two root hosts, "
             f"found {len(hosts)}"
         ]
     failures = []
@@ -1130,7 +1130,7 @@ class DesignSystemRegressionTests(unittest.TestCase):
         '''
         failures = settings_root_failures(SwiftSource(single))
         self.assertEqual(len(failures), 1)
-        self.assertIn("expected two NavigationStack root hosts, found 1", failures[0])
+        self.assertIn("expected two root hosts, found 1", failures[0])
         two_hosts_bad_marker = single.replace(
             "NavigationStack { root }",
             "NavigationStack { root }\n                NavigationStack { root }",
@@ -1172,7 +1172,7 @@ class DesignSystemRegressionTests(unittest.TestCase):
         '''
         failures = settings_root_failures(SwiftSource(three_hosts))
         self.assertEqual(len(failures), 1)
-        self.assertIn("expected two NavigationStack root hosts, found 3", failures[0])
+        self.assertIn("expected two root hosts, found 3", failures[0])
 
     def test_empty_states_use_content_state(self):
         pattern = re.compile(r"\bContentUnavailableView\b")

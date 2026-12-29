@@ -1,214 +1,130 @@
-import ComposableArchitecture
+import CalCoCore
 import SwiftUI
 
-@Reducer
-public struct LibraryTab {
-    @ObservableState
-    public struct State: Equatable {
-        public let sessionGeneration: UInt64
-        public let accountID: String
-        public var today: LocalDiaryDate
-        public var segment: LibrarySegment = .foods
-        public var library: Library.State
-        public var meals: MealFlow.State
+struct LibraryTab: View {
+    @Environment(AppCore.self) private var core
+    @Environment(\.paneLayout) private var paneLayout
+    @State private var pendingOpen: LibraryListEvent?
 
-        public init(
-            sessionGeneration: UInt64,
-            accountID: String,
-            today: LocalDiaryDate,
-            libraryPresentationID: UUID,
-            mealsContextID: UUID,
-        ) {
-            self.sessionGeneration = sessionGeneration
-            self.accountID = accountID
-            self.today = today
-            library = Library.State(
-                accountID: accountID,
-                generation: sessionGeneration,
-                logContext: LibraryLogContext(date: today),
-                today: today,
-                presentationID: libraryPresentationID,
-            )
-            meals = MealFlow.State(context: MealsCaptureContext(
-                id: mealsContextID,
-                date: today,
-                mealSlot: nil,
-                accountID: accountID,
-                generation: sessionGeneration,
-                origin: .library,
-            ))
-        }
+    private var segment: TabRoot {
+        core.library
     }
 
-    public enum Action: Sendable {
-        case library(Library.Action)
-        case meals(MealFlow.Action)
-        case segmentChanged(LibrarySegment)
-        case todayChanged(LocalDiaryDate)
-        case delegate(Delegate)
+    private var panes: [PaneView] {
+        core.stacks[segment] ?? []
     }
 
-    public enum Delegate: Equatable, Sendable {
-        case diaryMutated(DiaryMutationDelivery)
-        case sessionExpired
+    private var segments: Binding<LibrarySegment> {
+        Binding(
+            get: { segment == .meals ? .meals : .foods },
+            set: { core.select($0 == .meals ? .meals : .foods) },
+        )
     }
 
-    public var body: some ReducerOf<Self> {
-        Scope(state: \.library, action: \.library) {
-            Library()
-        }
-        Scope(state: \.meals, action: \.meals) {
-            MealFlow()
-        }
-        Reduce(core)
-    }
-
-    private func core(state: inout State, action: Action) -> Effect<Action> {
-        switch action {
-        case .library(.delegate(.sessionExpired)):
-            return .send(.delegate(.sessionExpired))
-
-        case let .meals(.delegate(.logged(payload))):
-            return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
-                generation: payload.generation,
-                drafts: payload.drafts,
-                logs: payload.logs,
-            ))))
-
-        case .meals(.delegate(.sessionExpired)):
-            return .send(.delegate(.sessionExpired))
-
-        case let .segmentChanged(segment):
-            state.segment = segment
-            return .none
-
-        case let .todayChanged(today):
-            state.today = today
-            state.library.today = today
-            return .none
-
-        case .library, .meals, .delegate:
-            return .none
-        }
-    }
-}
-
-public extension LibraryTab {
-    struct Content: View {
-        @Bindable private var store: StoreOf<LibraryTab>
-        @Environment(\.paneLayout) private var paneLayout
-
-        private var segmentBinding: Binding<LibrarySegment> {
-            Binding(
-                get: { store.segment },
-                set: { store.send(.segmentChanged($0)) },
-            )
-        }
-
-        public init(store: StoreOf<LibraryTab>) {
-            self.store = store
-        }
-
-        public var body: some View {
-            if paneLayout != .stack {
-                split
+    var body: some View {
+        let stack = Array(panes.dropFirst())
+        Group {
+            if paneLayout == .stack {
+                PaneStack(below: panes.first?.id, panes: stack) { list(isSidebar: false) }
             } else {
-                compact
-            }
-        }
-
-        @ViewBuilder
-        private var compact: some View {
-            switch store.segment {
-            case .foods:
-                NavigationStack(path: $store.scope(state: \.library.path, action: \.library.path)) {
-                    Library.Content(store: store.scope(state: \.library, action: \.library))
-                        .toolbar {
-                            ToolbarItem(placement: .principal) {
-                                LibrarySegmentPicker(selection: segmentBinding)
-                            }
-                        }
-                } destination: { pathStore in
-                    foodDestination(pathStore, isPane: false)
+                SidebarSplit {
+                    NavigationStack { list(isSidebar: true) }
+                } detail: {
+                    PaneStack(below: panes.first?.id, panes: stack, isDetail: true) { emptyDetail }
                 }
-            case .meals:
-                MealFlow.Content(
-                    store: store.scope(state: \.meals, action: \.meals),
-                    librarySegment: segmentBinding,
-                )
             }
         }
-
-        @ViewBuilder
-        private var split: some View {
-            switch store.segment {
-            case .foods:
-                foodsSplit
-            case .meals:
-                mealsSplit
-            }
+        // Each segment has a stack of its own.
+        .id(segment)
+        .alert(
+            String(localized: "diary.editor.discard.title"),
+            isPresented: Binding(get: { pendingOpen != nil }, set: {
+                if !$0 {
+                    pendingOpen = nil
+                }
+            }),
+            presenting: pendingOpen,
+        ) { event in
+            Button(String(localized: "diary.editor.discard.action"), role: .destructive) { replace(with: event) }
+                .accessibilityIdentifier("library.replace.confirm")
+            Button(String(localized: "diary.common.cancel"), role: .cancel) {}
+                .accessibilityIdentifier("library.replace.cancel")
+        } message: { _ in
+            Text(String(localized: "editor.discard.message"))
         }
+    }
 
-        private var foodsSplit: some View {
-            SidebarSplit {
-                NavigationStack {
-                    Library.Content(
-                        store: store.scope(state: \.library, action: \.library),
-                        isSidebar: true,
-                        selectedID: store.library.selectedFoodID,
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .principal) {
-                            LibrarySegmentPicker(selection: segmentBinding)
-                        }
+    @ViewBuilder
+    private func list(isSidebar: Bool) -> some View {
+        if let pane = panes.first, case let .library(view) = pane.page {
+            // After Back a toolbar control that stayed through the push ignores taps.
+            let isOnTop = isSidebar || panes.count == 1
+            let selected = isSidebar ? panes.dropFirst().first.flatMap(itemID) : nil
+            Group {
+                if segment == .meals {
+                    MealList(view: view, isSidebar: isSidebar, showsAdd: isOnTop, selectedID: selected, send: open)
+                } else {
+                    Library(view: view, isSidebar: isSidebar, selectedID: selected, send: open)
+                }
+            }
+            .toolbar {
+                if isOnTop {
+                    ToolbarItem(placement: .principal) {
+                        LibrarySegmentPicker(selection: segments)
                     }
                 }
-            } detail: {
-                NavigationStack(path: $store.scope(state: \.library.path, action: \.library.path)) {
-                    ContentState(kind: .empty(
-                        title: String(localized: "library.detail.empty.title"),
-                        message: String(localized: "library.detail.empty.message"),
-                        systemImage: "books.vertical",
-                        action: nil,
-                    ))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("library.detail.empty")
-                    .background(FamilyPalette.paper)
-                } destination: { pathStore in
-                    foodDestination(pathStore, isPane: true)
-                }
             }
         }
+    }
 
-        @ViewBuilder
-        private func foodDestination(
-            _ pathStore: StoreOf<LibraryPath>,
-            isPane: Bool,
-        ) -> some View {
-            switch pathStore.case {
-            case let .detail(child):
-                CustomFoodShow.Content(store: child)
-                    // The detail loads on appear; a replaced detail must be a new view.
-                    .id(child.presentationID)
-                    .adaptiveContentWidth(560)
-                    // In a pane the only thing behind a lone detail is the empty state.
-                    .navigationBarBackButtonHidden(child.isDeleting || isPane)
-            case let .editor(child):
-                FoodEditor.Content(store: child, presentation: isPane ? .pane : .page)
-                    .adaptiveContentWidth(560)
-            case let .creation(child):
-                CustomFoodCreate.Content(store: child, presentation: isPane ? .pane : .page)
+    private func itemID(_ pane: PaneView) -> String? {
+        let parts = pane.path.split(separator: "?")[0].split(separator: "/")
+        let index = segment == .meals ? 1 : 2
+        return parts.count > index ? String(parts[index]) : nil
+    }
+
+    /// Beside its detail the list replaces the open page, and asks first if that loses changes.
+    private func open(_ event: LibraryListEvent) {
+        switch event {
+        case .open, .create, .edit:
+            if panes.contains(where: \.dirty) {
+                pendingOpen = event
+            } else {
+                replace(with: event)
             }
+        default:
+            send(event)
         }
+    }
 
-        private var mealsSplit: some View {
-            // The flow owns its path binding, so the split lives in
-            // MealFlow.Content where the detail stack can share it.
-            MealFlow.Content(
-                store: store.scope(state: \.meals, action: \.meals),
-                librarySegment: segmentBinding,
-                isSplitPresentation: true,
+    private func replace(with event: LibraryListEvent) {
+        if panes.count > 1, let root = panes.first {
+            core.send(.back(root.id))
+        }
+        send(event)
+    }
+
+    private func send(_ event: LibraryListEvent) {
+        guard let root = panes.first else { return }
+        core.send(root.id, .library(event))
+    }
+
+    private var emptyDetail: some View {
+        ContentState(kind: segment == .meals
+            ? .empty(
+                title: String(localized: "meals.detail.empty.title"),
+                message: String(localized: "meals.detail.empty.message"),
+                systemImage: "fork.knife",
+                action: nil,
             )
-        }
+            : .empty(
+                title: String(localized: "library.detail.empty.title"),
+                message: String(localized: "library.detail.empty.message"),
+                systemImage: "books.vertical",
+                action: nil,
+            ))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier(segment == .meals ? "library.meals.detail.empty" : "library.detail.empty")
+            .background(FamilyPalette.paper)
     }
 }

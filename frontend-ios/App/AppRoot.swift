@@ -1,374 +1,59 @@
-import ComposableArchitecture
-import Foundation
+import CalCoCore
 import SwiftUI
 
-@Reducer
-struct AppRoot {
-    struct SignedInState: Equatable {
-        var user: AuthUser
-        var window: WindowRoot.State
-    }
+struct AppRoot: View {
+    @State private var core = AppCore()
+    @State private var hasLeft = false
+    @State private var submitted: LoginCredentials?
+    @Environment(\.scenePhase) private var scenePhase
 
-    enum Phase: Equatable {
-        case restoring
-        case signedOut(SessionUnavailableReason?, UsersLogin.State)
-        case signingIn(UsersLogin.State)
-        case unsupportedAccount(AuthUser)
-        case signedIn(SignedInState)
-        case restoreFailed(SessionCoordinator.Failure)
-    }
+    #if CALCO_E2E
+        /// Journeys count the requests their fixtures serve, and the widget would add some.
+        private static let keepsWidget = false
+    #else
+        private static let keepsWidget = true
+    #endif
 
-    @ObservableState
-    struct State: Equatable {
-        var phase: Phase
-        var sessionGeneration: UInt64
-
-        init(
-            phase: Phase = .restoring,
-            sessionGeneration: UInt64 = 0,
-        ) {
-            self.phase = phase
-            self.sessionGeneration = sessionGeneration
-        }
-
-        static let initial = State()
-
-        var login: UsersLogin.State? {
-            get {
-                switch phase {
-                case let .signedOut(_, loginState), let .signingIn(loginState):
-                    loginState
-                default:
-                    nil
+    var body: some View {
+        content
+            .environment(core)
+            .task { core.start(server: LoginServer.current, keepsWidget: Self.keepsWidget) }
+            .onChange(of: core.model.user) { _, user in
+                if user != nil, !core.model.unsupported, let submitted {
+                    KeychainLoginCredentialsStore.shared.save(submitted)
                 }
-            }
-            set {
-                guard let newValue else { return }
-                switch phase {
-                case let .signedOut(reason, _):
-                    phase = .signedOut(reason, newValue)
-                case .signingIn:
-                    phase = .signingIn(newValue)
-                default:
-                    return
-                }
-            }
-        }
-
-        var window: WindowRoot.State? {
-            get {
-                guard case let .signedIn(signedIn) = phase else { return nil }
-                return signedIn.window
-            }
-            set {
-                guard let newValue,
-                      case let .signedIn(signedIn) = phase
-                else {
-                    return
-                }
-                phase = .signedIn(SignedInState(user: signedIn.user, window: newValue))
-            }
-        }
-    }
-
-    enum Action: Sendable {
-        case task
-        case sessionSnapshot(SessionSnapshot)
-        case login(UsersLogin.Action)
-        case window(WindowRoot.Action)
-        case foreground
-        /// Calendar-day rollover observed once at the root, independent of
-        /// scene-phase activity. `dayChanged` is idempotent, so an active
-        /// transition and a calendar notification cannot produce a double read.
-        case calendarDayChanged
-        case dayChanged(LocalDiaryDate)
-        case dismissUnsupportedAccount
-        case retryRestore
-        case returnToLogin
-    }
-
-    @Dependency(\.sessionClient) private var sessionClient
-    @Dependency(\.date) private var date
-    @Dependency(\.apiKeyClient) private var apiKeyClient
-    @Dependency(\.widgetSummaryClient) private var widgetSummaryClient
-
-    init() {}
-
-    var body: some Reducer<State, Action> {
-        Reduce { state, action in
-            switch action {
-            case .task:
-                // `start` is guarded by the shared session authority, so a
-                // second window cannot reset an active session. Subscribe first
-                // so the guarded startup transition is not missed.
-                return .run { send in
-                    let stream = await sessionClient.events()
-                    _ = await sessionClient.start()
-                    for await snapshot in stream {
-                        await send(.sessionSnapshot(snapshot))
-                    }
-                }
-                .cancellable(id: CancelID.sessionSubscription, cancelInFlight: true)
-
-            case let .sessionSnapshot(snapshot):
-                guard snapshot.generation >= state.sessionGeneration else {
-                    return .none
-                }
-
-                // A signed-in window disappearing (logout/account switch) must
-                // clear an owned clipboard secret. Capture the receipt BEFORE
-                // the window state is replaced; the effect is parent-owned and
-                // survives child/window removal.
-                let ownedReceipt = state.window?.apiKeysClipboardReceipt
-                var createdNewWindow = false
-                let widgetClient = widgetSummaryClient
-                let client = apiKeyClient
-                let teardownClipboard: Effect<Action> = {
-                    guard let ownedReceipt else { return .none }
-                    return .run { _ in
-                        await MainActor.run { client.clearSecret(ownedReceipt) }
-                    }
-                }()
-
-                state.sessionGeneration = snapshot.generation
-
-                switch snapshot.phase {
-                case .idle, .restoring:
-                    state.phase = .restoring
-
-                case .signingIn:
-                    if case let .signedOut(_, loginState) = state.phase {
-                        state.phase = .signingIn(loginState)
-                    } else if case let .signingIn(loginState) = state.phase {
-                        state.phase = .signingIn(loginState)
-                    } else {
-                        state.phase = .restoring
-                    }
-
-                case let .signedOut(reason):
-                    if case let .signedOut(_, loginState) = state.phase {
-                        var loginState = loginState
-                        loginState.sessionUnavailableReason = reason
-                        state.phase = .signedOut(reason, loginState)
-                    } else if case let .signingIn(loginState) = state.phase {
-                        var loginState = loginState
-                        loginState.sessionUnavailableReason = reason
-                        state.phase = .signedOut(reason, loginState)
-                    } else {
-                        state.phase = .signedOut(
-                            reason,
-                            UsersLogin.State(sessionUnavailableReason: reason),
-                        )
-                    }
-
-                case let .signedIn(user):
-                    if user.role != .other {
-                        if case let .signedIn(signedIn) = state.phase,
-                           signedIn.user == user,
-                           signedIn.window.sessionGeneration == snapshot.generation
-                        {
-                            var updated = signedIn
-                            if let serverURL = snapshot.serverURL {
-                                updated.window.serverURL = serverURL
-                            }
-                            state.phase = .signedIn(updated)
-                        } else {
-                            createdNewWindow = true
-                            state.phase = .signedIn(SignedInState(
-                                user: user,
-                                window: WindowRoot.State(
-                                    sessionGeneration: snapshot.generation,
-                                    today: today(),
-                                    sessionAccountID: user.id,
-                                    serverURL: snapshot.serverURL,
-                                ),
-                            ))
-                        }
-                    } else {
-                        state.phase = .unsupportedAccount(user)
-                    }
-
-                case let .unsupportedAccount(user):
-                    state.phase = .unsupportedAccount(user)
-
-                case let .restoreFailed(failure):
-                    state.phase = .restoreFailed(failure)
-                }
-
-                let nowSignedIn: Bool = {
-                    if case .signedIn = state.phase {
-                        return true
-                    }
-                    return false
-                }()
-                let needsWidgetClear = !nowSignedIn || createdNewWindow
-                let needsWidgetRefresh = nowSignedIn && createdNewWindow
-                var widgetEffect: Effect<Action> = .none
-                if needsWidgetClear, needsWidgetRefresh {
-                    let refreshToday = today()
-                    let generation = snapshot.generation
-                    widgetEffect = .run { _ in
-                        await widgetClient.clear()
-                        await widgetClient.refresh(refreshToday, generation)
-                    }
-                } else if needsWidgetClear {
-                    widgetEffect = .run { _ in await widgetClient.clear() }
-                }
-
-                return .merge(teardownClipboard, widgetEffect)
-
-            case .login:
-                return .none
-
-            case let .window(.delegate(.sessionExpired(_, generation, _))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .run { _ in
-                    _ = await sessionClient.handleUnauthorized(
-                        generation,
-                        .expired,
-                    )
-                }
-
-            case .foreground:
-                guard case .signedIn = state.phase else { return .none }
-                let refreshToday = today()
-                let generation = state.sessionGeneration
-                let client = widgetSummaryClient
-                return .merge(
-                    .send(.dayChanged(refreshToday)),
-                    .run { _ in await client.refresh(refreshToday, generation) },
-                )
-
-            case .calendarDayChanged:
-                guard case .signedIn = state.phase else { return .none }
-                let refreshToday = today()
-                let generation = state.sessionGeneration
-                let client = widgetSummaryClient
-                return .merge(
-                    .send(.dayChanged(refreshToday)),
-                    .run { _ in await client.refresh(refreshToday, generation) },
-                )
-
-            case let .dayChanged(date):
-                guard case .signedIn = state.phase,
-                      let window = state.window,
-                      window.today != date else { return .none }
-                return .send(.window(.todayChanged(date)))
-
-            case .window:
-                return .none
-
-            case .dismissUnsupportedAccount:
-                return .run { _ in
-                    await sessionClient.dismissUnsupportedAccount()
-                }
-
-            case .retryRestore:
-                state.phase = .restoring
-                return .run { _ in
-                    _ = await sessionClient.restore()
-                }
-
-            case .returnToLogin:
-                return .run { _ in
-                    await sessionClient.returnToLogin()
-                }
-            }
-        }
-        .ifLet(\.login, action: \.login) {
-            UsersLogin()
-        }
-        .ifLet(\.window, action: \.window) {
-            WindowRoot()
-        }
-    }
-
-    private enum CancelID: Hashable {
-        case sessionSubscription
-    }
-
-    private func today() -> LocalDiaryDate {
-        let now = date()
-        let components = DiaryDateConversion.diaryCalendar
-            .dateComponents([.year, .month, .day], from: now)
-        return LocalDiaryDate(
-            year: components.year ?? 1970,
-            month: components.month ?? 1,
-            day: components.day ?? 1,
-        )
-    }
-}
-
-extension AppRoot {
-    struct Content: View {
-        @StateObject private var runtime: NativeWindowRuntime
-        @Environment(\.scenePhase) private var scenePhase
-
-        init(sessionAuthority: CalCoSessionAuthority) {
-            _runtime = StateObject(
-                wrappedValue: NativeWindowRuntime(sessionAuthority: sessionAuthority),
-            )
-        }
-
-        var body: some View {
-            let store = runtime.store
-
-            Group {
-                switch store.phase {
-                case .restoring:
-                    SessionStatus(status: .restoring)
-
-                case .signedOut, .signingIn:
-                    if let loginStore = store.scope(state: \.login, action: \.login) {
-                        UsersLogin.Content(store: loginStore)
-                    } else {
-                        SessionStatus(status: .restoring)
-                    }
-
-                case .unsupportedAccount:
-                    UnsupportedAccount {
-                        store.send(.dismissUnsupportedAccount)
-                    }
-
-                case let .restoreFailed(failure):
-                    AuthRestoreFailure(
-                        failure: failure,
-                        onRetry: { store.send(.retryRestore) },
-                        onReturnToLogin: { store.send(.returnToLogin) },
-                    )
-
-                case .signedIn:
-                    SignedInContent(store: store)
-                }
-            }
-            .task {
-                await store.send(.task).finish()
+                submitted = nil
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
-                case .active: store.send(.foreground)
-                default: break
+                case .background:
+                    hasLeft = true
+                case .active where hasLeft:
+                    hasLeft = false
+                    core.send(.clockChanged(DeviceEffects.clock()))
+                    core.send(.foreground)
+                default:
+                    break
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                store.send(.calendarDayChanged)
+                core.send(.clockChanged(DeviceEffects.clock()))
             }
-        }
     }
 
-    struct SignedInContent: View {
-        private let store: StoreOf<AppRoot>
-
-        init(store: StoreOf<AppRoot>) {
-            self.store = store
-        }
-
-        var body: some View {
-            if let windowStore = store.scope(state: \.window, action: \.window) {
-                WindowRoot.Content(store: windowStore)
-            } else {
-                SessionStatus(status: .restoring)
-            }
+    @ViewBuilder
+    private var content: some View {
+        let model = core.model
+        if model.unsupported {
+            UnsupportedAccount { core.send(.logout) }
+        } else if model.user != nil {
+            WindowRoot()
+        } else if let problem = model.startError {
+            AuthRestoreFailure(problem: problem)
+        } else if let pane = model.panes.last, case let .signIn(view) = pane.page {
+            UsersLogin(view: view, onSubmit: { submitted = $0 }, send: { core.send(pane.id, .signIn($0)) })
+        } else {
+            SessionStatus()
         }
     }
 }

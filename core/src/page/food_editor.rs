@@ -1,0 +1,863 @@
+//! Creating and editing a custom food, and logging a food by hand.
+use super::log_form::{Choice, UnitView, amount_error, slot_choices, unit_choices};
+use crate::{
+    amount::{self, AmountError, MAX_NUTRIENT, MAX_QUANTITY},
+    api::{Cmd, Reply},
+    cache::Load,
+    ctx::{Ctx, Status, after},
+    date::LocalDate,
+    model::*,
+    nutrition::{self, CORE, Nutrient, Quantity},
+    query::DEBOUNCE_MS,
+    route::Route,
+    store::nutrient_unit,
+    text::{non_blank, unique_by},
+};
+use facet::Facet;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug)]
+pub struct Model {
+    mode: Mode,
+    form: Form,
+    loaded: bool,
+    dirty: bool,
+    busy: bool,
+    error: Option<String>,
+    conflict: bool,
+}
+
+#[derive(Debug)]
+enum Mode {
+    Create,
+    Edit { id: String, updated_at: String },
+    Log(LogFields),
+}
+
+#[derive(Clone, Debug)]
+struct LogFields {
+    date: String,
+    slot: Option<MealSlot>,
+    quantity: Quantity,
+    notes: String,
+    /// Keeps the food in the user's library before logging it.
+    keep: bool,
+    portion_weight: String,
+    /// Set once the food is saved, so a failed log doesn't save the food again.
+    saved_food: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Form {
+    name: String,
+    brand: String,
+    categories: Vec<String>,
+    category_query: String,
+    suggestions: Vec<CategorySuggestion>,
+    ticket: u32,
+    default_quantity: String,
+    default_unit: String,
+    nutrients: Vec<Row>,
+    servings: Vec<Row>,
+    source_url: Option<String>,
+    barcode: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Row {
+    key: String,
+    amount: String,
+    /// The amount as saved. Rows from before the limits may exceed them and must stay savable.
+    saved: Option<String>,
+}
+
+impl Row {
+    fn new(key: &str) -> Self {
+        Self {
+            key: key.into(),
+            ..Self::default()
+        }
+    }
+
+    fn is_blank(&self) -> bool {
+        self.key.trim().is_empty() || self.amount.trim().is_empty()
+    }
+
+    fn read(&self, max: Decimal) -> Result<Decimal, AmountError> {
+        let max = if self.saved.as_ref() == Some(&self.amount) {
+            Decimal::MAX
+        } else {
+            max
+        };
+        amount::parse_input(&self.amount, max)
+    }
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug)]
+#[repr(C)]
+pub enum FoodEditorEvent {
+    Name(String),
+    Brand(String),
+    CategoryQuery(String),
+    /// Replaces them all, for a form with one text field.
+    Categories(String),
+    AddCategory(String),
+    RemoveCategory(String),
+    DefaultQuantity(String),
+    DefaultUnit(String),
+    NutrientCode {
+        index: u32,
+        code: String,
+    },
+    NutrientAmount {
+        index: u32,
+        amount: String,
+    },
+    AddNutrient,
+    RemoveNutrient(u32),
+    ServingUnit {
+        index: u32,
+        unit: String,
+    },
+    ServingGrams {
+        index: u32,
+        grams: String,
+    },
+    AddServing,
+    RemoveServing(u32),
+    LogDate(String),
+    LogSlot(Option<MealSlot>),
+    LogAmount(String),
+    LogUnit(String),
+    LogNotes(String),
+    KeepFood(bool),
+    PortionWeight(String),
+    Submit,
+    Reload,
+    #[serde(skip)]
+    #[facet(skip)]
+    CategoryElapsed(u32),
+    #[serde(skip)]
+    #[facet(skip)]
+    Suggested(u32, #[facet(opaque)] Reply<Items<CategorySuggestion>>),
+    #[serde(skip)]
+    #[facet(skip)]
+    Saved(#[facet(opaque)] Reply<Created>),
+    #[serde(skip)]
+    #[facet(skip)]
+    Logged(#[facet(opaque)] Reply<FoodLog>),
+}
+pub type Event = FoodEditorEvent;
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FoodEditorView {
+    pub status: Status,
+    pub name: String,
+    pub brand: String,
+    pub categories: Vec<String>,
+    pub category_query: String,
+    pub category_suggestions: Vec<Choice>,
+    pub default_quantity: String,
+    pub default_unit: String,
+    pub default_units: Vec<Choice>,
+    pub nutrients: Vec<RowView>,
+    pub nutrient_choices: Vec<Choice>,
+    pub servings: Vec<RowView>,
+    pub units: Vec<UnitView>,
+    pub barcode: Option<String>,
+    pub log: Option<LogView>,
+    pub food_locked: bool,
+    /// Whether everything typed is valid.
+    pub complete: bool,
+    pub busy: bool,
+    pub error: Option<String>,
+    pub conflict: bool,
+}
+pub type View = FoodEditorView;
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FoodEditorRowView {
+    pub key: String,
+    pub label: String,
+    pub amount: String,
+    pub unit: String,
+    pub required: bool,
+}
+pub type RowView = FoodEditorRowView;
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LogView {
+    pub date: String,
+    pub slot: Option<MealSlot>,
+    pub slots: Vec<Choice>,
+    pub amount: String,
+    pub unit: String,
+    pub notes: String,
+    pub keep_food: bool,
+    pub portion_weight: String,
+}
+
+fn at(rows: &mut [Row], index: u32) -> Option<&mut Row> {
+    rows.get_mut(index as usize)
+}
+
+fn remove(rows: &mut Vec<Row>, index: u32) {
+    if (index as usize) < rows.len() {
+        rows.remove(index as usize);
+    }
+}
+
+type Checked<T> = Result<T, String>;
+
+impl Form {
+    fn blank() -> Self {
+        Self {
+            nutrients: CORE.map(Row::new).into(),
+            ..Self::default()
+        }
+    }
+
+    fn of(food: &Product) -> Self {
+        let row = |key: &str, amount: &str| Row {
+            key: key.into(),
+            amount: amount.into(),
+            saved: Some(amount.into()),
+        };
+        let mut nutrients: Vec<Row> = food
+            .nutrients
+            .iter()
+            .map(|n| row(&n.code, &n.amount_per_100g))
+            .collect();
+        nutrients.extend(
+            CORE.into_iter()
+                .filter(|c| !food.nutrients.iter().any(|n| n.code == *c))
+                .map(Row::new),
+        );
+        nutrients.sort_by_key(|row| nutrition::rank(&row.key));
+        Self {
+            name: food.name.clone(),
+            brand: food.brand.clone().unwrap_or_default(),
+            categories: food.categories.iter().map(|c| c.to_lowercase()).collect(),
+            default_quantity: food.default_quantity.clone().unwrap_or_default(),
+            default_unit: food.default_unit.clone().unwrap_or_default(),
+            nutrients,
+            servings: food
+                .servings
+                .iter()
+                .map(|s| row(&s.unit, &s.grams_per_unit))
+                .collect(),
+            source_url: food.source_url.clone(),
+            barcode: food.barcode.clone(),
+            ..Self::default()
+        }
+    }
+
+    fn checked_name(&self, ctx: &Ctx) -> Checked<String> {
+        non_blank(&self.name).ok_or_else(|| ctx.t("FoodEditorErrorFoodNameRequired"))
+    }
+
+    fn checked_nutrients(&self, ctx: &Ctx) -> Checked<Vec<(String, Decimal)>> {
+        if self
+            .nutrients
+            .iter()
+            .any(|r| r.key.trim().is_empty() && !r.amount.trim().is_empty())
+        {
+            return Err(ctx.t("FoodEditorErrorSelectNutrient"));
+        }
+        let entered: Vec<&Row> = self.nutrients.iter().filter(|r| !r.is_blank()).collect();
+        if unique_by(&entered, |r| r.key.clone()).len() < entered.len() {
+            return Err(ctx.t("FoodEditorErrorDuplicateNutrient"));
+        }
+        if let Some(code) = CORE
+            .into_iter()
+            .find(|code| !entered.iter().any(|r| r.key == *code))
+        {
+            return Err(ctx.tf("NutrientMissing", &[&nutrition::label(ctx.lang, code)]));
+        }
+        entered
+            .into_iter()
+            .map(|row| {
+                let label = nutrition::label(ctx.lang, &row.key);
+                row.read(MAX_NUTRIENT)
+                    .map(|v| (row.key.clone(), v))
+                    .map_err(|e| {
+                        ctx.tf(
+                            if e == AmountError::TooLarge {
+                                "NutrientTooLarge"
+                            } else {
+                                "NutrientInvalid"
+                            },
+                            &[&label],
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    fn checked_servings(&self, ctx: &Ctx) -> Checked<Vec<ServingWrite>> {
+        let entered: Vec<&Row> = self.servings.iter().filter(|r| !r.is_blank()).collect();
+        for (i, row) in entered.iter().enumerate() {
+            if entered[..i].iter().any(|r| r.key.trim() == row.key.trim()) {
+                return Err(ctx.tf("CustomFoodDuplicateServingUnit", &[row.key.trim()]));
+            }
+        }
+        entered
+            .into_iter()
+            .map(|row| match row.read(MAX_QUANTITY) {
+                Ok(grams) if !grams.is_zero() => Ok(ServingWrite {
+                    unit: row.key.trim().into(),
+                    grams_per_unit: grams,
+                }),
+                _ => Err(ctx.tf("CustomFoodInvalidServingGrams", &[&row.amount])),
+            })
+            .collect()
+    }
+
+    fn checked_portion(&self, ctx: &Ctx, servings: &[ServingWrite]) -> Checked<Option<Quantity>> {
+        match (
+            non_blank(&self.default_quantity),
+            non_blank(&self.default_unit),
+        ) {
+            (None, None) => Ok(None),
+            (Some(quantity), Some(unit))
+                if unit == "g" || servings.iter().any(|s| s.unit == unit) =>
+            {
+                amount::parse_positive(&quantity, MAX_QUANTITY)
+                    .map(|v| Some(Quantity::new(amount::canonical(v), unit)))
+                    .map_err(|_| ctx.t("CustomFoodInvalidDefaultPortion"))
+            }
+            _ => Err(ctx.t("CustomFoodInvalidDefaultPortion")),
+        }
+    }
+
+    fn food(&self, ctx: &Ctx, expected: Option<String>) -> Checked<FoodWrite> {
+        let name = self.checked_name(ctx)?;
+        let nutrients = self.checked_nutrients(ctx)?;
+        let servings = self.checked_servings(ctx)?;
+        let portion = self.checked_portion(ctx, &servings)?;
+        Ok(self.write(name, nutrients, servings, portion, expected))
+    }
+
+    fn write(
+        &self,
+        name: String,
+        nutrients: Vec<(String, Decimal)>,
+        servings: Vec<ServingWrite>,
+        portion: Option<Quantity>,
+        expected_updated_at: Option<String>,
+    ) -> FoodWrite {
+        let (default_quantity, default_unit) = portion.map(|p| (p.amount, p.unit)).unzip();
+        FoodWrite {
+            name,
+            brand: non_blank(&self.brand),
+            categories: self.categories.clone(),
+            default_quantity,
+            default_unit,
+            nutrients: nutrients
+                .into_iter()
+                .map(|(code, amount_per_100g)| FoodNutrientWrite {
+                    code,
+                    amount_per_100g,
+                })
+                .collect(),
+            servings,
+            source_url: self.source_url.clone(),
+            barcode: self.barcode.clone(),
+            expected_updated_at,
+        }
+    }
+}
+
+impl LogFields {
+    fn checked(&self, ctx: &Ctx) -> Checked<(LocalDate, Quantity, Decimal)> {
+        let date = self
+            .date
+            .trim()
+            .parse()
+            .map_err(|_| ctx.t("FoodEditorErrorInvalidDate"))?;
+        let unit = non_blank(&self.quantity.unit).ok_or_else(|| ctx.t("FoodLogAmountRequired"))?;
+        let amount = amount::parse_positive(&self.quantity.amount, MAX_QUANTITY)
+            .map_err(|e| ctx.t(amount_error(e)))?;
+        Ok((date, Quantity::new(amount::canonical(amount), unit), amount))
+    }
+
+    /// The typed nutrients are totals for the logged portion, so its weight turns them into the
+    /// per 100 g values a food stores.
+    fn kept_food(&self, ctx: &Ctx, form: &Form) -> Checked<FoodWrite> {
+        let (_, quantity, amount) = self.checked(ctx)?;
+        let name = form.checked_name(ctx)?;
+        let nutrients = form.checked_nutrients(ctx)?;
+        let mut servings = form.checked_servings(ctx)?;
+        // An amount in grams, or in a serving with a known weight, already says it.
+        let known = nutrition::mass_grams(&quantity.unit)
+            .or_else(|| {
+                let serving = servings.iter().find(|s| s.unit == quantity.unit)?;
+                Some(serving.grams_per_unit)
+            })
+            .and_then(|grams| grams.checked_mul(amount))
+            .filter(|weight| !weight.is_zero());
+        let weight = match amount::parse_positive(&self.portion_weight, MAX_QUANTITY) {
+            Ok(weight) => weight,
+            Err(AmountError::Missing) => {
+                known.ok_or_else(|| ctx.t("FoodEditorErrorPortionWeightRequired"))?
+            }
+            Err(_) => {
+                return Err(ctx.tf(
+                    "FoodEditorErrorNumberGreaterThanZero",
+                    &[&ctx.t("FoodEditorLabelPortionWeight")],
+                ));
+            }
+        };
+        let too_large = || ctx.t("FoodEditorErrorPortionTooLarge");
+        let per_100g = |total: Decimal| {
+            let value = total
+                .checked_mul(Decimal::ONE_HUNDRED)?
+                .checked_div(weight)?;
+            Some(amount::round(value, amount::SCALE)).filter(|v| *v <= MAX_NUTRIENT)
+        };
+        let nutrients = nutrients
+            .into_iter()
+            .map(|(code, total)| Some((code, per_100g(total)?)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(too_large)?;
+        if !nutrition::is_mass_unit(&quantity.unit)
+            && !servings.iter().any(|s| s.unit == quantity.unit)
+        {
+            let grams = weight
+                .checked_div(amount)
+                .map(|g| amount::round(g, amount::SCALE));
+            let grams_per_unit = grams
+                .filter(|g| !g.is_zero() && *g <= MAX_QUANTITY)
+                .ok_or_else(too_large)?;
+            servings.push(ServingWrite {
+                unit: quantity.unit.clone(),
+                grams_per_unit,
+            });
+        }
+        Ok(form.write(name, nutrients, servings, Some(quantity), None))
+    }
+
+    fn ad_hoc(&self, ctx: &Ctx, form: &Form) -> Checked<NewAdHocLog> {
+        let (log_date, quantity, _) = self.checked(ctx)?;
+        let nutrients = form.checked_nutrients(ctx)?;
+        Ok(NewAdHocLog {
+            log_date,
+            name: form.checked_name(ctx)?,
+            brand: non_blank(&form.brand),
+            quantity,
+            nutrients: nutrients
+                .into_iter()
+                .map(|(code, v)| Nutrient {
+                    unit: nutrient_unit(&ctx.store.nutrients, &code),
+                    amount: amount::canonical(v),
+                    code,
+                })
+                .collect(),
+            notes: non_blank(&self.notes),
+            meal_slot: self.slot,
+            device_timezone: ctx.timezone(),
+        })
+    }
+
+    fn product_log(&self, ctx: &Ctx, id: String) -> Checked<NewLog> {
+        let (log_date, quantity, _) = self.checked(ctx)?;
+        Ok(NewLog {
+            log_date,
+            item: ItemRef::Product(id),
+            quantity,
+            notes: non_blank(&self.notes),
+            meal_slot: self.slot,
+            device_timezone: ctx.timezone(),
+        })
+    }
+}
+
+impl Model {
+    fn with(mode: Mode, form: Form, loaded: bool) -> Self {
+        Self {
+            mode,
+            form,
+            loaded,
+            dirty: false,
+            busy: false,
+            error: None,
+            conflict: false,
+        }
+    }
+
+    pub fn create() -> Self {
+        Self::with(Mode::Create, Form::blank(), true)
+    }
+
+    pub fn edit(id: String) -> Self {
+        Self::with(
+            Mode::Edit {
+                id,
+                updated_at: String::new(),
+            },
+            Form::default(),
+            false,
+        )
+    }
+
+    pub fn log(
+        date: LocalDate,
+        slot: Option<MealSlot>,
+        barcode: Option<String>,
+        quantity: Quantity,
+    ) -> Self {
+        let fields = LogFields {
+            date: date.to_string(),
+            slot,
+            quantity,
+            notes: String::new(),
+            keep: barcode.is_some(),
+            portion_weight: String::new(),
+            saved_food: None,
+        };
+        Self::with(
+            Mode::Log(fields),
+            Form {
+                barcode,
+                ..Form::blank()
+            },
+            true,
+        )
+    }
+
+    pub fn sync(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
+        ctx.need_units(());
+        ctx.need_nutrients(());
+        if let (Mode::Edit { id, updated_at }, false) = (&mut self.mode, self.loaded) {
+            ctx.need_food(id.clone());
+            if let Some(food) = ctx.store.foods.get(id) {
+                *updated_at = food.updated_at.clone();
+                self.form = Form::of(food);
+                self.loaded = true;
+            }
+        }
+        Cmd::done()
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    fn food_locked(&self) -> bool {
+        matches!(&self.mode, Mode::Log(fields) if fields.saved_food.is_some())
+    }
+
+    pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
+        match event {
+            Event::Submit => return self.submit(ctx),
+            Event::Reload => {
+                if let Mode::Edit { id, .. } = &self.mode {
+                    let id = id.clone();
+                    ctx.store.foods.remove(&id);
+                    *self = Self::edit(id);
+                }
+            }
+            Event::CategoryElapsed(ticket) => {
+                if let Some(query) =
+                    non_blank(&self.form.category_query).filter(|_| ticket == self.form.ticket)
+                {
+                    return ctx
+                        .api
+                        .categories(&query, move |r| Event::Suggested(ticket, r));
+                }
+            }
+            Event::Suggested(ticket, reply) => {
+                let items = reply
+                    .map(|r| r.items)
+                    .map_err(|e| ctx.failed(e))
+                    .unwrap_or_default();
+                if ticket == self.form.ticket {
+                    self.form.suggestions = items;
+                }
+            }
+            Event::Saved(reply) => return self.saved(reply, ctx),
+            Event::Logged(reply) => match reply {
+                Ok(log) => {
+                    ctx.store.log_saved(&log);
+                    ctx.replace(Route::Diary {
+                        date: Some(log.log_date),
+                        calendar: None,
+                    });
+                }
+                Err(error) => {
+                    let uncertain = error.may_have_saved();
+                    let message = ctx.failed_create(error);
+                    self.fail(if self.food_locked() && !uncertain {
+                        ctx.t("FoodLogSavedNotLogged")
+                    } else {
+                        message
+                    });
+                }
+            },
+            _ if self.busy => {}
+            edit => return self.apply(edit),
+        }
+        Cmd::done()
+    }
+
+    fn fail(&mut self, message: String) {
+        (self.busy, self.error) = (false, Some(message));
+    }
+
+    fn apply(&mut self, event: Event) -> Cmd<Event> {
+        (self.error, self.dirty) = (None, true);
+        let locked = self.food_locked();
+        if let Mode::Log(log) = &mut self.mode {
+            match event {
+                Event::LogDate(v) => log.date = v,
+                Event::LogSlot(v) => log.slot = v,
+                Event::LogAmount(v) => log.quantity.amount = v,
+                Event::LogUnit(v) => log.quantity.unit = v,
+                Event::LogNotes(v) => log.notes = v,
+                Event::KeepFood(v) if !locked => log.keep = v,
+                Event::PortionWeight(v) if !locked => log.portion_weight = v,
+                event if !locked => return self.apply_food(event),
+                _ => {}
+            }
+            return Cmd::done();
+        }
+        self.apply_food(event)
+    }
+
+    fn apply_food(&mut self, event: Event) -> Cmd<Event> {
+        let form = &mut self.form;
+        match event {
+            Event::Name(v) => form.name = v,
+            Event::Brand(v) => form.brand = v,
+            Event::CategoryQuery(v) => {
+                form.category_query = v;
+                form.ticket += 1;
+                form.suggestions.clear();
+                let ticket = form.ticket;
+                return after(DEBOUNCE_MS, move || Event::CategoryElapsed(ticket));
+            }
+            Event::AddCategory(v) => {
+                let all = form.categories.drain(..).chain(crate::text::categories(&v));
+                form.categories = unique_by(all.collect::<Vec<_>>(), Clone::clone);
+                form.category_query.clear();
+                form.suggestions.clear();
+                form.ticket += 1;
+            }
+            Event::Categories(v) => {
+                form.categories = unique_by(crate::text::categories(&v), Clone::clone);
+            }
+            Event::RemoveCategory(v) => form.categories.retain(|c| *c != v),
+            Event::DefaultQuantity(v) if !form.default_unit.is_empty() => form.default_quantity = v,
+            Event::DefaultUnit(unit) => {
+                form.default_quantity = match unit.as_str() {
+                    "" => String::new(),
+                    "g" if form.default_unit == "g" && !form.default_quantity.is_empty() => {
+                        form.default_quantity.clone()
+                    }
+                    "g" => "100".into(),
+                    _ => "1".into(),
+                };
+                form.default_unit = unit;
+            }
+            Event::NutrientCode { index, code } => {
+                at(&mut form.nutrients, index).into_iter().for_each(|r| {
+                    *r = Row {
+                        amount: r.amount.clone(),
+                        ..Row::new(&code)
+                    }
+                })
+            }
+            Event::NutrientAmount { index, amount } => at(&mut form.nutrients, index)
+                .into_iter()
+                .for_each(|r| r.amount = amount.clone()),
+            Event::AddNutrient => form.nutrients.push(Row::default()),
+            Event::RemoveNutrient(index) => remove(&mut form.nutrients, index),
+            Event::ServingUnit { index, unit } => {
+                if let Some(row) = at(&mut form.servings, index) {
+                    if !row.key.is_empty() && row.key == form.default_unit {
+                        form.default_unit = unit.clone();
+                    }
+                    row.key = unit;
+                }
+            }
+            Event::ServingGrams { index, grams } => at(&mut form.servings, index)
+                .into_iter()
+                .for_each(|r| r.amount = grams.clone()),
+            Event::AddServing => form.servings.push(Row::default()),
+            Event::RemoveServing(index) => {
+                remove(&mut form.servings, index);
+                if form.default_unit != "g"
+                    && !form.servings.iter().any(|s| s.key == form.default_unit)
+                {
+                    (form.default_unit, form.default_quantity) = Default::default();
+                }
+            }
+            _ => {}
+        }
+        Cmd::done()
+    }
+
+    fn is_complete(&self, ctx: &Ctx) -> bool {
+        match &self.mode {
+            Mode::Log(log) if log.saved_food.is_some() => log.checked(ctx).is_ok(),
+            Mode::Log(log) if log.keep => log.kept_food(ctx, &self.form).is_ok(),
+            Mode::Log(log) => log.ad_hoc(ctx, &self.form).is_ok(),
+            Mode::Create | Mode::Edit { .. } => self.form.food(ctx, None).is_ok(),
+        }
+    }
+
+    fn submit(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
+        if self.busy || !self.loaded {
+            return Cmd::done();
+        }
+        let request = match &self.mode {
+            Mode::Create => self
+                .form
+                .food(ctx, None)
+                .map(|food| ctx.api.create_food(&food, Event::Saved)),
+            Mode::Edit { id, updated_at } => self
+                .form
+                .food(ctx, Some(updated_at.clone()))
+                .map(|food| ctx.api.update_food(id, &food, Event::Saved)),
+            Mode::Log(log) => match (&log.saved_food, log.keep) {
+                (Some(id), _) => log
+                    .product_log(ctx, id.clone())
+                    .map(|log| ctx.api.create_log(&log, Event::Logged)),
+                (None, true) => log
+                    .kept_food(ctx, &self.form)
+                    .map(|food| ctx.api.create_food(&food, Event::Saved)),
+                (None, false) => log
+                    .ad_hoc(ctx, &self.form)
+                    .map(|log| ctx.api.create_ad_hoc_log(&log, Event::Logged)),
+            },
+        };
+        match request {
+            Ok(request) => {
+                (self.busy, self.error) = (true, None);
+                request
+            }
+            Err(message) => {
+                self.fail(message);
+                Cmd::done()
+            }
+        }
+    }
+
+    fn saved(&mut self, reply: Reply<Created>, ctx: &mut Ctx) -> Cmd<Event> {
+        let id = match reply {
+            Ok(created) => created.id,
+            Err(error) => {
+                self.conflict = error.is_conflict();
+                let message = ctx.failed(error);
+                self.fail(message);
+                return Cmd::done();
+            }
+        };
+        ctx.store.food_changed(&id);
+        if let Mode::Log(log) = &mut self.mode {
+            log.saved_food = Some(id);
+            self.busy = false;
+            return self.submit(ctx);
+        }
+        ctx.replace(Route::CustomFood(id));
+        Cmd::done()
+    }
+
+    pub fn view(&self, ctx: &Ctx) -> View {
+        let form = &self.form;
+        let units = ctx.units();
+        let status = match &self.mode {
+            Mode::Edit { id, .. } if !self.loaded => match ctx.store.foods.load(id) {
+                Load::Failed(error) => Status::Failed(ctx.problem(error)),
+                _ => Status::Loading,
+            },
+            _ => Status::Ready,
+        };
+        let row = |row: &Row, label, unit: String| RowView {
+            key: row.key.clone(),
+            label,
+            amount: row.amount.clone(),
+            unit,
+            required: CORE.contains(&row.key.as_str()),
+        };
+        let mut catalog: Vec<&NutrientDef> =
+            ctx.store.nutrients.get(&()).into_iter().flatten().collect();
+        catalog.sort_by_key(|d| nutrition::rank(&d.code));
+        let default_units = [
+            ("".to_owned(), ctx.t("FoodEditorNoDefault")),
+            ("g".to_owned(), "g".to_owned()),
+        ]
+        .into_iter()
+        .chain(
+            form.servings
+                .iter()
+                .filter_map(|s| non_blank(&s.key))
+                .map(|u| (u.clone(), u)),
+        )
+        .map(|(code, label)| Choice { code, label });
+        View {
+            status,
+            name: form.name.clone(),
+            brand: form.brand.clone(),
+            categories: form.categories.clone(),
+            category_query: form.category_query.clone(),
+            category_suggestions: form
+                .suggestions
+                .iter()
+                .filter(|s| !form.categories.contains(&s.value))
+                .map(|s| Choice {
+                    code: s.value.clone(),
+                    label: ctx.tf("FoodEditorUses", &[&s.count.to_string()]),
+                })
+                .collect(),
+            default_quantity: form.default_quantity.clone(),
+            default_unit: form.default_unit.clone(),
+            default_units: unique_by(default_units, |c| c.code.clone()),
+            nutrients: form
+                .nutrients
+                .iter()
+                .map(|r| {
+                    row(
+                        r,
+                        nutrition::label(ctx.lang, &r.key),
+                        nutrient_unit(&ctx.store.nutrients, &r.key),
+                    )
+                })
+                .collect(),
+            nutrient_choices: catalog
+                .into_iter()
+                .filter(|d| !form.nutrients.iter().any(|r| r.key == d.code))
+                .map(|d| Choice {
+                    code: d.code.clone(),
+                    label: nutrition::label(ctx.lang, &d.code),
+                })
+                .collect(),
+            servings: form
+                .servings
+                .iter()
+                .map(|r| row(r, r.key.clone(), "g".into()))
+                .collect(),
+            units: unit_choices(&units, ""),
+            barcode: form.barcode.clone(),
+            log: match &self.mode {
+                Mode::Log(log) => Some(LogView {
+                    date: log.date.clone(),
+                    slot: log.slot,
+                    slots: slot_choices(ctx),
+                    amount: log.quantity.amount.clone(),
+                    unit: log.quantity.unit.clone(),
+                    notes: log.notes.clone(),
+                    keep_food: log.keep,
+                    portion_weight: log.portion_weight.clone(),
+                }),
+                _ => None,
+            },
+            food_locked: self.food_locked(),
+            complete: self.loaded && self.is_complete(ctx),
+            busy: self.busy,
+            error: self.error.clone(),
+            conflict: self.conflict,
+        }
+    }
+}

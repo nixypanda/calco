@@ -1,0 +1,4 @@
+module CalCoFFI {
+    header "calco_core.h"
+    export *
+}

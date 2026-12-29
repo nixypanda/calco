@@ -1,0 +1,34 @@
+//! CalCo's client: every rule, request and word that doesn't depend on how a screen is drawn.
+pub mod amount;
+pub mod api;
+pub mod app;
+pub mod cache;
+pub mod chat;
+pub mod ctx;
+pub mod date;
+pub mod ffi;
+pub mod i18n;
+pub mod level;
+pub mod model;
+pub mod nutrition;
+pub mod page;
+pub mod query;
+pub mod route;
+pub mod store;
+pub mod text;
+pub mod widget;
+
+pub use app::{CalCo, Event, Model, ViewModel};
+
+use crux_core::{macros::effect, render::RenderOperation};
+use crux_http::protocol::HttpRequest;
+use crux_time::TimeRequest;
+
+#[effect(facet_typegen)]
+#[derive(Debug)]
+pub enum Effect {
+    Render(RenderOperation),
+    Http(HttpRequest),
+    Time(TimeRequest),
+    Shell(ctx::ShellOp),
+}
