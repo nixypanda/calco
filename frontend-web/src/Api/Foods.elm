@@ -318,6 +318,7 @@ productDetailDecoder =
         |> Json.andMap (Decode.field "servings" (Decode.list servingEntryDecoder))
         |> Json.andMap (Decode.field "allowed_units" (Decode.list unitItemDecoder))
         |> Json.andMap (Decode.field "source_url" (Decode.nullable Decode.string))
+        |> Json.andMap (Decode.field "updated_at" Decode.string)
 
 
 barcodeLookupResponseDecoder : Decoder BarcodeLookupResponse

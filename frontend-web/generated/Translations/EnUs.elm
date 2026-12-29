@@ -24,6 +24,9 @@ enUsTranslations tid =
         TidApiErrorCannotDisableAdmin ->
             "An admin account can't be disabled."
 
+        TidApiErrorConflict ->
+            "This was changed somewhere else after you opened it. Reload to get the latest version. Your edits here will be lost."
+
         TidApiErrorIdentityDisabled ->
             "This account is disabled. Ask an admin to enable it."
 
@@ -500,6 +503,9 @@ enUsTranslations tid =
 
         TidCommonProfile ->
             "Profile"
+
+        TidCommonReload ->
+            "Reload"
 
         TidCommonRouteNotMigrated ->
             "This route is not migrated yet."

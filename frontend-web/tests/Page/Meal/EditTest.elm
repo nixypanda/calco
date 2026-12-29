@@ -47,7 +47,10 @@ tests =
                             { request = updateRequest outMsg
                             , disabled = (toScreen model).disabled
                             }
-                                |> Expect.equal { request = Just lunchBowlRequest, disabled = True }
+                                |> Expect.equal
+                                    { request = Just (update lunchBowlRequest)
+                                    , disabled = True
+                                    }
                         )
         , test "untouched save preserves full 6dp total and component quantities" <|
             \_ ->
@@ -58,7 +61,7 @@ tests =
                     |> finish
                         (\( _, outMsg ) ->
                             updateRequest outMsg
-                                |> Expect.equal (Just preciseMealRequest)
+                                |> Expect.equal (Just (update preciseMealRequest))
                         )
         , test "a failed load can be retried" <|
             \_ ->
@@ -88,6 +91,23 @@ tests =
                         , title = "Page not found"
                         , retry = MealEdit.RetryClicked
                         }
+        , test "an item changed elsewhere keeps the draft and offers a reload" <|
+            \_ ->
+                editedMeal
+                    |> step MealEdit.SubmitClicked
+                    |> step (MealEdit.SaveCompleted (Err ErrorState.conflict))
+                    |> finish
+                        (\( model, _ ) ->
+                            Expect.all
+                                [ MealEdit.view ErrorState.viewEnv
+                                    >> ErrorState.expectReloadAfterConflict
+                                        { draft = "Lunch bowl", reload = MealEdit.ReloadClicked }
+                                , MealEdit.update MealEdit.ReloadClicked
+                                    >> (\( _, _, outMsg ) -> outMsg)
+                                    >> Expect.equal (MealEdit.RequestMeal "meal-1")
+                                ]
+                                model
+                        )
         ]
 
 
@@ -125,7 +145,7 @@ submitError state =
             Nothing
 
 
-updateRequest : MealEdit.OutMsg -> Maybe Api.Meals.CreateMealRequest
+updateRequest : MealEdit.OutMsg -> Maybe Api.Meals.UpdateMealRequest
 updateRequest outMsg =
     case outMsg of
         MealEdit.RequestUpdateMeal "meal-1" request ->
@@ -173,6 +193,11 @@ failedModel error =
                 MealEdit.update (MealEdit.MealLoaded "meal-1" (Err error)) model
                     |> (\( next, _, _ ) -> next)
            )
+
+
+update : Api.Meals.CreateMealRequest -> Api.Meals.UpdateMealRequest
+update request =
+    { meal = request, expectedUpdatedAt = meal.updatedAt }
 
 
 lunchBowlRequest : Api.Meals.CreateMealRequest

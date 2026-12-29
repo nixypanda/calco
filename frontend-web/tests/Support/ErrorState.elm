@@ -1,10 +1,17 @@
-module Support.ErrorState exposing (expectEmptyRing, expectErrorRing, viewEnv)
+module Support.ErrorState exposing
+    ( conflict
+    , expectEmptyRing
+    , expectErrorRing
+    , expectReloadAfterConflict
+    , viewEnv
+    )
 
 {-| Shared assertions for the Ringo-bearing feedback states: one Ringo with the
 expected pose, the surrounding copy, and an action that emits the page's
 message.
 -}
 
+import Api.Client as Client
 import Element exposing (Element)
 import Expect
 import Html.Attributes as Attr
@@ -66,6 +73,46 @@ expectErrorRing expected element =
 {-| A page empty state: the preserved `empty-state` testId and exactly one
 Ringo `empty` at 80.
 -}
+conflict : Client.ApiError
+conflict =
+    Client.BadStatus 409 "conflict" "this meal has changed since it was read"
+
+
+{-| The page still shows the draft, says the item changed, and offers to reload it.
+-}
+expectReloadAfterConflict :
+    { draft : String, reload : msg }
+    -> Element msg
+    -> Expect.Expectation
+expectReloadAfterConflict expected element =
+    let
+        html : Query.Single msg
+        html =
+            Element.layout [] element |> Query.fromHtml
+    in
+    Expect.all
+        [ \_ ->
+            html
+                |> Query.find [ Selector.attribute (Attr.value expected.draft) ]
+                |> Query.has []
+        , \_ ->
+            html
+                |> Query.has
+                    [ Selector.containing
+                        [ Selector.text "changed somewhere else after you opened it" ]
+                    ]
+        , \_ ->
+            html
+                |> Query.find
+                    [ Selector.attribute (Attr.attribute "role" "button")
+                    , Selector.containing [ Selector.text "Reload" ]
+                    ]
+                |> Event.simulate Event.click
+                |> Event.expect expected.reload
+        ]
+        ()
+
+
 expectEmptyRing : Element msg -> Expect.Expectation
 expectEmptyRing element =
     let

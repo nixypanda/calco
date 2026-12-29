@@ -42,6 +42,7 @@ import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
+import View.EditConflict as EditConflict
 import View.Nutrients
 
 
@@ -135,6 +136,7 @@ type Msg
     | ConfirmDeleteClicked
     | DeleteCompleted (Result Client.ApiError ())
     | RetryClicked
+    | ReloadClicked
 
 
 modelId : Model -> String
@@ -338,10 +340,17 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        ReloadClicked ->
+            let
+                ( loading, outMsg ) =
+                    init (modelId model)
+            in
+            ( loading, Cmd.none, outMsg )
+
 
 submitLoaded : LoadedModel -> ( Model, Cmd Msg, OutMsg )
 submitLoaded loaded =
-    case FoodLogForm.createUpdateLogRequest loaded.form of
+    case FoodLogForm.createUpdateLogRequest loaded.log loaded.form of
         Ok request ->
             ( Loaded
                 { loaded
@@ -671,6 +680,7 @@ loadedView env model =
         , maybeNutrients
             |> Maybe.map (View.Nutrients.compositionCard env)
             |> Maybe.withDefault (View.Nutrients.unavailableCard env)
+        , EditConflict.reloadButton env (saveError model.form) ReloadClicked
         , saveButton env model
         , maybeNutrients
             |> Maybe.map (View.Nutrients.otherNutrientsCard env)
@@ -683,6 +693,16 @@ loadedView env model =
               }
             ]
         ]
+
+
+saveError : FoodLogForm.Model -> Maybe Client.ApiError
+saveError form =
+    case form.submitState of
+        FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed error) ->
+            Just error
+
+        _ ->
+            Nothing
 
 
 submitState : LoadedModel -> Button.SubmitState

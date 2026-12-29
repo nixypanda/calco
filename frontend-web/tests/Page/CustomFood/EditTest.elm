@@ -90,6 +90,23 @@ tests =
                         , title = "Page not found"
                         , retry = CustomFoodEdit.RetryClicked
                         }
+        , test "an item changed elsewhere keeps the draft and offers a reload" <|
+            \_ ->
+                editedFood
+                    |> step CustomFoodEdit.SubmitClicked
+                    |> step (CustomFoodEdit.SaveCompleted (Err ErrorState.conflict))
+                    |> finish
+                        (\( model, _ ) ->
+                            Expect.all
+                                [ CustomFoodEdit.view ErrorState.viewEnv
+                                    >> ErrorState.expectReloadAfterConflict
+                                        { draft = "Paneer", reload = CustomFoodEdit.ReloadClicked }
+                                , CustomFoodEdit.update CustomFoodEdit.ReloadClicked
+                                    >> (\( _, _, outMsg ) -> outMsg)
+                                    >> Expect.equal (CustomFoodEdit.RequestInitialData "food-1")
+                                ]
+                                model
+                        )
         ]
 
 
@@ -234,7 +251,7 @@ preciseRequest =
     , servings = [ { unit = "oz", gramsPerUnit = 28.349523 } ]
     , sourceUrl = Nothing
     , barcode = Nothing
-    , expectedUpdatedAt = Nothing
+    , expectedUpdatedAt = Just "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -262,6 +279,7 @@ preciseFood =
     , servings = [ { unit = "oz", gramsPerUnit = "28.349523" } ]
     , allowedUnits = [ gram ]
     , sourceUrl = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -276,7 +294,7 @@ curdRequest =
     , servings = [ { unit = "cup", gramsPerUnit = 240 } ]
     , sourceUrl = Just "https://example.com/curd"
     , barcode = Nothing
-    , expectedUpdatedAt = Nothing
+    , expectedUpdatedAt = Just "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -297,6 +315,7 @@ food =
     , servings = [ { unit = "cup", gramsPerUnit = "240" } ]
     , allowedUnits = [ gram ]
     , sourceUrl = Just "https://example.com/curd"
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

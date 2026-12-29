@@ -65,6 +65,10 @@ tests =
                                 (Maybe.map MealSlot.toString request.mealSlot)
                                 fields
                             , expectNullableValue "notes" Decode.string request.notes fields
+                            , expectValue "expected_updated_at"
+                                Decode.string
+                                request.expectedUpdatedAt
+                                fields
                             ]
         , fuzz createAdHocLogFuzzer
             "createAdHocLogRequestEncoder preserves required values and optional branches"
@@ -125,13 +129,18 @@ createLogFuzzer =
 
 updateLogFuzzer : Fuzzer Logs.UpdateLogRequest
 updateLogFuzzer =
-    Fuzz.map3
-        (\mealSlot quantity notes ->
-            { mealSlot = mealSlot, quantity = quantity, notes = notes }
+    Fuzz.map4
+        (\mealSlot quantity notes expectedUpdatedAt ->
+            { mealSlot = mealSlot
+            , quantity = quantity
+            , notes = notes
+            , expectedUpdatedAt = expectedUpdatedAt
+            }
         )
         Support.maybeMealSlot
         quantityFuzzer
         (Fuzz.maybe Fuzz.string)
+        Fuzz.string
 
 
 createAdHocLogFuzzer : Fuzzer Logs.CreateAdHocLogRequest

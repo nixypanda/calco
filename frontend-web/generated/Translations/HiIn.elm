@@ -24,6 +24,9 @@ hiInTranslations tid =
         TidApiErrorCannotDisableAdmin ->
             "एडमिन खाते को अक्षम नहीं किया जा सकता।"
 
+        TidApiErrorConflict ->
+            "आपके खोलने के बाद इसे कहीं और बदला गया है। नवीनतम संस्करण पाने के लिए रीलोड करें। यहाँ किए गए आपके बदलाव मिट जाएँगे।"
+
         TidApiErrorIdentityDisabled ->
             "यह खाता अक्षम है। इसे सक्षम करने के लिए एडमिन से कहें।"
 
@@ -500,6 +503,9 @@ hiInTranslations tid =
 
         TidCommonProfile ->
             "प्रोफ़ाइल"
+
+        TidCommonReload ->
+            "रीलोड करें"
 
         TidCommonRouteNotMigrated ->
             "यह रूट अभी स्थानांतरित नहीं हुआ है।"

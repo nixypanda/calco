@@ -28,6 +28,7 @@ type alias ProductDetail =
     , servings : List ServingEntry
     , allowedUnits : List UnitItem
     , sourceUrl : Maybe String
+    , updatedAt : String
     }
 
 

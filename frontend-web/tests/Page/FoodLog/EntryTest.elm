@@ -37,6 +37,24 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (FoodLogEntry.LogUpdated sampleDate)
                         )
+        , test "a log changed elsewhere keeps the draft and offers a reload" <|
+            \_ ->
+                productLoaded
+                    |> step (FoodLogEntry.FormMsg (FoodLogForm.NotesChanged "Mine"))
+                    |> step FoodLogEntry.SubmitClicked
+                    |> step (FoodLogEntry.UpdateCompleted (Err ErrorState.conflict))
+                    |> finish
+                        (\( model, _ ) ->
+                            Expect.all
+                                [ FoodLogEntry.contentView ErrorState.viewEnv
+                                    >> ErrorState.expectReloadAfterConflict
+                                        { draft = "Mine", reload = FoodLogEntry.ReloadClicked }
+                                , FoodLogEntry.update FoodLogEntry.ReloadClicked
+                                    >> (\( _, _, outMsg ) -> outMsg)
+                                    >> Expect.equal (FoodLogEntry.RequestInitialData "log-1")
+                                ]
+                                model
+                        )
         , test "notes-only edit preserves full 6dp quantity on save" <|
             \_ ->
                 preciseProductLoaded
@@ -50,6 +68,7 @@ tests =
                                         { mealSlot = Just Lunch
                                         , quantity = { amount = "33.333333", unit = "serving" }
                                         , notes = Just "Updated notes"
+                                        , expectedUpdatedAt = "2026-08-18T10:00:00.123456Z"
                                         }
                                     )
                         )
@@ -218,6 +237,7 @@ editedFood =
     , servings = [ { unit = "serving", gramsPerUnit = "50" } ]
     , allowedUnits = []
     , sourceUrl = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -331,6 +351,7 @@ productLog =
     , nutrients =
         [ { code = "ENERGY_KCAL", amount = "120", unit = "kcal" } ]
     , notes = Just "Good"
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

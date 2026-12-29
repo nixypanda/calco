@@ -42,6 +42,7 @@ quickAmounts =
                 , { code = "cup", name = "Cup", kind = "serving" }
                 ]
             , sourceUrl = Nothing
+            , updatedAt = "2026-08-18T10:00:00.123456Z"
             }
 
         labels : List Quantity -> List String
@@ -78,22 +79,9 @@ rawPreservation =
     test "log quantity keeps full 6dp wire precision through prefill and untouched save" <|
         \_ ->
             let
-                log : FoodLog
-                log =
-                    { id = "log-1"
-                    , logDate = Fixtures.today
-                    , deviceTimezone = Nothing
-                    , mealSlot = Just Lunch
-                    , item =
-                        FoodLog.ProductLogItem { id = "food-1", name = "Apple", brand = Nothing }
-                    , quantity = { amount = "33.333333", unit = "g" }
-                    , nutrients = []
-                    , notes = Just "Good"
-                    }
-
                 form : FoodLogForm.Model
                 form =
-                    FoodLogForm.initLogFormFromLog log
+                    FoodLogForm.initLogFormFromLog savedLog
 
                 edited : FoodLogForm.Model
                 edited =
@@ -106,12 +94,12 @@ rawPreservation =
             Expect.all
                 [ \_ -> form.amount |> Expect.equal "33.333333"
                 , \_ ->
-                    FoodLogForm.createUpdateLogRequest edited
+                    FoodLogForm.createUpdateLogRequest savedLog edited
                         |> Result.map .quantity
                         |> Expect.equal (Ok { amount = "33.333333", unit = "g" })
                 , \_ -> applied.amount |> Expect.equal "28.349523"
                 , \_ ->
-                    FoodLogForm.createUpdateLogRequest applied
+                    FoodLogForm.createUpdateLogRequest savedLog applied
                         |> Result.map .quantity
                         |> Expect.equal (Ok { amount = "28.349523", unit = "oz" })
                 ]
@@ -130,7 +118,7 @@ amountRequired =
                         (model " " "g" Nothing "")
                         |> Expect.equal (Err FoodLogForm.AmountRequired)
                 , \_ ->
-                    FoodLogForm.createUpdateLogRequest (model " " "g" Nothing "")
+                    FoodLogForm.createUpdateLogRequest savedLog (model " " "g" Nothing "")
                         |> Expect.equal (Err FoodLogForm.AmountRequired)
                 ]
                 ()
@@ -173,7 +161,7 @@ payloadBranches =
                                 }
                             )
                 , \_ ->
-                    FoodLogForm.createUpdateLogRequest formModel
+                    FoodLogForm.createUpdateLogRequest savedLog formModel
                         |> Result.map
                             (\request ->
                                 { mealSlot = request.mealSlot
@@ -194,6 +182,21 @@ payloadBranches =
 
 
 -- HELPERS
+
+
+savedLog : FoodLog
+savedLog =
+    { id = "log-1"
+    , logDate = Fixtures.today
+    , deviceTimezone = Nothing
+    , mealSlot = Just Lunch
+    , item =
+        FoodLog.ProductLogItem { id = "food-1", name = "Apple", brand = Nothing }
+    , quantity = { amount = "33.333333", unit = "g" }
+    , nutrients = []
+    , notes = Just "Good"
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
+    }
 
 
 type alias PayloadInput =

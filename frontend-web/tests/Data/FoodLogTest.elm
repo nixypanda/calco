@@ -44,4 +44,5 @@ unknownSlotLog =
           )
         , ( "nutrients", Encode.list Encode.string [] )
         , ( "notes", Encode.null )
+        , ( "updated_at", Encode.string "2024-01-01T10:00:00Z" )
         ]

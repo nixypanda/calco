@@ -372,6 +372,7 @@ diaryLog id =
     , quantity = { amount = "1", unit = "serving" }
     , nutrients = []
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

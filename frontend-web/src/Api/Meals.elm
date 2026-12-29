@@ -6,6 +6,7 @@ module Api.Meals exposing
     , MealListResponse
     , MealNutrientsQuery
     , MealNutritionResponse
+    , UpdateMealRequest
     , createMeal
     , deleteMeal
     , getMeal
@@ -55,6 +56,10 @@ type alias CreateMealRequest =
     }
 
 
+type alias UpdateMealRequest =
+    { meal : CreateMealRequest, expectedUpdatedAt : String }
+
+
 type alias CreateMealComponentRequest =
     { item : ItemRef, quantity : Nutrition.Quantity }
 
@@ -85,10 +90,10 @@ createMeal request toMsg =
         toMsg
 
 
-updateMeal : String -> CreateMealRequest -> (Result Client.ApiError Meal -> msg) -> Cmd msg
+updateMeal : String -> UpdateMealRequest -> (Result Client.ApiError Meal -> msg) -> Cmd msg
 updateMeal id request toMsg =
     Client.put (Builder.absolute [ "api", "meals", id ] [])
-        (createMealRequestEncoder request)
+        (updateMealRequestEncoder request)
         mealDecoder
         toMsg
 
@@ -117,12 +122,24 @@ getMealNutrients query toMsg =
 
 createMealRequestEncoder : CreateMealRequest -> Encode.Value
 createMealRequestEncoder request =
+    Encode.object (mealFields request)
+
+
+updateMealRequestEncoder : UpdateMealRequest -> Encode.Value
+updateMealRequestEncoder request =
     Encode.object
-        [ ( "name", Encode.string request.name )
-        , ( "notes", Json.maybe Encode.string request.notes )
-        , ( "total_quantity", Json.maybe Nutrition.quantityEncoder request.totalQuantity )
-        , ( "components", Encode.list componentRequestEncoder request.components )
-        ]
+        (( "expected_updated_at", Encode.string request.expectedUpdatedAt )
+            :: mealFields request.meal
+        )
+
+
+mealFields : CreateMealRequest -> List ( String, Encode.Value )
+mealFields request =
+    [ ( "name", Encode.string request.name )
+    , ( "notes", Json.maybe Encode.string request.notes )
+    , ( "total_quantity", Json.maybe Nutrition.quantityEncoder request.totalQuantity )
+    , ( "components", Encode.list componentRequestEncoder request.components )
+    ]
 
 
 componentRequestEncoder : CreateMealComponentRequest -> Encode.Value

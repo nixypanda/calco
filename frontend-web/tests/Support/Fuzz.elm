@@ -380,6 +380,7 @@ baseFoodLog =
             , quantity = quantityValue
             , nutrients = nutrients
             , notes = Nothing
+            , updatedAt = "2026-08-18T10:00:00.123456Z"
             }
         )
         (Fuzz.map (\value -> "log-" ++ String.fromInt value) (Fuzz.intRange 0 100000))

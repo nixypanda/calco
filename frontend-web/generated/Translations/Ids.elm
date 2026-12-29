@@ -8,6 +8,7 @@ type TranslationId
     | TidApiErrorBadBody
     | TidApiErrorBadUrl
     | TidApiErrorCannotDisableAdmin
+    | TidApiErrorConflict
     | TidApiErrorIdentityDisabled
     | TidApiErrorInsufficientScope
     | TidApiErrorInvalidApiKeyExpiry
@@ -167,6 +168,7 @@ type TranslationId
     | TidCommonNewVersionAvailable
     | TidCommonPassword
     | TidCommonProfile
+    | TidCommonReload
     | TidCommonRouteNotMigrated
     | TidCommonSave
     | TidCommonSaving

@@ -279,8 +279,8 @@ createProductLogRequest logDate deviceTimezone productId model =
             }
 
 
-createUpdateLogRequest : Model -> Result ValidationError UpdateLogRequest
-createUpdateLogRequest model =
+createUpdateLogRequest : FoodLog -> Model -> Result ValidationError UpdateLogRequest
+createUpdateLogRequest log model =
     if Text.isBlank model.amount then
         Err AmountRequired
 
@@ -289,6 +289,7 @@ createUpdateLogRequest model =
             { mealSlot = model.mealSlot
             , quantity = Quantity model.amount model.unit
             , notes = Text.blankToMaybe model.notes
+            , expectedUpdatedAt = log.updatedAt
             }
 
 
