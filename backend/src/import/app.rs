@@ -48,8 +48,11 @@ impl ImportService {
 
         let mut keys = TrimmedKeys::default();
         for mut food in foods {
-            let key = [&mut food.source_id];
-            match keys.trim(&food.source, key).and_then(|()| food.validate()) {
+            // Validated first so that a rejected row can't make a good one a duplicate.
+            match food
+                .validate()
+                .and_then(|()| keys.trim(&food.source, [&mut food.source_id]))
+            {
                 Ok(()) => valid_foods.push(food),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: food.row_number,
@@ -87,11 +90,12 @@ impl ImportService {
 
         let mut keys = TrimmedKeys::default();
         for mut nutrient in nutrients {
-            let key = [&mut nutrient.source_id, &mut nutrient.nutrient_code];
-            match keys
-                .trim(&nutrient.source, key)
-                .and_then(|()| nutrient.validate())
-            {
+            match nutrient.validate().and_then(|()| {
+                keys.trim(
+                    &nutrient.source,
+                    [&mut nutrient.source_id, &mut nutrient.nutrient_code],
+                )
+            }) {
                 Ok(()) => valid.push(nutrient),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: nutrient.row_number,
@@ -129,11 +133,9 @@ impl ImportService {
 
         let mut keys = TrimmedKeys::default();
         for mut serving in servings {
-            let key = [&mut serving.source_id, &mut serving.unit];
-            match keys
-                .trim(&serving.source, key)
-                .and_then(|()| serving.validate())
-            {
+            match serving.validate().and_then(|()| {
+                keys.trim(&serving.source, [&mut serving.source_id, &mut serving.unit])
+            }) {
                 Ok(()) => valid.push(serving),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: serving.row_number,

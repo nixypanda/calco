@@ -209,15 +209,15 @@ fn amount_value(value: &Value) -> Option<Amount> {
 fn convert_unit(value: Amount, source: &str, target: &str) -> Option<Amount> {
     let source_grams = match source.trim().to_ascii_lowercase().as_str() {
         "g" => value,
-        "mg" => value / Amount::from(1_000),
-        "µg" | "μg" | "ug" => value / Amount::from(1_000_000),
+        "mg" => value.checked_div(Amount::from(1_000)).ok()?,
+        "µg" | "μg" | "ug" => value.checked_div(Amount::from(1_000_000)).ok()?,
         "kcal" if target == "kcal" => return Some(value),
         _ => return None,
     };
     match target {
         "g" => Some(source_grams),
-        "mg" => Some(source_grams * Amount::from(1_000)),
-        "ug" => Some(source_grams * Amount::from(1_000_000)),
+        "mg" => source_grams.checked_mul(Amount::from(1_000)).ok(),
+        "ug" => source_grams.checked_mul(Amount::from(1_000_000)).ok(),
         _ => None,
     }
 }
@@ -265,6 +265,26 @@ mod tests {
         assert_eq!(amount("PROTEIN_G"), Amount::from_scaled(63, 1));
         assert_eq!(amount("SODIUM_MG"), Amount::from_scaled(428, 1));
         assert_eq!(amount("VITAMIN_B12_UG"), Amount::from_scaled(25, 2));
+    }
+
+    #[test]
+    fn drops_only_the_nutrients_too_large_to_convert() {
+        let nutriments = serde_json::from_value(json!({
+            "proteins_100g": 6,
+            "proteins_unit": "g",
+            "sodium_100g": 1e27,
+            "sodium_unit": "g",
+            "vitamin-b12_100g": 1e27,
+            "vitamin-b12_unit": "g"
+        }))
+        .unwrap();
+
+        let codes: Vec<_> = map_nutrients(&nutriments)
+            .into_iter()
+            .map(|nutrient| nutrient.code)
+            .collect();
+
+        assert_eq!(codes, ["PROTEIN_G"]);
     }
 
     #[test]

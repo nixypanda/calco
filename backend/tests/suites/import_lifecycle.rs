@@ -1362,13 +1362,14 @@ async fn rows_that_differ_only_by_spaces_are_rejected_by_row(pool: DbPool) {
         (
             "nutrients",
             json!([
+                nutrient(-1, "ENERGY_KCAL "),
                 nutrient(3, "ENERGY_KCAL"),
                 nutrient(4, " ENERGY_KCAL"),
                 nutrient(5, "PROTEIN_G"),
                 nutrient(6, "CARBS_G"),
                 nutrient(7, "FAT_G")
             ]),
-            1,
+            2,
         ),
         (
             "servings",
@@ -1398,7 +1399,7 @@ async fn rows_that_differ_only_by_spaces_are_rejected_by_row(pool: DbPool) {
         .map(|error| error["row_number"].as_i64().unwrap())
         .collect();
     rows.sort_unstable();
-    assert_eq!(rows, [2, 4, 9]);
+    assert_eq!(rows, [-1, 2, 4, 9]);
     let result: Value = post_json(
         &router,
         &format!("{uri}/commit"),
@@ -1408,4 +1409,5 @@ async fn rows_that_differ_only_by_spaces_are_rejected_by_row(pool: DbPool) {
     )
     .await;
     assert_eq!(result["products_created"], 1);
+    assert_eq!(result["nutrients_written"], 4);
 }
