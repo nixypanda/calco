@@ -3,29 +3,15 @@ use rmcp::model::{CallToolResult, ContentBlock};
 
 use crate::catalog::error::CatalogError;
 use crate::journal::error::JournalError;
+use crate::shared::date;
 
 pub(crate) fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
 }
 
 pub(crate) fn parse_strict_date(field: &str, value: &str) -> Result<NaiveDate, CallToolResult> {
-    if !has_strict_iso_date_shape(value) {
-        return Err(tool_error(format!("{field} must be a YYYY-MM-DD date")));
-    }
-
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map_err(|_| tool_error(format!("{field} must be a YYYY-MM-DD date")))
-}
-
-fn has_strict_iso_date_shape(value: &str) -> bool {
-    let bytes = value.as_bytes();
-
-    bytes.len() == 10
-        && bytes[0..4].iter().all(|byte| byte.is_ascii_digit())
-        && bytes[4] == b'-'
-        && bytes[5..7].iter().all(|byte| byte.is_ascii_digit())
-        && bytes[7] == b'-'
-        && bytes[8..10].iter().all(|byte| byte.is_ascii_digit())
+    date::parse_strict_date(value)
+        .ok_or_else(|| tool_error(format!("{field} must be a YYYY-MM-DD date")))
 }
 
 pub(crate) fn catalog_error_to_tool_error(error: CatalogError) -> CallToolResult {

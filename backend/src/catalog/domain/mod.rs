@@ -9,13 +9,17 @@ pub use nutrient_order::{NUTRIENT_DISPLAY_ORDER, compare_nutrient_codes, nutrien
 
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, SubsecRound, Utc};
+use chrono::{DateTime, Utc};
+
+use crate::shared::clock::stored_now;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use url::Url;
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
+use crate::catalog::domain::calculation::{
+    CalculatedNutrition, NutritionCalculator, NutritionError, Quantity,
+};
 use crate::catalog::domain::limits::{
     check_entered_nutrient, check_entered_quantity, is_resent_amount,
 };
@@ -739,12 +743,6 @@ impl ValidatedCustomFood {
     }
 }
 
-/// The database keeps microseconds. Without this, `updated_at` from a write's own
-/// response would not match the stored one, and the next edit would conflict.
-fn stored_now() -> DateTime<Utc> {
-    Utc::now().trunc_subsecs(6)
-}
-
 impl Product {
     pub fn new_external(
         source: ExternalSource,
@@ -794,7 +792,7 @@ impl Product {
         let validated = validate_custom_food(input, nutrient_catalog)?;
         validated.check_amounts(None)?;
 
-        let now = Utc::now();
+        let now = stored_now();
         Ok(Self {
             id: ProductId::new(),
             origin: ProductOrigin::Custom {
@@ -864,25 +862,28 @@ impl Product {
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<Amount, String> {
+    ) -> Result<Amount, NutritionError> {
         let amount = quantity.amount();
         let unit = quantity.unit();
         if let Some(grams) = unit_converter.mass_to_grams(amount, unit) {
-            return Ok(grams);
+            return Ok(grams?);
         }
         for serving in &self.servings {
             if serving.unit.0 == unit.0 {
-                return Ok(serving.grams_per_unit * amount);
+                return Ok(serving.grams_per_unit.checked_mul(amount)?);
             }
         }
-        Err(format!("cannot convert {} {} to grams", amount, unit.0))
+        Err(NutritionError::Unavailable(format!(
+            "cannot convert {} {} to grams",
+            amount, unit.0
+        )))
     }
 
     pub fn nutrition_for(
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<CalculatedNutrition, String> {
+    ) -> Result<CalculatedNutrition, NutritionError> {
         let grams = self.quantity_to_grams(quantity, unit_converter)?;
         let nutrients: Vec<(NutrientCode, AmountPer100g, UnitCode)> = self
             .nutrients
@@ -895,7 +896,7 @@ impl Product {
                 )
             })
             .collect();
-        Ok(NutritionCalculator::calculate(grams, &nutrients))
+        NutritionCalculator::calculate(grams, &nutrients)
     }
 
     pub fn allowed_unit_codes(&self, converter: &UnitConverter) -> HashSet<String> {

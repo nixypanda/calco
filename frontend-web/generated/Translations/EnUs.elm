@@ -24,6 +24,9 @@ enUsTranslations tid =
         TidApiErrorCannotDisableAdmin ->
             "An admin account can't be disabled."
 
+        TidApiErrorConflict ->
+            "This was changed somewhere else after you opened it. Reload to get the latest version. Your edits here will be lost."
+
         TidApiErrorIdentityDisabled ->
             "This account is disabled. Ask an admin to enable it."
 
@@ -44,6 +47,12 @@ enUsTranslations tid =
 
         TidApiErrorInvalidPassword ->
             "Use a password of 8 to 256 characters."
+
+        TidApiErrorInvalidUsername ->
+            "Use a username of up to 64 characters, without spaces."
+
+        TidApiErrorMissingComponents ->
+            "One of the foods in this meal was deleted. Edit the meal to replace or remove it."
 
         TidApiErrorNetwork ->
             "Could not reach the server. Check your connection and try again."
@@ -497,6 +506,9 @@ enUsTranslations tid =
 
         TidCommonProfile ->
             "Profile"
+
+        TidCommonReload ->
+            "Reload"
 
         TidCommonRouteNotMigrated ->
             "This route is not migrated yet."

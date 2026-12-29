@@ -25,11 +25,12 @@ use crate::assistant::domain::{
     maximum_nutrient,
 };
 use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::limits::check_entered_quantity;
 use crate::catalog::domain::nutrient_order::compare_nutrient_codes;
 use crate::catalog::domain::{Barcode, ProductId, UnitCode};
 use crate::journal::food_log::domain::{FoodLogItemRef, MealSlot};
 use crate::journal::meal::domain::MealId;
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 
 pub const MAX_CARD_FOODS: usize = 10;
 pub const MAX_CARD_LOGS: usize = 20;
@@ -954,6 +955,9 @@ impl<'a> TurnTools<'a> {
         let unit = unit.trim().to_owned();
         let quantity =
             Quantity::new(amount, UnitCode(unit.clone())).map_err(|error| Ok(error.to_string()))?;
+        if base.as_ref().is_none_or(|log| log.quantity != amount) {
+            check_entered_quantity("quantity", amount).map_err(|error| Ok(error.to_string()))?;
+        }
         let meal_slot = match change.meal_slot {
             Some(slot) => Some(slot.into()),
             None => match &base {
@@ -1132,6 +1136,8 @@ impl<'a> TurnTools<'a> {
         let Some(grams) = draft.grams(quantity, unit) else {
             return refuse("this food can only be logged by weight or in its serving units");
         };
+        let out_of_range = |_: InvalidAmount| Ok("quantity is out of range".to_owned());
+        let grams = grams.map_err(out_of_range)?;
         Ok(PortionPreview {
             name: draft.name().to_owned(),
             brand: draft.brand().map(str::to_owned),
@@ -1141,7 +1147,11 @@ impl<'a> TurnTools<'a> {
                 .map(|value| {
                     Ok(PortionNutrient {
                         code: value.code().to_owned(),
-                        amount: (value.amount_per_100g() * grams / Amount::from_i64(100))
+                        amount: value
+                            .amount_per_100g()
+                            .checked_mul(grams)
+                            .and_then(|amount| amount.checked_div(Amount::from_i64(100)))
+                            .map_err(out_of_range)?
                             .round_dp(3),
                         unit: self.nutrient_unit(value.code())?.to_owned(),
                     })

@@ -168,6 +168,8 @@ struct CalCoMealsServiceAdapter: MealsServicing {
                 return .notFound(message)
             case 409 where payload.code == "missing_components":
                 return .missingComponents(message)
+            case 409:
+                return .conflict(message)
             case 429:
                 return .rateLimited(retryAfterSeconds: nil)
             default:

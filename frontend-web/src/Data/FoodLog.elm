@@ -22,6 +22,9 @@ import Lib.Date as LocalDate exposing (LocalDate)
 import Lib.Json as Json
 
 
+{-| `updatedAt` stays the server's exact text, because edits send it back to be
+compared.
+-}
 type alias FoodLog =
     { id : String
     , logDate : LocalDate
@@ -31,6 +34,7 @@ type alias FoodLog =
     , quantity : Nutrition.Quantity
     , nutrients : List NutrientAmount
     , notes : Maybe String
+    , updatedAt : String
     }
 
 
@@ -102,6 +106,7 @@ decoder =
         (Decode.field "quantity" Nutrition.quantityDecoder)
         (Decode.field "nutrients" (Decode.list Nutrition.decoder))
         |> Json.andMap (Decode.field "notes" (Decode.nullable Decode.string))
+        |> Json.andMap (Decode.field "updated_at" Decode.string)
 
 
 mealSlotFieldDecoder : Decoder (Maybe MealSlot)

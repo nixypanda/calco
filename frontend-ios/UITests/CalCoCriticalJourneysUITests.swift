@@ -747,6 +747,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertCreatedBatchLogs(fixtureState(), day: before.today)
     }
 
+    func testDiaryOpensTheRealTodayWhereTheRegionUsesTheBuddhistCalendar() throws {
+        try resetFixture()
+        app = makeApp()
+        app.launchArguments = ["-AppleLocale", "th_TH", "-AppleLanguages", "(en)"]
+        app.launch()
+        XCTAssertTrue(CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long))
+        let today = try fixtureState().today
+        XCTAssertTrue(tap(Identifier.calendar), "The calendar button is missing.")
+        XCTAssertTrue(
+            app.buttons[Identifier.calendarDay(today)].appears(within: Timeout.normal),
+            "The calendar doesn't show \(today).",
+        )
+    }
+
     func testNativeDiarySettingsGoalWritebackUpdatesTodayWithoutFetch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")

@@ -21,9 +21,12 @@ backend/src/
 ## CalCo's rules
 
 - **Validation errors are `400`**, with code and message only.
-- **Entered amounts are capped** in `catalog/domain/limits.rs`, whatever
-  the unit. Older rows and external catalog data may exceed the caps: they must
+- **Entered amounts are limited** in `catalog/domain/limits.rs`, whatever
+  the unit. Older rows and external catalog data may break the limits: they must
   still load, and an edit may resend a stored amount unchanged.
+- `Amount`'s operators panic out of range. Use the `checked_*` methods on
+  anything from a request, an import or the database. A meal whose nutrition
+  overflows has none, and day totals stop at the maximum.
 - Aggregates: `Identity`, `UserProfile`, `Session`, `ApiKey`, `Product`,
   `FoodLog`, `Meal`, `GoalTarget`, `DiaryPrefs`, `ImportJob`. Their children
   (nutrients, servings, snapshots, components, staged rows) change only through
@@ -122,7 +125,8 @@ explicit `null` in `Option<Option<T>>`; its `JsonSchema` mirrors `Option<T>`,
 so `meal_slot`, `device_timezone`, and `notes` appear nullable in the tool
 schema. `log_date`, `item`, and `quantity` are plain `Option<T>` values and
 can only be set, not cleared. The mapping builds `UpdateFoodInput` exactly
-like the REST `PUT /logs/{id}` handler. `get_latest_slots.lookback_days` is
+like the REST `PUT /logs/{id}` handler, including its optional
+`expected_updated_at`. `get_latest_slots.lookback_days` is
 validated by the service to 1 through 90 and defaults to 30.
 
 Tool failures are MCP tool errors, not the REST error envelope or JSON-RPC
@@ -187,7 +191,13 @@ POST /admin/users/{id}/disable
 POST /admin/users/{id}/enable
 ```
 
-Disabling the admin returns `409 cannot_disable_admin`.
+Disabling the admin returns `409 cannot_disable_admin`. Creating a user with an
+unusable username returns `400 invalid_username`; it must not be a `401`, which
+clients read as an expired session.
+
+A login for an unknown username still does one password check, so timing doesn't
+show which usernames exist. For the same reason, a disabled account is only
+reported as disabled after a correct password.
 
 Planned:
 
@@ -288,6 +298,14 @@ item.type = product
 item.type = meal
 ```
 
+Dates must be `YYYY-MM-DD` with a year from 0000 to 9999.
+
+`PUT /logs/{id}` recalculates the saved nutrition only when the item or quantity
+changes. Editing the notes, slot or date keeps the snapshot, even if the food was
+since edited or deleted. It takes the same optional `expected_updated_at` as
+custom foods. Two overlapping edits can't both succeed, even without it: the
+later write returns `409 conflict`.
+
 #### Legacy Single-Log Idempotency
 
 CalCo has no replay protection for log creation
@@ -326,6 +344,10 @@ GET    /meals/{id}/nutrients?amount=&unit=
 
 Components are changed only through the meal.
 
+`PUT /meals/{id}` leaves out what doesn't change; `null` clears `notes` or
+`total_quantity`. The total must be a positive amount in a known unit. The
+version check works as it does for logs.
+
 ### Item Search
 
 ```text
@@ -360,6 +382,10 @@ fat_target_g
 ```
 
 The backend validates that `local_date` matches today's date in `device_timezone` and that calories equal `protein*4 + carbs*4 + fat*9`. The service reads the current time from an injected `shared::clock::Clock` (`SystemClock` in production), once per save.
+
+The last save wins: it also deletes the user's later-dated goals. Those exist only
+when an earlier save was made further east, and would otherwise come back the
+next day.
 
 ### Diary Preferences
 

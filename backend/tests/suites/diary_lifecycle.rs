@@ -750,3 +750,72 @@ async fn batch_log_creation_rejects_empty_and_oversized_batches(pool: DbPool) {
     );
     assert!(logs_on(&router, &user, "2026-06-08").await.is_empty());
 }
+
+#[sqlx::test]
+async fn dates_the_database_would_refuse_are_validation_errors(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    for date in ["%2B12026-01-01", "-0001-01-01", "2026-1-2", "12026-01-01"] {
+        for uri in [
+            format!("/api/logs?log_date={date}"),
+            format!("/api/goal?date={date}"),
+            format!("/api/nutrition/details?date={date}"),
+        ] {
+            let (status, body) = get_status(&router, &uri, &user).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(body["error"]["code"], "validation", "{uri}");
+        }
+    }
+    let log = json!({
+        "log_date": "+12026-01-01",
+        "name": "Wrap",
+        "quantity": { "amount": 1, "unit": "g" },
+        "nutrients": [
+            { "code": "ENERGY_KCAL", "amount": 1, "unit": "kcal" },
+            { "code": "PROTEIN_G", "amount": 1, "unit": "g" },
+            { "code": "CARBS_G", "amount": 1, "unit": "g" },
+            { "code": "FAT_G", "amount": 1, "unit": "g" }
+        ]
+    });
+    let _: Value = post_json(
+        &router,
+        "/api/logs/ad-hoc",
+        &user,
+        &log,
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+}
+
+#[sqlx::test]
+async fn a_stale_edit_of_a_log_or_meal_conflicts_and_changes_nothing(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product = seed_product(&router, &user).await;
+    let item = json!({ "type": "product", "id": product });
+    let quantity = json!({ "amount": 100, "unit": "g" });
+    let log = json!({ "log_date": "2026-01-02", "item": item, "quantity": quantity });
+    let meal = json!({ "name": "Bowl", "components": [{ "item": item, "quantity": quantity }] });
+
+    for (path, body) in [("/api/logs", log), ("/api/meals", meal)] {
+        let created: Value = post_json(&router, path, &user, &body, StatusCode::CREATED).await;
+        let uri = format!("{path}/{}", created["id"].as_str().unwrap());
+        let edit = |notes: &str, version: &Value| json!({ "notes": notes, "expected_updated_at": version });
+
+        let first = edit("first", &created["updated_at"]);
+        let saved: Value = put_json(&router, &uri, &user, &first, StatusCode::OK).await;
+        let read: Value = get_json(&router, &uri, &user).await;
+        assert_eq!(saved["updated_at"], read["updated_at"], "{path}");
+
+        let stale = edit("stale", &created["updated_at"]);
+        let refused: Value = put_json(&router, &uri, &user, &stale, StatusCode::CONFLICT).await;
+        assert_eq!(refused["error"]["code"], "conflict");
+        let read: Value = get_json(&router, &uri, &user).await;
+        assert_eq!(read["notes"], "first", "{path}");
+
+        let second = edit("second", &saved["updated_at"]);
+        let _: Value = put_json(&router, &uri, &user, &second, StatusCode::OK).await;
+        let unchecked = json!({ "notes": "third" });
+        let _: Value = put_json(&router, &uri, &user, &unchecked, StatusCode::OK).await;
+    }
+}

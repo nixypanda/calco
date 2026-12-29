@@ -41,6 +41,30 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CreateAdHoc.LogCreated productLog)
                         )
+        , test "once the food is saved, a retry logs that food whatever else is typed" <|
+            \_ ->
+                prepared
+                    |> step (CreateAdHoc.FormMsg (Editor.NameChanged "Paneer wrap"))
+                    |> step (CreateAdHoc.FormMsg Editor.LogPersistenceToggled)
+                    |> step (CreateAdHoc.FormMsg (Editor.PortionWeightChanged "160"))
+                    |> step CreateAdHoc.SubmitClicked
+                    |> step (CreateAdHoc.CustomFoodCompleted (Ok { id = "food-1" }))
+                    |> step (CreateAdHoc.ProductLogCompleted (Err Client.NetworkError))
+                    |> step (CreateAdHoc.FormMsg (Editor.NameChanged "Other"))
+                    |> step (CreateAdHoc.FormMsg (Editor.LogQuantityChanged ""))
+                    |> step CreateAdHoc.SubmitClicked
+                    |> step (CreateAdHoc.FormMsg (Editor.LogQuantityChanged "2"))
+                    |> step CreateAdHoc.SubmitClicked
+                    |> finish
+                        (\( model, outMsg ) ->
+                            case outMsg of
+                                CreateAdHoc.RequestProductLog request ->
+                                    ( model.form.name, request.item.id, request.quantity.amount )
+                                        |> Expect.equal ( "Paneer wrap", "food-1", "2" )
+
+                                _ ->
+                                    Expect.fail "the saved food should be logged"
+                        )
         , test "a scanned barcode is saved with the food unless saving is turned off" <|
             \_ ->
                 let
@@ -136,6 +160,7 @@ adHocLog =
         , { code = "FAT_G", amount = "25", unit = "g" }
         ]
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

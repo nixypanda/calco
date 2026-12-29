@@ -148,10 +148,10 @@ tests =
                           , [ "diary:2026-07-20:none", "nutrition-details:2026-07-20" ]
                           )
                         , ( GoalSettings Nothing Nothing
-                          , [ "goals-settings:2026-08-18" ]
+                          , [ "goals-settings" ]
                           )
                         , ( GoalSettings (Just date) (Just month)
-                          , [ "goals-settings:2026-08-18" ]
+                          , [ "goals-settings" ]
                           )
                         ]
                 in

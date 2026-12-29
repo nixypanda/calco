@@ -17,6 +17,15 @@ final class DiaryHeaderPresentationTests {
         )
     }
 
+    @Test func datesStayGregorianWhereTheRegionUsesAnotherCalendar() {
+        let hijri = Locale(identifier: "en_US@calendar=islamic-umalqura")
+        let buddhist = Locale(identifier: "en_US@calendar=buddhist")
+        #expect(DiaryHeaderPresentation.eyebrowDate(date, compact: true, locale: hijri) == "Mon, Dec 21")
+        #expect(date.shortDisplayTitle(locale: hijri) == date.shortDisplayTitle(locale: enUS))
+        #expect(date.shortDisplayTitle(locale: buddhist) == date.shortDisplayTitle(locale: enUS))
+        #expect(APIKeyTimestamp.displayString(from: "2026-11-19T10:00:00Z", locale: buddhist) == "Nov 19, 2026")
+    }
+
     @Test func titleIsTodayOrTheShortDate() {
         #expect(
             DiaryHeaderPresentation.title(date, today: date, locale: enUS) ==

@@ -291,6 +291,7 @@ enum APIKeyTimestamp {
         }
         let formatter = DateFormatter()
         formatter.locale = locale
+        formatter.calendar = .gregorian(in: timeZone)
         formatter.timeZone = timeZone
         formatter.dateStyle = .medium
         formatter.timeStyle = .none

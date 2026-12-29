@@ -34,7 +34,7 @@ impl AuthModule {
         let profile_repo =
             Arc::new(SqliteUserProfileRepo::new(pool.clone())) as Arc<dyn UserProfileRepo>;
         let api_key_repo = Arc::new(SqliteApiKeyRepo::new(pool.clone())) as Arc<dyn ApiKeyRepo>;
-        let credentials = Arc::new(Argon2Credentials);
+        let credentials = Arc::new(Argon2Credentials::prepared());
 
         let bootstrap = AuthBootstrapService::new(
             identity_repo.clone(),

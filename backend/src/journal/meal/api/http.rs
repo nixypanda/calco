@@ -1,4 +1,5 @@
 use crate::shared::amount::Amount;
+use crate::shared::patch::deserialize_present;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -12,7 +13,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::api::http::{ReadUser, WriteUser};
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{Product, ProductId, UnitCode, compare_nutrient_codes};
 use crate::journal::error::JournalError;
 use crate::journal::meal::app::*;
@@ -119,9 +120,14 @@ pub struct MealNutrientQuery {
 #[derive(Deserialize)]
 pub struct UpdateMealRequest {
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub notes: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub total_quantity: Option<Option<QuantityDto>>,
     pub components: Option<Vec<CreateMealComponentRequest>>,
+    /// The meal's `updated_at` when it was read. If it has changed since, nothing is
+    /// written and the edit fails with `conflict`.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 async fn create_meal_handler(
@@ -183,7 +189,8 @@ async fn update_meal_handler(
     };
 
     match services.update_meal(MealId(id), auth.0.id, input).await {
-        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, false).await {
+        // The edit is already saved, so a food deleted since must not fail it.
+        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, true).await {
             Ok(resp) => Json(resp).into_response(),
             Err(e) => e.into_response(),
         },
@@ -235,10 +242,6 @@ fn parse_component_item(item: &ItemRefDto) -> Result<MealComponentItem, JournalE
     }
 }
 
-fn parse_quantity_dto(q: &QuantityDto) -> Result<Quantity, JournalError> {
-    Quantity::new(q.amount, UnitCode(q.unit.clone())).map_err(JournalError::from)
-}
-
 fn meal_create_request_to_input(req: CreateMealRequest) -> Result<CreateMealInput, JournalError> {
     Ok(CreateMealInput {
         name: req.name,
@@ -268,6 +271,7 @@ fn meal_update_request_to_input(req: UpdateMealRequest) -> Result<UpdateMealInpu
         total_quantity_amount,
         total_quantity_unit,
         components,
+        expected_updated_at: req.expected_updated_at,
     })
 }
 
@@ -285,7 +289,10 @@ fn meal_component_request_to_input(
 ) -> Result<CreateMealComponentInput, JournalError> {
     Ok(CreateMealComponentInput {
         item: parse_component_item(&component.item)?,
-        quantity: parse_quantity_dto(&component.quantity)?,
+        quantity: SentQuantity {
+            amount: component.quantity.amount,
+            unit: UnitCode(component.quantity.unit),
+        },
     })
 }
 

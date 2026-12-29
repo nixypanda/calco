@@ -681,6 +681,7 @@ log id mealSlot nutrients =
     , quantity = quantity
     , nutrients = nutrients
     , notes = Just "Post-workout"
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

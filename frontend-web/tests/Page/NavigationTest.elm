@@ -20,6 +20,7 @@ import Lib.Date as LocalDate exposing (LocalDate)
 import Page
 import Page.Diary.Day as DiaryDay
 import Page.Food.Search as FoodSearch
+import Page.Goals.Settings as GoalsSettings
 import Page.Meal.List as MealList
 import Support.Fixtures as Fixtures
 import Test exposing (Test, describe, test)
@@ -154,10 +155,50 @@ tests =
                 }
                     |> Expect.equal
                         { goalsOut = Page.Navigate (GoalSettings (Just date) (Just month))
-                        , goalsPanes = [ "goals-settings:" ++ LocalDate.format today ]
+                        , goalsPanes = [ "goals-settings" ]
                         , backPanes = [ "calendar:2026-07", "diary:2026-07-20:2026-07" ]
                         , failure = Nothing
                         }
+        , test "midnight keeps an unsaved goals draft and moves the page to the new day" <|
+            \_ ->
+                let
+                    tomorrow : LocalDate
+                    tomorrow =
+                        LocalDate.addDays 1 today
+
+                    afterMidnight : Page.Model
+                    afterMidnight =
+                        start
+                            (Page.init
+                                { route = GoalSettings Nothing Nothing
+                                , today = Just today
+                                , sessionExpired = False
+                                }
+                                |> Fixtures.tupleFirst
+                            )
+                            |> send
+                                (Page.GotGoalsSettingsMsg
+                                    (GoalsSettings.GoalLoaded (Ok goalSnapshot))
+                                )
+                            |> send
+                                (Page.GotGoalsSettingsMsg
+                                    (GoalsSettings.FieldChanged GoalsSettings.Protein "44")
+                                )
+                            |> .model
+                            |> Page.initPreserving
+                                { route = GoalSettings Nothing Nothing
+                                , today = Just tomorrow
+                                , sessionExpired = False
+                                }
+                            |> Fixtures.tupleFirst
+                in
+                case afterMidnight.panes of
+                    [ Page.GoalsSettingsPane paneDate (GoalsSettings.Ready ready) ] ->
+                        ( paneDate, ready.form.proteinTargetG )
+                            |> Expect.equal ( tomorrow, "44" )
+
+                    _ ->
+                        Expect.fail "the goals form should still be open"
         , test "today gating waits, then standalone routes replace the workspace" <|
             \_ ->
                 let
@@ -331,6 +372,7 @@ diaryLog id =
     , quantity = { amount = "1", unit = "serving" }
     , nutrients = []
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

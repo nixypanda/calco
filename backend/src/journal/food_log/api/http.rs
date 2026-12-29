@@ -1,4 +1,6 @@
 use crate::shared::amount::Amount;
+use crate::shared::date::parse_strict_date;
+use crate::shared::patch::deserialize_present;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -6,8 +8,8 @@ use axum::{
     response::{IntoResponse, Json},
     routing::{get, post},
 };
-use chrono::NaiveDate;
-use serde::{Deserialize, Deserializer};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -15,7 +17,7 @@ use std::str::FromStr;
 
 use crate::AppState;
 use crate::auth::api::http::{ReadUser, WriteUser};
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{ProductId, UnitCode};
 use crate::journal::error::JournalError;
 use crate::journal::food_log::api::dto::{
@@ -70,7 +72,7 @@ pub struct CreateLogsBatchItemRequest {
     pub item: ItemRefDto,
     pub quantity: QuantityDto,
     pub notes: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub idempotency_key: Option<Value>,
 }
 
@@ -135,14 +137,17 @@ pub struct SummaryQuery {
 #[derive(Deserialize)]
 pub struct UpdateLogRequest {
     pub log_date: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub meal_slot: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub device_timezone: Option<Value>,
     pub item: Option<ItemRefDto>,
     pub quantity: Option<QuantityDto>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub notes: Option<Value>,
+    /// The log's `updated_at` when it was read. If it has changed since, nothing is
+    /// written and the edit fails with `conflict`.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 use crate::journal::api::http::{ErrorResponse, error_response, internal_error};
@@ -425,8 +430,7 @@ fn parse_quantity(q: &QuantityDto) -> Result<Quantity, JournalError> {
 }
 
 fn parse_log_date(s: &str) -> Result<NaiveDate, JournalError> {
-    NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .map_err(|_| JournalError::Validation("invalid log_date".into()))
+    parse_strict_date(s).ok_or_else(|| JournalError::Validation("invalid log_date".into()))
 }
 
 fn parse_recent_item_scope(
@@ -446,13 +450,6 @@ fn parse_clearable_string(value: Value, field_name: &str) -> Result<Option<Strin
         Value::String(s) => Ok(Some(s)),
         _ => Err(JournalError::Validation(format!("invalid {field_name}"))),
     }
-}
-
-fn deserialize_optional_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Value::deserialize(deserializer).map(Some)
 }
 
 fn food_log_create_request_to_input(
@@ -551,7 +548,10 @@ fn food_log_update_request_to_input(
         .map(|value| parse_clearable_string(value, "notes"))
         .transpose()?;
     let item = req.item.as_ref().map(parse_food_log_item_ref).transpose()?;
-    let quantity = req.quantity.as_ref().map(parse_quantity).transpose()?;
+    let quantity = req.quantity.map(|quantity| SentQuantity {
+        amount: quantity.amount,
+        unit: UnitCode(quantity.unit),
+    });
     Ok(UpdateFoodInput {
         log_date: req.log_date.as_deref().map(parse_log_date).transpose()?,
         meal_slot,
@@ -559,6 +559,7 @@ fn food_log_update_request_to_input(
         item,
         quantity,
         notes,
+        expected_updated_at: req.expected_updated_at,
     })
 }
 

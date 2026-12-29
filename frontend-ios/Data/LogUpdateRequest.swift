@@ -21,6 +21,9 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
     public let deviceTimeZone: OptionalField<String>
     public let quantity: NutritionQuantity?
     public let notes: OptionalField<String>
+    /// The log's `updatedAt` when it was read. The server refuses the edit if the
+    /// log has changed since.
+    public let expectedUpdatedAt: String?
 
     public init(
         logDate: LocalDiaryDate? = nil,
@@ -28,12 +31,14 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
         deviceTimeZone: OptionalField<String> = .absent,
         quantity: NutritionQuantity? = nil,
         notes: OptionalField<String> = .absent,
+        expectedUpdatedAt: String? = nil,
     ) {
         self.logDate = logDate
         self.mealSlot = mealSlot
         self.deviceTimeZone = deviceTimeZone
         self.quantity = quantity
         self.notes = notes
+        self.expectedUpdatedAt = expectedUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -42,6 +47,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
         case deviceTimeZone = "device_timezone"
         case quantity
         case notes
+        case expectedUpdatedAt = "expected_updated_at"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -53,6 +59,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
         if let quantity {
             try container.encode(quantity, forKey: .quantity)
         }
+        try container.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
 
         switch mealSlot {
         case .absent:

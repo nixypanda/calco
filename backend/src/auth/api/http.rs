@@ -569,6 +569,7 @@ pub(crate) fn auth_error_to_response(err: &AuthError) -> AuthErrorResponse {
 fn auth_error_to_status_and_code(err: &AuthError) -> (StatusCode, &'static str) {
     match err {
         AuthError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid_credentials"),
+        AuthError::InvalidUsername => (StatusCode::BAD_REQUEST, "invalid_username"),
         AuthError::InvalidPassword => (StatusCode::BAD_REQUEST, "invalid_password"),
         AuthError::IdentityDisabled => (StatusCode::FORBIDDEN, "identity_disabled"),
         AuthError::IdentityNotFound => (StatusCode::UNAUTHORIZED, "invalid_credentials"),

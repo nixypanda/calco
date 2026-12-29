@@ -1121,6 +1121,7 @@ public extension FoodLogCreateAdHoc {
                     ),
                     displayedComponents: .date,
                 )
+                .environment(\.calendar, .gregorianInCurrentTimeZone)
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.slot"), selection: Binding(
                     get: { store.mealSlot },

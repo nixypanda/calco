@@ -49,10 +49,10 @@ impl Username {
     pub fn new(raw: &str) -> Result<Self, AuthError> {
         let trimmed = raw.trim();
         if trimmed.is_empty() || trimmed.len() > Self::MAX_LEN {
-            return Err(AuthError::InvalidCredentials);
+            return Err(AuthError::InvalidUsername);
         }
         if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
-            return Err(AuthError::InvalidCredentials);
+            return Err(AuthError::InvalidUsername);
         }
         Ok(Self(trimmed.to_string()))
     }
@@ -615,6 +615,8 @@ pub fn hash_session_token(token: &str) -> String {
 pub enum AuthError {
     #[error("invalid_credentials")]
     InvalidCredentials,
+    #[error("invalid_username")]
+    InvalidUsername,
     #[error("invalid_password")]
     InvalidPassword,
     #[error("identity_disabled")]
@@ -672,6 +674,9 @@ pub trait PasswordHasher: Send + Sync {
 
 pub trait CredentialVerifier: Send + Sync {
     fn verify(&self, password: &Password, expected_hash: &PasswordHash) -> Result<bool, AuthError>;
+    /// Takes as long as [`Self::verify`], so login timing doesn't reveal which
+    /// usernames exist.
+    fn verify_unknown_identity(&self, password: &Password) -> Result<(), AuthError>;
 }
 
 #[async_trait]

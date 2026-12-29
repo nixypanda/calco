@@ -29,6 +29,7 @@ public struct MealForm {
         var didStartLoad = false
         var baseline: MealFormSnapshot = .empty
         var savedNutrition: NutritionSummary?
+        var updatedAt: String?
         var searchTokens: [Int: Int] = [:]
         var resolutionTokens: [Int: Int] = [:]
         var activeLoadRequestID: UUID?
@@ -98,15 +99,31 @@ public struct MealForm {
             validationMessage ?? saveErrorMessage
         }
 
-        /// A meal saved before the limits may keep its amounts until they change.
-        private var isTotalTooLarge: Bool {
+        /// A meal saved before the limits may keep its amounts until they change. One too
+        /// small to show arrives as "0".
+        private var isTotalUnchanged: Bool {
             let current = currentSnapshot
-            return exceedsMaximumQuantity(totalAmount)
-                && (current.totalAmount != baseline.totalAmount || current.totalUnit != baseline.totalUnit)
+            return current.totalAmount == baseline.totalAmount && current.totalUnit == baseline.totalUnit
+        }
+
+        private var isTotalTooLarge: Bool {
+            exceedsMaximumQuantity(totalAmount) && !isTotalUnchanged
+        }
+
+        private var isTotalInvalid: Bool {
+            !MealQuantityRules.isValidSixDecimalAmount(totalAmount) && !isTotalUnchanged
         }
 
         private func isTooLarge(_ row: MealComponentRow) -> Bool {
-            exceedsMaximumQuantity(row.amount) && !baseline.components.contains {
+            exceedsMaximumQuantity(row.amount) && !isUnchanged(row)
+        }
+
+        private func isInvalid(_ row: MealComponentRow) -> Bool {
+            !MealQuantityRules.isValidSixDecimalAmount(row.amount) && !isUnchanged(row)
+        }
+
+        private func isUnchanged(_ row: MealComponentRow) -> Bool {
+            baseline.components.contains {
                 $0.productID == row.productID
                     && $0.amount == row.amount.trimmingCharacters(in: .whitespacesAndNewlines)
                     && $0.unit == row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,7 +134,7 @@ public struct MealForm {
             guard !totalAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
-            guard MealQuantityRules.isValidSixDecimalAmount(totalAmount) else {
+            guard !isTotalInvalid else {
                 return String(localized: "meals.editor.error.totalInvalid")
             }
             if isTotalTooLarge {
@@ -145,9 +162,7 @@ public struct MealForm {
             if components.contains(where: \.isMissing) {
                 errors.append(.componentMissing)
             }
-            if selected.contains(where: {
-                !MealQuantityRules.isValidSixDecimalAmount($0.amount)
-            }) {
+            if selected.contains(where: isInvalid) {
                 errors.append(.quantityInvalid)
             }
             if selected.contains(where: isTooLarge) {
@@ -159,9 +174,7 @@ public struct MealForm {
                 errors.append(.unitRequired)
             }
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedTotal.isEmpty,
-               !MealQuantityRules.isValidSixDecimalAmount(trimmedTotal)
-            {
+            if !trimmedTotal.isEmpty, isTotalInvalid {
                 errors.append(.totalQuantityInvalid)
             }
             if isTotalTooLarge {
@@ -220,8 +233,9 @@ public struct MealForm {
 
         mutating func clearTransientMessages() {
             validationMessage = nil
-            if case .failed = saveState {
-                saveState = .idle
+            switch saveState {
+            case .failed, .changedElsewhere: saveState = .idle
+            case .idle, .saving, .saved: break
             }
         }
 
@@ -242,12 +256,9 @@ public struct MealForm {
         func makeRequest() -> MealWriteRequest? {
             var writeComponents: [MealComponentWriteRequest] = []
             for row in components where row.hasSelection {
-                guard MealQuantityRules.isValidSixDecimalAmount(row.amount),
-                      !isTooLarge(row),
-                      let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount)
-                else {
-                    return nil
-                }
+                guard !isInvalid(row), !isTooLarge(row) else { return nil }
+                let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount)
+                    ?? row.amount.trimmingCharacters(in: .whitespacesAndNewlines)
                 let unit = row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !unit.isEmpty else { return nil }
                 writeComponents.append(
@@ -262,12 +273,8 @@ public struct MealForm {
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             var total: NutritionQuantity?
             if !trimmedTotal.isEmpty {
-                guard MealQuantityRules.isValidSixDecimalAmount(trimmedTotal),
-                      !isTotalTooLarge,
-                      let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal)
-                else {
-                    return nil
-                }
+                guard !isTotalInvalid, !isTotalTooLarge else { return nil }
+                let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal) ?? trimmedTotal
                 let unit = totalUnit.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !unit.isEmpty else { return nil }
                 total = NutritionQuantity(amount: amount, unit: unit)
@@ -281,6 +288,7 @@ public struct MealForm {
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 totalQuantity: total,
                 components: writeComponents,
+                expectedUpdatedAt: updatedAt,
             )
         }
     }
@@ -327,6 +335,7 @@ public struct MealForm {
         case save
         case saved(Meal, context: MealsRequestContext)
         case saveFailed(message: String)
+        case saveChangedElsewhere
         case saveUnauthorized
         case saveUncertain
         case saveCancelled
@@ -745,6 +754,11 @@ public struct MealForm {
                 state.pendingSaveRequestID = nil
                 return .none
 
+            case .saveChangedElsewhere:
+                state.saveState = .changedElsewhere
+                state.pendingSaveRequestID = nil
+                return .none
+
             case .saveUnauthorized:
                 state.saveState = .failed(String(localized: "meals.error.sessionExpired"))
                 state.pendingSaveRequestID = nil
@@ -869,6 +883,8 @@ public struct MealForm {
                   case .cancelled = mealError
         {
             await send(.saveCancelled)
+        } else if case MealServiceError.conflict = error {
+            await send(.saveChangedElsewhere)
         } else if case .create = mode,
                   let mealError = error as? MealServiceError,
                   mealError == .network || Self.isUncertainServerFailure(mealError)
@@ -894,6 +910,7 @@ public struct MealForm {
         state.name = meal.name
         state.notes = meal.notes ?? ""
         state.savedNutrition = meal.recipeNutrition
+        state.updatedAt = meal.updatedAt.isEmpty ? nil : meal.updatedAt
         if let total = meal.totalQuantity,
            !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -1450,6 +1467,10 @@ public extension MealForm {
                         tone: .error,
                         messageIdentifier: "meals.editor.message",
                     )
+                }
+            } else if store.saveState == .changedElsewhere {
+                PinnedActionBar {
+                    EditConflictNotice(identifierPrefix: "meals.editor") { store.send(.reload) }
                 }
             }
         }

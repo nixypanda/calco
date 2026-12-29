@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -46,8 +46,13 @@ impl ImportService {
         let mut valid_foods = Vec::new();
         let mut errors = Vec::new();
 
-        for food in foods {
-            match food.validate() {
+        let mut keys = TrimmedKeys::default();
+        for mut food in foods {
+            // Validated first so that a rejected row can't make a good one a duplicate.
+            match food
+                .validate()
+                .and_then(|()| keys.trim(&food.source, [&mut food.source_id]))
+            {
                 Ok(()) => valid_foods.push(food),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: food.row_number,
@@ -83,8 +88,14 @@ impl ImportService {
         let mut valid = Vec::new();
         let mut errors = Vec::new();
 
-        for nutrient in nutrients {
-            match nutrient.validate() {
+        let mut keys = TrimmedKeys::default();
+        for mut nutrient in nutrients {
+            match nutrient.validate().and_then(|()| {
+                keys.trim(
+                    &nutrient.source,
+                    [&mut nutrient.source_id, &mut nutrient.nutrient_code],
+                )
+            }) {
                 Ok(()) => valid.push(nutrient),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: nutrient.row_number,
@@ -120,8 +131,11 @@ impl ImportService {
         let mut valid = Vec::new();
         let mut errors = Vec::new();
 
-        for serving in servings {
-            match serving.validate() {
+        let mut keys = TrimmedKeys::default();
+        for mut serving in servings {
+            match serving.validate().and_then(|()| {
+                keys.trim(&serving.source, [&mut serving.source_id, &mut serving.unit])
+            }) {
                 Ok(()) => valid.push(serving),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: serving.row_number,
@@ -193,6 +207,38 @@ impl ImportService {
             )
             .await?;
         Ok(result)
+    }
+}
+
+/// Commit ignores spaces around keys, so rows that differ only by them collide there,
+/// too late to say which row was wrong. An exact repeat isn't an error: the later row
+/// wins.
+#[derive(Default)]
+struct TrimmedKeys {
+    spelling_by_key: HashMap<(String, Vec<String>), Vec<String>>,
+}
+
+impl TrimmedKeys {
+    fn trim<const N: usize>(&mut self, source: &str, key: [&mut String; N]) -> Result<(), String> {
+        let spelling = key.iter().map(|part| part.to_string()).collect::<Vec<_>>();
+        let trimmed = spelling
+            .iter()
+            .map(|part| part.trim().to_owned())
+            .collect::<Vec<_>>();
+        for (part, value) in key.into_iter().zip(&trimmed) {
+            part.clone_from(value);
+        }
+        let first_spelling = self
+            .spelling_by_key
+            .entry((source.to_owned(), trimmed))
+            .or_insert_with(|| spelling.clone());
+        if *first_spelling != spelling {
+            return Err(format!(
+                "duplicate of another row apart from spaces: {}",
+                spelling.join("/")
+            ));
+        }
+        Ok(())
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::catalog::domain::calculation::NutritionError;
 use crate::catalog::error::CatalogError;
 use crate::db::batch::NutrientIdError;
 
@@ -25,6 +26,12 @@ pub enum JournalError {
     Internal(String),
 }
 
+impl JournalError {
+    pub fn changed(what: &str) -> Self {
+        Self::Conflict(format!("this {what} has changed since it was read"))
+    }
+}
+
 impl From<CatalogError> for JournalError {
     fn from(err: CatalogError) -> Self {
         match err {
@@ -37,6 +44,12 @@ impl From<CatalogError> for JournalError {
             CatalogError::ExternalInvalidResponse => JournalError::ExternalInvalidResponse,
             CatalogError::Internal(msg) => JournalError::Internal(msg),
         }
+    }
+}
+
+impl From<NutritionError> for JournalError {
+    fn from(err: NutritionError) -> Self {
+        JournalError::Validation(err.to_string())
     }
 }
 

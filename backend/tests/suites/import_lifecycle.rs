@@ -810,6 +810,7 @@ async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
 
 #[sqlx::test]
 async fn validation_failure_marks_import_failed(pool: DbPool) {
+    let database = pool.clone();
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
     let created: Value = post_json(
@@ -821,6 +822,7 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
     )
     .await;
     let import_id = created["id"].as_str().unwrap();
+    // Staged before keys were trimmed, so the collision only shows at commit.
     let duplicate_after_normalization = json!({
         "rows": [
             {
@@ -833,7 +835,7 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
             {
                 "row_number": 2,
                 "source": "OFF",
-                "source_id": " duplicate ",
+                "source_id": "other",
                 "name": "Second",
                 "categories": []
             }
@@ -848,6 +850,10 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
     )
     .await;
     assert_eq!(staged["accepted"], 2);
+    sqlx::query("UPDATE staging_products SET source_id = ' duplicate ' WHERE source_id = 'other'")
+        .execute(&database)
+        .await
+        .unwrap();
 
     let _: Value = post_json(
         &router,
@@ -1323,4 +1329,85 @@ async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool)
         vec!["crashcat"],
         "no stale category rows after replay"
     );
+}
+
+#[sqlx::test]
+async fn rows_that_differ_only_by_spaces_are_rejected_by_row(pool: DbPool) {
+    let router = app(pool).await;
+    let admin = bootstrap_admin(&router).await;
+    let created: Value = post_json(
+        &router,
+        "/api/imports",
+        &admin,
+        &json!({ "source": "OFF" }),
+        StatusCode::CREATED,
+    )
+    .await;
+    let uri = format!("/api/imports/{}", created["id"].as_str().unwrap());
+    let nutrient = |row: i64, code: &str| {
+        json!({
+            "row_number": row, "source": "OFF", "source_id": "1",
+            "nutrient_code": code, "amount_per_100g": row
+        })
+    };
+    for (path, rows, rejected) in [
+        (
+            "foods",
+            json!([
+                { "row_number": 1, "source": "OFF", "source_id": " 1", "name": "Oats", "categories": [] },
+                { "row_number": 2, "source": "OFF", "source_id": "1", "name": "Oats 2", "categories": [] }
+            ]),
+            1,
+        ),
+        (
+            "nutrients",
+            json!([
+                nutrient(-1, "ENERGY_KCAL "),
+                nutrient(3, "ENERGY_KCAL"),
+                nutrient(4, " ENERGY_KCAL"),
+                nutrient(5, "PROTEIN_G"),
+                nutrient(6, "CARBS_G"),
+                nutrient(7, "FAT_G")
+            ]),
+            2,
+        ),
+        (
+            "servings",
+            json!([
+                { "row_number": 8, "source": "OFF", "source_id": "1", "unit": "cup", "grams_per_unit": 40 },
+                { "row_number": 9, "source": "OFF", "source_id": "1", "unit": "cup ", "grams_per_unit": 50 }
+            ]),
+            1,
+        ),
+    ] {
+        let staged: Value = post_json(
+            &router,
+            &format!("{uri}/{path}"),
+            &admin,
+            &json!({ "rows": rows }),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(staged["rejected"], rejected, "{path}");
+    }
+
+    let errors: Value = get_json(&router, &format!("{uri}/errors"), &admin).await;
+    let mut rows: Vec<_> = errors["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| error["row_number"].as_i64().unwrap())
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(rows, [-1, 2, 4, 9]);
+    let result: Value = post_json(
+        &router,
+        &format!("{uri}/commit"),
+        &admin,
+        &json!({}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(result["products_created"], 1);
+    assert_eq!(result["nutrients_written"], 4);
 }

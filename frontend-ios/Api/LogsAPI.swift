@@ -36,6 +36,10 @@ public extension CalCoAPIClient {
         return try await sendWithStatus(request, as: FoodLog.self)
     }
 
+    func getLog(id: String) async throws -> FoodLog {
+        try await send(makeRequest(method: .get, path: ["api", "logs", id]), as: FoodLog.self)
+    }
+
     func updateLog(id: String, body: UpdateLogRequest) async throws -> FoodLog {
         let data = try encodeBody(body)
         let request = try makeRequest(

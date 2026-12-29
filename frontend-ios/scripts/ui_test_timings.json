@@ -58,7 +58,8 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 18.856,
         "testSettingsRootDrillDownsAndSignOutConfirmation": 25.339,
         "testAPIKeySecretSceneAndDiscardGuards": 33.342,
-        "testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused": 26.89
+        "testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused": 26.89,
+        "testDiaryOpensTheRealTodayWhereTheRegionUsesTheBuddhistCalendar": 4.5
       },
       "recordedAt": "2026-12-26",
       "shards": 6
@@ -113,7 +114,8 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 15.136,
         "testSettingsRootDrillDownsAndSignOutConfirmation": 26.582,
         "testAPIKeySecretSceneAndDiscardGuards": 39.081,
-        "testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused": 18.311
+        "testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused": 18.311,
+        "testDiaryOpensTheRealTodayWhereTheRegionUsesTheBuddhistCalendar": 4.5
       },
       "recordedAt": "2026-12-28",
       "shards": 1

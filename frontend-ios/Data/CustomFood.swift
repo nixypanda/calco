@@ -136,6 +136,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
     /// The web page the values came from.
     public let sourceURL: String?
     public let barcode: String?
+    public let updatedAt: String?
 
     public init(
         id: String,
@@ -149,6 +150,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         allowedUnits: [ProductUnit] = [],
         sourceURL: String? = nil,
         barcode: String? = nil,
+        updatedAt: String? = nil,
     ) {
         self.id = id
         self.name = name
@@ -161,6 +163,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         self.allowedUnits = allowedUnits
         self.sourceURL = sourceURL
         self.barcode = barcode
+        self.updatedAt = updatedAt
     }
 
     public init(product: ProductDetail) {
@@ -176,6 +179,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
             allowedUnits: product.allowedUnits,
             sourceURL: product.sourceURL,
             barcode: product.barcode,
+            updatedAt: product.updatedAt,
         )
     }
 
@@ -276,6 +280,21 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         self.sourceURL = sourceURL
         self.barcode = barcode
         self.expectedUpdatedAt = expectedUpdatedAt
+    }
+
+    func expecting(_ updatedAt: String?) -> Self {
+        Self(
+            name: name,
+            brand: brand,
+            categories: categories,
+            defaultQuantity: defaultQuantity,
+            defaultUnit: defaultUnit,
+            nutrients: nutrients,
+            servings: servings,
+            sourceURL: sourceURL,
+            barcode: barcode,
+            expectedUpdatedAt: updatedAt,
+        )
     }
 
     private enum CodingKeys: String, CodingKey {

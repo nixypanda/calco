@@ -3,7 +3,8 @@ use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use sea_query::{
-    Expr, ExprTrait, Iden, InsertStatement, OnConflict, Order, Query, SelectStatement,
+    DeleteStatement, Expr, ExprTrait, Iden, InsertStatement, OnConflict, Order, Query,
+    SelectStatement,
 };
 use sea_query_sqlx::SqlxBinder;
 use uuid::Uuid;
@@ -101,6 +102,16 @@ fn goal_target_upsert_statement(goal_target: &GoalTarget) -> InsertStatement {
         .to_owned()
 }
 
+fn goal_target_delete_by_user_id_and_later_date_statement(
+    goal_target: &GoalTarget,
+) -> DeleteStatement {
+    Query::delete()
+        .from_table(GoalTargetVersions::Table)
+        .and_where(Expr::col(GoalTargetVersions::UserId).eq(goal_target.user_id))
+        .and_where(Expr::col(GoalTargetVersions::EffectiveFrom).gt(goal_target.effective_from))
+        .to_owned()
+}
+
 #[async_trait]
 impl GoalTargetRepo for SqliteGoalTargetRepo {
     async fn find_effective_for_date(
@@ -118,14 +129,20 @@ impl GoalTargetRepo for SqliteGoalTargetRepo {
         row.map(goal_target_row_to_domain).transpose()
     }
 
-    async fn upsert(
+    async fn upsert_and_delete_later(
         &self,
         goal_target: &GoalTarget,
     ) -> Result<(), crate::journal::error::JournalError> {
-        let (sql, values) = goal_target_upsert_statement(goal_target).build_sqlx(QB);
-        sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
-            .execute(&self.pool)
-            .await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
+        for (sql, values) in [
+            goal_target_upsert_statement(goal_target).build_sqlx(QB),
+            goal_target_delete_by_user_id_and_later_date_statement(goal_target).build_sqlx(QB),
+        ] {
+            sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
@@ -253,15 +270,15 @@ mod tests {
         // Insertion order (January before February) and created_at order
         // (January later than February) both contradict effective-date order.
         repository
-            .upsert(&january)
+            .upsert_and_delete_later(&january)
             .await
             .expect("upsert january goal");
         repository
-            .upsert(&february)
+            .upsert_and_delete_later(&february)
             .await
             .expect("upsert february goal");
         repository
-            .upsert(&other_user_goal)
+            .upsert_and_delete_later(&other_user_goal)
             .await
             .expect("upsert other-user goal");
 
@@ -343,7 +360,7 @@ mod tests {
             GoalTargets::defaults(),
             created_at,
         );
-        repository.upsert(&first).await.unwrap();
+        repository.upsert_and_delete_later(&first).await.unwrap();
         let found = repository
             .find_effective_for_date(user_id, date(2026, 2, 1))
             .await
@@ -365,7 +382,7 @@ mod tests {
             .unwrap(),
             updated_at,
         );
-        repository.upsert(&second).await.unwrap();
+        repository.upsert_and_delete_later(&second).await.unwrap();
         let found = repository
             .find_effective_for_date(user_id, date(2026, 2, 1))
             .await

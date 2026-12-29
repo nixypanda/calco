@@ -63,7 +63,11 @@ type alias CreateAdHocLogRequest =
 
 
 type alias UpdateLogRequest =
-    { mealSlot : Maybe MealSlot, quantity : Nutrition.Quantity, notes : Maybe String }
+    { mealSlot : Maybe MealSlot
+    , quantity : Nutrition.Quantity
+    , notes : Maybe String
+    , expectedUpdatedAt : String
+    }
 
 
 type alias LatestSlotResponse =
@@ -258,6 +262,7 @@ updateLogRequestEncoder request =
         [ ( "quantity", Nutrition.quantityEncoder request.quantity )
         , ( "meal_slot", Json.maybe (Encode.string << MealSlot.toString) request.mealSlot )
         , ( "notes", Json.maybe Encode.string request.notes )
+        , ( "expected_updated_at", Encode.string request.expectedUpdatedAt )
         ]
 
 

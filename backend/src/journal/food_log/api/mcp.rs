@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
 use crate::shared::amount::Amount;
+use crate::shared::patch::deserialize_present;
 use axum::extract::FromRef;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use rmcp::{
     Json, RoleServer, handler::server::wrapper::Parameters, model::CallToolResult,
     service::RequestContext, tool, tool_router,
@@ -11,7 +12,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
 use crate::journal::food_log::api::dto::{
     BatchLogResponse, LatestSlotsResponse, LogListResponse, LogResponse, LogSummaryResponse,
@@ -171,7 +172,11 @@ pub struct BatchLogItemParam {
     /// Optional free-form notes.
     pub notes: Option<String>,
     /// Batch creation does not support idempotency keys; any value here is rejected.
-    #[serde(default, rename = "idempotency_key")]
+    #[serde(
+        default,
+        rename = "idempotency_key",
+        deserialize_with = "deserialize_present"
+    )]
     #[schemars(skip)]
     pub idempotency_key: Option<serde_json::Value>,
 }
@@ -238,6 +243,8 @@ pub struct UpdateLogParams {
     /// Free-form notes. Omit to keep the current notes; send `null` to clear them.
     #[serde(default)]
     pub notes: Patch<String>,
+    /// The `updated_at` returned when the log was read. If the log has changed since, nothing is written and the call fails. Omit to skip the check.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -627,10 +634,10 @@ fn update_log_params_to_input(params: UpdateLogParams) -> Result<UpdateFoodInput
         Patch::Set(value) => Some(Some(value)),
     };
     let item = params.item.map(log_item_param_to_ref);
-    let quantity = params
-        .quantity
-        .map(log_quantity_param_to_quantity)
-        .transpose()?;
+    let quantity = params.quantity.map(|quantity| SentQuantity {
+        amount: quantity.amount,
+        unit: UnitCode(quantity.unit),
+    });
 
     Ok(UpdateFoodInput {
         log_date,
@@ -639,6 +646,7 @@ fn update_log_params_to_input(params: UpdateLogParams) -> Result<UpdateFoodInput
         item,
         quantity,
         notes,
+        expected_updated_at: params.expected_updated_at,
     })
 }
 
@@ -755,22 +763,24 @@ mod tests {
 
     #[test]
     fn batch_items_reject_idempotency_keys_without_advertising_them() {
-        let item: BatchLogItemParam = serde_json::from_value(json!({
-            "log_date": "2026-01-02",
-            "item": {"type": "product", "id": Uuid::nil()},
-            "quantity": {"amount": 100, "unit": "g"},
-            "idempotency_key": "key-1"
-        }))
-        .expect("batch item should deserialize");
+        for key in [json!("key-1"), json!(null)] {
+            let item: BatchLogItemParam = serde_json::from_value(json!({
+                "log_date": "2026-01-02",
+                "item": {"type": "product", "id": Uuid::nil()},
+                "quantity": {"amount": 100, "unit": "g"},
+                "idempotency_key": key
+            }))
+            .expect("batch item should deserialize");
 
-        let error = batch_item_params_to_input(item)
-            .err()
-            .expect("key should be rejected");
+            let error = batch_item_params_to_input(item)
+                .err()
+                .expect("key should be rejected");
 
-        assert_eq!(
-            error_text(&error),
-            "idempotency_key is not supported for batch log creation"
-        );
+            assert_eq!(
+                error_text(&error),
+                "idempotency_key is not supported for batch log creation"
+            );
+        }
         let schema = schemars::schema_for!(CreateLogsBatchParams).to_value();
         assert!(!schema.to_string().contains("idempotency_key"));
         assert_eq!(schema["properties"]["items"]["minItems"], 1);

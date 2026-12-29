@@ -1518,6 +1518,7 @@ logOn date kcal protein carbs fat =
         , nutrient "FAT_G" (String.fromFloat fat) "g"
         ]
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 

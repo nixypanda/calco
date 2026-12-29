@@ -1,4 +1,5 @@
 use crate::shared::amount::Amount;
+use crate::shared::date::parse_strict_date;
 use axum::{
     Router,
     extract::{Json, Query, State},
@@ -107,8 +108,8 @@ async fn put_goal_handler(
 }
 
 fn parse_date(value: &str, field_name: &str) -> Result<NaiveDate, JournalError> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map_err(|_| JournalError::Validation(format!("invalid {field_name}")))
+    parse_strict_date(value)
+        .ok_or_else(|| JournalError::Validation(format!("invalid {field_name}")))
 }
 
 fn normalize_device_timezone(value: String) -> Result<String, JournalError> {

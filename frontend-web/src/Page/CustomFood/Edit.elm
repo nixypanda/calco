@@ -37,6 +37,7 @@ import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import View.ApiProblem as ApiProblem
+import View.EditConflict as EditConflict
 
 
 
@@ -59,6 +60,7 @@ type alias LoadingModel =
 
 type alias LoadedModel =
     { productId : String
+    , updatedAt : String
     , form : Form.FormModel
     , nutrients : List NutrientItem
     , units : List UnitItem
@@ -106,6 +108,7 @@ type Msg
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError CreateFoodResponse)
     | RetryClicked
+    | ReloadClicked
     | BackClicked
 
 
@@ -248,6 +251,13 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        ReloadClicked ->
+            let
+                ( loading, outMsg ) =
+                    init (modelId model)
+            in
+            ( loading, Cmd.none, outMsg )
+
 
 submitLoaded : LoadedModel -> ( Model, Cmd Msg, OutMsg )
 submitLoaded loaded =
@@ -255,7 +265,8 @@ submitLoaded loaded =
         Ok request ->
             ( Loaded { loaded | form = withSubmit Form.Submitting loaded.form }
             , Cmd.none
-            , RequestUpdateFood loaded.productId request
+            , RequestUpdateFood loaded.productId
+                { request | expectedUpdatedAt = Just loaded.updatedAt }
             )
 
         Err validationError ->
@@ -323,7 +334,8 @@ setLoadedFood food model =
         Loaded loaded ->
             Loaded
                 { loaded
-                    | form =
+                    | updatedAt = food.updatedAt
+                    , form =
                         Form.fromProductDetail food |> Form.withNutrientCatalog loaded.nutrients
                 }
 
@@ -367,6 +379,7 @@ completeLoading loading =
         ( Just food, Just nutrients, Just units ) ->
             Loaded
                 { productId = loading.productId
+                , updatedAt = food.updatedAt
                 , form =
                     Form.fromProductDetail food |> Form.withNutrientCatalog nutrients
                 , nutrients = nutrients
@@ -435,12 +448,23 @@ view env model =
         ]
 
 
+saveError : Form.SubmitState -> Maybe Client.ApiError
+saveError submit =
+    case submit of
+        Form.SubmitFailed (Client.FromApi error) ->
+            Just error
+
+        _ ->
+            Nothing
+
+
 bodyView : Env -> Model -> Element Msg
 bodyView env model =
     case model of
         Loaded loaded ->
             Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
                 [ Element.map FormMsg (Form.view env loaded.nutrients loaded.units loaded.form)
+                , EditConflict.reloadButton env (saveError loaded.form.submit) ReloadClicked
                 , Button.textButtonWithAttributes env.device
                     env.theme
                     [ UiCommon.testId "action-primary" ]

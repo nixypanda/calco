@@ -585,6 +585,10 @@ mod tests {
         ) -> Result<Vec<(ProductId, Product)>, CatalogError> {
             Ok(Vec::new())
         }
+
+        async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+            Ok(true)
+        }
     }
 
     #[derive(Default)]
@@ -630,7 +634,7 @@ mod tests {
                 .collect())
         }
 
-        async fn update(&self, _meal: &Meal) -> Result<(), JournalError> {
+        async fn update(&self, _meal: &Meal, _replacing: &Meal) -> Result<(), JournalError> {
             Ok(())
         }
 
@@ -708,7 +712,7 @@ mod tests {
             Ok(self.latest_logs.lock().unwrap().clone())
         }
 
-        async fn update(&self, _log: &FoodLog) -> Result<(), JournalError> {
+        async fn update(&self, _log: &FoodLog, _replacing: &FoodLog) -> Result<(), JournalError> {
             Ok(())
         }
 

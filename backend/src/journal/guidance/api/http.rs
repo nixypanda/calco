@@ -1,4 +1,5 @@
 use crate::shared::amount::Amount;
+use crate::shared::date::parse_strict_date;
 use axum::{
     Router,
     extract::{Query, State},
@@ -95,9 +96,9 @@ async fn get_nutrition_details_handler(
     State(state): State<GuidanceModule>,
     Query(query): Query<NutritionDetailsQuery>,
 ) -> impl IntoResponse {
-    let date = match NaiveDate::parse_from_str(&query.date, "%Y-%m-%d") {
-        Ok(date) => date,
-        Err(_) => return JournalError::Validation("invalid date".into()).into_response(),
+    let date = match parse_strict_date(&query.date) {
+        Some(date) => date,
+        None => return JournalError::Validation("invalid date".into()).into_response(),
     };
     match state
         .nutrition_details_services

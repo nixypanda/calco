@@ -3,7 +3,7 @@ pub mod food_lookup;
 use std::collections::HashSet;
 
 use crate::catalog::domain::Barcode;
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 
 pub const MAX_CONVERSATION_TURNS: usize = 20;
 pub const MAX_CONVERSATION_MESSAGE_CHARS: usize = 4_000;
@@ -399,7 +399,7 @@ impl FoodDraft {
     }
 
     /// `None` for a unit this food has no weight for.
-    pub fn grams(&self, quantity: Amount, unit: &str) -> Option<Amount> {
+    pub fn grams(&self, quantity: Amount, unit: &str) -> Option<Result<Amount, InvalidAmount>> {
         let grams_per_unit = match unit {
             "g" => Amount::from_i64(1),
             "kg" => Amount::from_i64(1_000),
@@ -412,7 +412,7 @@ impl FoodDraft {
                     .grams_per_unit
             }
         };
-        Some(quantity * grams_per_unit)
+        Some(quantity.checked_mul(grams_per_unit))
     }
 
     pub fn nutrients(&self) -> &[DraftNutrient] {

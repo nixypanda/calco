@@ -40,6 +40,7 @@ pub trait CatalogReadPort: Send + Sync {
         actor_id: Uuid,
         ids: &[ProductId],
     ) -> Result<Vec<(ProductId, Product)>, CatalogError>;
+    async fn is_known_unit(&self, unit: &UnitCode) -> Result<bool, CatalogError>;
 }
 
 /// App-level search access for other bounded contexts (journal item search).
@@ -431,6 +432,11 @@ impl CatalogReadPort for CatalogService {
             products.push((*id, self.get_product(actor_id, *id).await?));
         }
         Ok(products)
+    }
+
+    async fn is_known_unit(&self, unit: &UnitCode) -> Result<bool, CatalogError> {
+        let units = self.list_units().await?;
+        Ok(units.iter().any(|(code, _, _)| code == unit))
     }
 }
 

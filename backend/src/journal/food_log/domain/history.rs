@@ -44,7 +44,10 @@ pub fn latest_slots_window(
         )));
     }
 
-    DateRange::inclusive_to_exclusive(before_date - Duration::days(lookback_days), before_date)
+    let from_date = before_date
+        .checked_sub_signed(Duration::days(lookback_days))
+        .ok_or_else(|| JournalError::Validation("before is out of range".into()))?;
+    DateRange::inclusive_to_exclusive(from_date, before_date)
 }
 
 pub fn validate_log_batch_len(len: usize) -> Result<(), JournalError> {
@@ -140,13 +143,14 @@ pub fn summarize_logs_by_date(logs: Vec<FoodLog>) -> Vec<FoodLogDaySummary> {
             });
 
         for snapshot in log.nutrient_snapshots() {
-            match snapshot.nutrient_code.0.as_str() {
-                ENERGY_KCAL => summary.energy_kcal += snapshot.amount,
-                PROTEIN_G => summary.protein_g += snapshot.amount,
-                CARBS_G => summary.carbs_g += snapshot.amount,
-                FAT_G => summary.fat_g += snapshot.amount,
-                _ => {}
-            }
+            let total = match snapshot.nutrient_code.0.as_str() {
+                ENERGY_KCAL => &mut summary.energy_kcal,
+                PROTEIN_G => &mut summary.protein_g,
+                CARBS_G => &mut summary.carbs_g,
+                FAT_G => &mut summary.fat_g,
+                _ => continue,
+            };
+            *total = total.saturating_add(snapshot.amount);
         }
     }
 

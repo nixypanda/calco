@@ -136,7 +136,7 @@ extension DiaryServiceError {
         switch self {
         case .networkUnavailable: .unreachable
         case .unauthorized: .signedOut
-        case .server, .unknown: .serverError
+        case .server, .conflict, .unknown: .serverError
         case .cancelled: nil
         }
     }
@@ -186,7 +186,7 @@ extension MealServiceError {
         case .forbidden: .forbidden
         case .notFound: .notFound
         case .rateLimited: .rateLimited
-        case .missingComponents, .validation, .server: .serverError
+        case .missingComponents, .validation, .conflict, .server: .serverError
         case .cancelled: nil
         }
     }

@@ -1,13 +1,14 @@
 use crate::shared::amount::Amount;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::catalog::app::CatalogReadPort;
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{NutritionError, Quantity, SentQuantity};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
 use crate::journal::meal::domain::*;
+use crate::shared::clock::stored_now;
 
 pub struct CreateMealInput {
     pub name: String,
@@ -19,7 +20,7 @@ pub struct CreateMealInput {
 
 pub struct CreateMealComponentInput {
     pub item: MealComponentItem,
-    pub quantity: Quantity,
+    pub quantity: SentQuantity,
 }
 
 pub struct UpdateMealInput {
@@ -28,6 +29,7 @@ pub struct UpdateMealInput {
     pub total_quantity_amount: Option<Option<Amount>>,
     pub total_quantity_unit: Option<Option<UnitCode>>,
     pub components: Option<Vec<CreateMealComponentInput>>,
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 pub struct MealNutritionOutput {
@@ -148,9 +150,11 @@ impl MealService {
         actor_id: Uuid,
         input: CreateMealInput,
     ) -> Result<Meal, JournalError> {
-        let components = self.build_components(actor_id, input.components).await?;
+        let components = self
+            .build_components(actor_id, input.components, &[])
+            .await?;
 
-        let now = Utc::now();
+        let now = stored_now();
         let meal = Meal::create(
             actor_id,
             input.name,
@@ -160,6 +164,12 @@ impl MealService {
             components,
             now,
         )?;
+        if let Some(unit) = &meal.total_quantity_unit {
+            self.check_total_unit(unit).await?;
+        }
+        if self.is_out_of_range(actor_id, &meal).await? {
+            return Err(NutritionError::OutOfRange.into());
+        }
 
         self.meal_repo.create(&meal).await?;
         Ok(meal)
@@ -173,9 +183,18 @@ impl MealService {
     ) -> Result<Meal, JournalError> {
         let existing = self.load_meal(id).await?;
         self.policy.authorize_mutation(user_id, &existing)?;
+        if input
+            .expected_updated_at
+            .is_some_and(|expected| expected != existing.updated_at)
+        {
+            return Err(JournalError::changed("meal"));
+        }
 
         let components = match input.components {
-            Some(components) => Some(self.build_components(user_id, components).await?),
+            Some(components) => Some(
+                self.build_components(user_id, components, &existing.components)
+                    .await?,
+            ),
             None => None,
         };
 
@@ -185,10 +204,22 @@ impl MealService {
             input.total_quantity_amount,
             input.total_quantity_unit,
             components,
-            Utc::now(),
+            stored_now(),
         )?;
+        // The clients send a stored total back unchanged, whatever its unit.
+        if let Some(unit) = &updated.total_quantity_unit
+            && !updated.has_same_total(&existing)
+        {
+            self.check_total_unit(unit).await?;
+        }
+        // Meals saved before the limits may already overflow; they can still be renamed.
+        if self.is_out_of_range(user_id, &updated).await?
+            && !self.is_out_of_range(user_id, &existing).await?
+        {
+            return Err(NutritionError::OutOfRange.into());
+        }
 
-        self.meal_repo.update(&updated).await?;
+        self.meal_repo.update(&updated, &existing).await?;
         Ok(updated)
     }
 
@@ -208,9 +239,7 @@ impl MealService {
         let meal = self.get_meal(actor_id, id).await?;
 
         let products = self.load_products(actor_id, &meal).await?;
-        let calculated = meal
-            .nutrition_for(&quantity, &products, &self.unit_converter)
-            .map_err(JournalError::Validation)?;
+        let calculated = meal.nutrition_for(&quantity, &products, &self.unit_converter)?;
         let nutrients: Vec<MealNutrientEntry> = calculated
             .amounts
             .into_iter()
@@ -230,6 +259,24 @@ impl MealService {
         })
     }
 
+    async fn check_total_unit(&self, unit: &UnitCode) -> Result<(), JournalError> {
+        if self.catalog.is_known_unit(unit).await? {
+            return Ok(());
+        }
+        Err(JournalError::Validation(format!(
+            "unknown total quantity unit: {}",
+            unit.0
+        )))
+    }
+
+    async fn is_out_of_range(&self, actor_id: Uuid, meal: &Meal) -> Result<bool, JournalError> {
+        match self.load_products(actor_id, meal).await {
+            Ok(products) => Ok(meal.is_out_of_range(&products, &self.unit_converter)),
+            Err(JournalError::MissingComponents(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn load_meal(&self, id: MealId) -> Result<Meal, JournalError> {
         self.meal_repo
             .find_by_id(id)
@@ -241,6 +288,7 @@ impl MealService {
         &self,
         actor_id: Uuid,
         inputs: Vec<CreateMealComponentInput>,
+        stored: &[MealComponent],
     ) -> Result<Vec<MealComponent>, JournalError> {
         let product_ids: Vec<ProductId> = inputs
             .iter()
@@ -255,10 +303,20 @@ impl MealService {
                 CatalogError::NotFound(msg) => JournalError::MissingComponents(msg),
                 other => JournalError::from(other),
             })?;
-        Ok(inputs
+        inputs
             .into_iter()
-            .map(|input| MealComponent::new(input.item, input.quantity))
-            .collect())
+            .map(|input| {
+                let mut quantity = input.quantity;
+                if let Some(component) = stored.iter().find(|component| {
+                    component.item == input.item
+                        && quantity
+                            .is_resend_of(component.quantity_amount, &component.quantity_unit)
+                }) {
+                    quantity.amount = component.quantity_amount;
+                }
+                Ok(MealComponent::new(input.item, quantity.try_into()?))
+            })
+            .collect()
     }
 }
 
@@ -331,7 +389,7 @@ mod tests {
                 .collect())
         }
 
-        async fn update(&self, meal: &Meal) -> Result<(), JournalError> {
+        async fn update(&self, meal: &Meal, _replacing: &Meal) -> Result<(), JournalError> {
             let mut meals = self.meals.lock().unwrap();
             if let Some(existing) = meals.iter_mut().find(|m| m.id == meal.id) {
                 *existing = meal.clone();
@@ -379,6 +437,10 @@ mod tests {
                 Some(product) => Ok(ids.iter().map(|id| (*id, product.clone())).collect()),
                 None => Err(CatalogError::NotFound("product not found".into())),
             }
+        }
+
+        async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+            Ok(true)
         }
     }
 
@@ -432,8 +494,10 @@ mod tests {
     fn sample_component() -> CreateMealComponentInput {
         CreateMealComponentInput {
             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-            quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
-                .unwrap(),
+            quantity: SentQuantity {
+                amount: Amount::from_scaled(100, 0),
+                unit: UnitCode("g".to_string()),
+            },
         }
     }
 
@@ -521,6 +585,7 @@ mod tests {
                 created.id,
                 user_id,
                 UpdateMealInput {
+                    expected_updated_at: None,
                     name: None,
                     notes: Some(None),
                     total_quantity_amount: Some(None),
@@ -571,6 +636,7 @@ mod tests {
                     created.id,
                     other,
                     UpdateMealInput {
+                        expected_updated_at: None,
                         name: None,
                         notes: None,
                         total_quantity_amount: None,
@@ -606,11 +672,10 @@ mod tests {
                         sample_component(),
                         CreateMealComponentInput {
                             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-                            quantity: Quantity::new(
-                                Amount::from_scaled(200, 0),
-                                UnitCode("g".to_string()),
-                            )
-                            .unwrap(),
+                            quantity: SentQuantity {
+                                amount: Amount::from_scaled(200, 0),
+                                unit: UnitCode("g".to_string()),
+                            },
                         },
                     ],
                 },

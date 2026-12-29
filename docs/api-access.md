@@ -164,7 +164,7 @@ Available tools:
 | `create_log` | `log_date`, optional `meal_slot`, optional `device_timezone`, `item`, `quantity`, optional `notes`, optional `idempotency_key` | `read_write` only | Create one food log and return the shared REST log shape. |
 | `create_ad_hoc_log` | `log_date`, optional `meal_slot`, optional `device_timezone`, `name`, optional `brand`, `quantity`, `nutrients` (`code`, `amount`, `unit`), optional `notes` | `read_write` only | Create one log for a food that is not in the catalog and return the shared REST log shape. |
 | `create_logs_batch` | `items` with 1 to 50 entries; each entry has `log_date`, optional `meal_slot`, optional `device_timezone`, `item`, `quantity`, optional `notes` | `read_write` only | Create several logs and return `{"items": [...]}` in request order. |
-| `update_log` | `log_id`, plus optional `log_date`, `meal_slot`, `device_timezone`, `item`, `quantity`, `notes` | `read_write` only | Update one log and return the shared REST log shape. |
+| `update_log` | `log_id`, plus optional `log_date`, `meal_slot`, `device_timezone`, `item`, `quantity`, `notes`, `expected_updated_at` | `read_write` only | Update one log and return the shared REST log shape. |
 | `delete_log` | `log_id` | `read_write` only | Permanently delete one of the caller's food logs; returns `{"deleted": true}`. |
 
 An `item` is `{"type": "product", "id": "<uuid>"}` or
@@ -184,7 +184,9 @@ tool error instead of the scope text.
 
 `update_log` is a patch: a field you omit stays unchanged. `meal_slot`,
 `device_timezone`, and `notes` also accept `null`, which clears the stored
-value. `log_date`, `item`, and `quantity` can only be set, not cleared.
+value. `log_date`, `item`, and `quantity` can only be set, not cleared. Send the
+log's `updated_at` as `expected_updated_at` to have the update refused if the log
+has changed since you read it.
 
 `create_logs_batch.items` must contain 1 to 50 entries; an empty or oversized
 batch is a tool error. `create_ad_hoc_log.nutrients` is a snapshot for

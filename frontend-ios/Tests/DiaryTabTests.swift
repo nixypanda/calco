@@ -2186,6 +2186,19 @@ final class DiaryTabTests {
         await store.finish()
     }
 
+    @Test func aReloadedLogRefreshesItsDayAndKeepsTheEditorOpen() async {
+        let store = makeStore(diary: loadedDiary(logs: [diaryLog()]))
+        store.exhaustivity = .off
+        let day = store.state.diary.selectedDate
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: day, generation: generation))))
+
+        await store.send(.path(.element(id: 0, action: .logEditor(.delegate(.reloaded(date: day))))))
+        await store.receive(\.diary, .diary(.invalidateCachedDay(generation: generation, date: day)))
+        await store.receive(\.diary, .diary(.refresh))
+        #expect(store.state.path.count == 1)
+        await store.skipInFlightEffects(strict: false)
+    }
+
     /// Plan B.4 #12: editor save/delete pop the editor and apply the
     /// authoritative change.
     @Test func editorSaveAndDeletePopTheEditorAndApplyAuthoritativeChanges() async {

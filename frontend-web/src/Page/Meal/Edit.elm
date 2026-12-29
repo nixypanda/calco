@@ -15,7 +15,7 @@ module Page.Meal.Edit exposing
 
 import Api.Client as Client
 import Api.Foods as Foods exposing (UnitItem)
-import Api.Meals exposing (CreateMealRequest, Meal, MealNutritionResponse)
+import Api.Meals exposing (Meal, MealNutritionResponse, UpdateMealRequest)
 import Component.Meal.Form as Common
 import Data.ItemRef as ItemRef
 import Data.Nutrition exposing (NutrientAmount, defaultCode)
@@ -31,6 +31,7 @@ import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import View.ApiProblem as ApiProblem
+import View.EditConflict as EditConflict
 import View.Nutrients
     exposing
         ( NutritionState(..)
@@ -61,7 +62,8 @@ type OutMsg
     = NoOp
     | FormOutMsg Common.FormFieldOutMsg
     | RequestMeal String
-    | RequestUpdateMeal String CreateMealRequest
+    | RequestMealFromList String
+    | RequestUpdateMeal String UpdateMealRequest
     | Navigate Route
     | SessionExpired
 
@@ -97,6 +99,7 @@ type Msg
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError Meal)
     | RetryClicked
+    | ReloadClicked
     | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
     | BackClicked
 
@@ -165,29 +168,33 @@ update msg model =
                         ( Editing loaded, Cmd.none, requestFirstProductName meal )
 
                     Err error ->
-                        Client.failure
-                            { noOp = NoOp
-                            , sessionExpired = SessionExpired
-                            , applyError =
-                                \_ current ->
-                                    case current of
-                                        LoadingEdit loading ->
-                                            EditLoadFailed
-                                                { mealId = loading.mealId
-                                                , error = error
-                                                }
+                        if Client.isMissingComponents error then
+                            ( model, Cmd.none, RequestMealFromList incomingId )
 
-                                        Editing loaded ->
-                                            EditLoadFailed
-                                                { mealId = loaded.mealId
-                                                , error = error
-                                                }
+                        else
+                            Client.failure
+                                { noOp = NoOp
+                                , sessionExpired = SessionExpired
+                                , applyError =
+                                    \_ current ->
+                                        case current of
+                                            LoadingEdit loading ->
+                                                EditLoadFailed
+                                                    { mealId = loading.mealId
+                                                    , error = error
+                                                    }
 
-                                        EditLoadFailed _ ->
-                                            current
-                            }
-                            error
-                            model
+                                            Editing loaded ->
+                                                EditLoadFailed
+                                                    { mealId = loaded.mealId
+                                                    , error = error
+                                                    }
+
+                                            EditLoadFailed _ ->
+                                                current
+                                }
+                                error
+                                model
 
         NutrientPreviewLoaded incomingId result ->
             if modelId model /= incomingId then
@@ -215,7 +222,8 @@ update msg model =
                             ( Editing
                                 { loaded | fields = withSubmit Common.Submitting loaded.fields }
                             , Cmd.none
-                            , RequestUpdateMeal loaded.mealId request
+                            , RequestUpdateMeal loaded.mealId
+                                { meal = request, expectedUpdatedAt = loaded.meal.updatedAt }
                             )
 
                         Err Common.MealNameRequired ->
@@ -301,6 +309,21 @@ update msg model =
                         }
                     , Cmd.none
                     , RequestMeal failed.mealId
+                    )
+
+                _ ->
+                    ( model, Cmd.none, NoOp )
+
+        ReloadClicked ->
+            case model of
+                Editing loaded ->
+                    ( LoadingEdit
+                        { mealId = loaded.mealId
+                        , nutrition = NutritionLoading defaultNutritionInput
+                        , units = loaded.fields.units
+                        }
+                    , Cmd.none
+                    , RequestMeal loaded.mealId
                     )
 
                 _ ->
@@ -523,6 +546,7 @@ view env model =
                 , Common.submitErrorBanner env loaded.fields.submit
                 , Common.viewFormFields env FormMsg loaded.fields
                 , nutritionView env loaded
+                , EditConflict.reloadButton env (saveError loaded.fields.submit) ReloadClicked
                 , Button.textButtonWithAttributes env.device
                     env.theme
                     [ UiCommon.testId "action-primary" ]
@@ -536,6 +560,16 @@ view env model =
                     , trailing = Nothing
                     }
                 ]
+
+
+saveError : Common.SubmitState -> Maybe Client.ApiError
+saveError submit =
+    case submit of
+        Common.SubmitFailed (Client.FromApi error) ->
+            Just error
+
+        _ ->
+            Nothing
 
 
 header : Env -> Element Msg

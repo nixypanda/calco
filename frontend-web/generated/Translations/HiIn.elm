@@ -24,6 +24,9 @@ hiInTranslations tid =
         TidApiErrorCannotDisableAdmin ->
             "एडमिन खाते को अक्षम नहीं किया जा सकता।"
 
+        TidApiErrorConflict ->
+            "आपके खोलने के बाद इसे कहीं और बदला गया है। नवीनतम संस्करण पाने के लिए रीलोड करें। यहाँ किए गए आपके बदलाव मिट जाएँगे।"
+
         TidApiErrorIdentityDisabled ->
             "यह खाता अक्षम है। इसे सक्षम करने के लिए एडमिन से कहें।"
 
@@ -44,6 +47,12 @@ hiInTranslations tid =
 
         TidApiErrorInvalidPassword ->
             "8 से 256 अक्षरों का पासवर्ड चुनें।"
+
+        TidApiErrorInvalidUsername ->
+            "64 अक्षरों तक का, बिना स्पेस वाला उपयोगकर्ता नाम चुनें।"
+
+        TidApiErrorMissingComponents ->
+            "इस भोजन का एक खाद्य पदार्थ हटा दिया गया है। उसे बदलने या निकालने के लिए भोजन संपादित करें।"
 
         TidApiErrorNetwork ->
             "सर्वर तक पहुँच नहीं सका। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
@@ -497,6 +506,9 @@ hiInTranslations tid =
 
         TidCommonProfile ->
             "प्रोफ़ाइल"
+
+        TidCommonReload ->
+            "रीलोड करें"
 
         TidCommonRouteNotMigrated ->
             "यह रूट अभी स्थानांतरित नहीं हुआ है।"

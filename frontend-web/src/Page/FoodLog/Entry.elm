@@ -28,6 +28,7 @@ import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
+import Lib.Number as Number
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.Common as UiCommon
@@ -41,6 +42,7 @@ import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
 import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
+import View.EditConflict as EditConflict
 import View.Nutrients
 
 
@@ -134,6 +136,7 @@ type Msg
     | ConfirmDeleteClicked
     | DeleteCompleted (Result Client.ApiError ())
     | RetryClicked
+    | ReloadClicked
 
 
 modelId : Model -> String
@@ -337,10 +340,17 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        ReloadClicked ->
+            let
+                ( loading, outMsg ) =
+                    init (modelId model)
+            in
+            ( loading, Cmd.none, outMsg )
+
 
 submitLoaded : LoadedModel -> ( Model, Cmd Msg, OutMsg )
 submitLoaded loaded =
-    case FoodLogForm.createUpdateLogRequest loaded.form of
+    case FoodLogForm.createUpdateLogRequest loaded.log loaded.form of
         Ok request ->
             ( Loaded
                 { loaded
@@ -670,6 +680,7 @@ loadedView env model =
         , maybeNutrients
             |> Maybe.map (View.Nutrients.compositionCard env)
             |> Maybe.withDefault (View.Nutrients.unavailableCard env)
+        , EditConflict.reloadButton env (saveError model.form) ReloadClicked
         , saveButton env model
         , maybeNutrients
             |> Maybe.map (View.Nutrients.otherNutrientsCard env)
@@ -682,6 +693,16 @@ loadedView env model =
               }
             ]
         ]
+
+
+saveError : FoodLogForm.Model -> Maybe Client.ApiError
+saveError form =
+    case form.submitState of
+        FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed error) ->
+            Just error
+
+        _ ->
+            Nothing
 
 
 submitState : LoadedModel -> Button.SubmitState
@@ -710,8 +731,9 @@ formHasChanges log form =
 
 
 {-| Nothing when the form's quantity cannot be related to any known totals, so
-that totals for another quantity are never shown as current. Any edit, even to
-the notes, makes the server recalculate from the food's current nutrition.
+that totals for another quantity are never shown as current. The server keeps the
+saved totals until the quantity changes, then recalculates from the food's current
+nutrition.
 -}
 nutrientsForDisplay :
     LoadedItem
@@ -727,8 +749,15 @@ nutrientsForDisplay item log form =
         scaledSaved : Maybe (List Nutrition.NutrientAmount)
         scaledSaved =
             Nutrition.scaledSnapshotForQuantity log.quantity currentQuantity log.nutrients
+
+        isSameQuantity : Bool
+        isSameQuantity =
+            (form.unit == log.quantity.unit)
+                && (String.toFloat (Number.normalizeDecimalSeparator form.amount)
+                        == String.toFloat log.quantity.amount
+                   )
     in
-    if not (formHasChanges log form) then
+    if isSameQuantity then
         Just log.nutrients
 
     else

@@ -8,6 +8,7 @@ type TranslationId
     | TidApiErrorBadBody
     | TidApiErrorBadUrl
     | TidApiErrorCannotDisableAdmin
+    | TidApiErrorConflict
     | TidApiErrorIdentityDisabled
     | TidApiErrorInsufficientScope
     | TidApiErrorInvalidApiKeyExpiry
@@ -15,6 +16,8 @@ type TranslationId
     | TidApiErrorInvalidApiKeyScope
     | TidApiErrorInvalidCredentials
     | TidApiErrorInvalidPassword
+    | TidApiErrorInvalidUsername
+    | TidApiErrorMissingComponents
     | TidApiErrorNetwork
     | TidApiErrorRateLimited
     | TidApiErrorRateLimitedSeconds String
@@ -166,6 +169,7 @@ type TranslationId
     | TidCommonNewVersionAvailable
     | TidCommonPassword
     | TidCommonProfile
+    | TidCommonReload
     | TidCommonRouteNotMigrated
     | TidCommonSave
     | TidCommonSaving

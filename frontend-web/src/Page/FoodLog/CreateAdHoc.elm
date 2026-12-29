@@ -172,6 +172,15 @@ update msg model =
 
 applyFormMsg : Editor.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 applyFormMsg subMsg model =
+    if savedProductId model.submit /= Nothing && Editor.changesFood subMsg then
+        ( model, Cmd.none, NoOp )
+
+    else
+        editForm subMsg model
+
+
+editForm : Editor.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
+editForm subMsg model =
     let
         ( form, command, formOutMsg ) =
             Editor.update subMsg model.form
@@ -260,7 +269,13 @@ requestProductLog productId model =
             ( { model | submit = LoggingSavedFood productId }, Cmd.none, RequestProductLog request )
 
         Err message ->
-            validationFailure (Client.Literal message) model
+            -- Keeps the saved food's id, or a retry would save the food again.
+            ( { model
+                | submit = LogFailedAfterFoodSaved { productId = productId, message = message }
+              }
+            , Cmd.none
+            , NoOp
+            )
 
 
 setDateIfBlank : LocalDate -> Editor.FormModel -> Editor.FormModel
@@ -393,7 +408,12 @@ view env model =
             LoggingSavedFood _ ->
                 Element.none
         , Element.map FormMsg
-            (Editor.viewForLog env model.nutrients model.units model.form)
+            (Editor.viewForLog env
+                { isFoodSaved = savedProductId model.submit /= Nothing }
+                model.nutrients
+                model.units
+                model.form
+            )
         , Button.textButton env.device
             env.theme
             { tone = Button.Primary

@@ -541,6 +541,7 @@ public extension ChatRowEditor {
                     ),
                     displayedComponents: .date,
                 )
+                .environment(\.calendar, .gregorianInCurrentTimeZone)
                 .accessibilityIdentifier("chat.editor.date")
             }
             .listRowBackground(FamilyPalette.card)

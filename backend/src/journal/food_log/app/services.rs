@@ -1,13 +1,13 @@
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::catalog::app::{CatalogReadPort, NutrientCatalogReadPort};
-use crate::catalog::domain::calculation::Quantity;
-use crate::catalog::domain::limits::{check_entered_quantity, is_resent_amount};
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
+use crate::catalog::domain::limits::check_entered_quantity;
 use crate::catalog::domain::units::UnitConverter;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::app::MealReadPort;
@@ -37,8 +37,9 @@ pub struct UpdateFoodInput {
     pub meal_slot: Option<Option<MealSlot>>,
     pub device_timezone: Option<Option<String>>,
     pub item: Option<FoodLogItemRef>,
-    pub quantity: Option<Quantity>,
+    pub quantity: Option<SentQuantity>,
     pub notes: Option<Option<String>>,
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 pub struct FoodLogCreateOutcome {
@@ -207,9 +208,7 @@ impl FoodLogService {
                     .into_iter()
                     .find_map(|(id, product)| (id == product_id).then_some(product))
                     .ok_or_else(|| JournalError::NotFound("product not found".into()))?;
-                let nutrition = product
-                    .nutrition_for(&input.quantity, &self.unit_converter)
-                    .map_err(JournalError::Validation)?;
+                let nutrition = product.nutrition_for(&input.quantity, &self.unit_converter)?;
                 FoodLogBuilder::new(
                     actor_id,
                     input.log_date,
@@ -223,10 +222,11 @@ impl FoodLogService {
             }
             FoodLogItemRef::Meal(meal_id) => {
                 let resolved = self.meals.resolve_loggable_meal(actor_id, meal_id).await?;
-                let nutrition = resolved
-                    .meal
-                    .nutrition_for(&input.quantity, &resolved.products, &self.unit_converter)
-                    .map_err(JournalError::Validation)?;
+                let nutrition = resolved.meal.nutrition_for(
+                    &input.quantity,
+                    &resolved.products,
+                    &self.unit_converter,
+                )?;
                 FoodLogBuilder::new(
                     actor_id,
                     input.log_date,
@@ -253,21 +253,26 @@ impl FoodLogService {
         input: UpdateFoodInput,
     ) -> Result<FoodLog, JournalError> {
         let existing = self.get_food_log(id, actor_id).await?;
-
-        // Clients resend the stored quantity when only the notes changed, and it
-        // may predate the cap.
-        if let Some(quantity) = &input.quantity
-            && (!is_resent_amount(quantity.amount(), existing.quantity_amount())
-                || quantity.unit() != existing.quantity_unit())
+        if input
+            .expected_updated_at
+            .is_some_and(|expected| expected != existing.updated_at())
         {
-            check_entered_quantity("quantity", quantity.amount())?;
+            return Err(JournalError::changed("food log"));
         }
 
-        let item = input.item;
-        let quantity = input.quantity.unwrap_or_else(|| {
-            Quantity::new(existing.quantity_amount(), existing.quantity_unit().clone())
-                .expect("existing food log quantity must be valid")
-        });
+        // Clients resend the stored quantity when only the notes changed, and it
+        // may predate the limits.
+        let new_quantity = input
+            .quantity
+            .filter(|sent| !sent.is_resend_of(existing.quantity_amount(), existing.quantity_unit()))
+            .map(Quantity::try_from)
+            .transpose()?;
+        if let Some(quantity) = &new_quantity {
+            check_entered_quantity("quantity", quantity.amount())?;
+        }
+        let new_item = input
+            .item
+            .filter(|item| Some(item) != existing.item().as_ref().as_ref());
         let log_date = input.log_date.unwrap_or(existing.log_date());
         let meal_slot = match input.meal_slot {
             Some(opt) => opt,
@@ -281,16 +286,26 @@ impl FoodLogService {
             .notes
             .unwrap_or_else(|| existing.notes().map(str::to_owned));
 
+        if new_item.is_none() && new_quantity.is_none() {
+            let updated = existing.update_details(log_date, meal_slot, device_timezone, notes);
+            self.food_log_repo.update(&updated, &existing).await?;
+            return Ok(updated);
+        }
+        let quantity = new_quantity.unwrap_or_else(|| {
+            Quantity::new(existing.quantity_amount(), existing.quantity_unit().clone())
+                .expect("existing food log quantity must be valid")
+        });
+
         let updated = match existing.item() {
             FoodLogItemSnapshot::AdHoc { .. } => {
-                if item.is_some() {
+                if new_item.is_some() {
                     return Err(JournalError::Validation(
                         "the item of an ad-hoc food log cannot be changed".into(),
                     ));
                 }
                 existing.update_ad_hoc_log(log_date, meal_slot, device_timezone, quantity, notes)?
             }
-            _ => match item.or_else(|| existing.item().as_ref()) {
+            _ => match new_item.or_else(|| existing.item().as_ref()) {
                 Some(FoodLogItemRef::Product(product_id)) => {
                     let product = self
                         .catalog
@@ -326,7 +341,7 @@ impl FoodLogService {
             },
         };
 
-        self.food_log_repo.update(&updated).await?;
+        self.food_log_repo.update(&updated, &existing).await?;
         Ok(updated)
     }
 
@@ -737,6 +752,7 @@ mod tests {
                 created.id(),
                 user_id,
                 UpdateFoodInput {
+                    expected_updated_at: None,
                     log_date: None,
                     device_timezone: Some(None),
                     meal_slot: Some(None),
@@ -839,13 +855,15 @@ mod tests {
                 created.id(),
                 user_id,
                 UpdateFoodInput {
+                    expected_updated_at: None,
                     log_date: None,
                     device_timezone: None,
                     meal_slot: None,
                     item: None,
                     quantity: Some(
                         Quantity::new(Amount::from_scaled(200, 0), UnitCode("g".to_string()))
-                            .unwrap(),
+                            .unwrap()
+                            .into(),
                     ),
                     notes: None,
                 },

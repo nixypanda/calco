@@ -122,6 +122,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
     public let itemReference: ItemReference?
     public let logItem: LogSubmissionItem?
     public let nutrients: [NutrientAmountValue]
+    public let updatedAt: String?
 
     public init(
         id: String,
@@ -137,6 +138,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         itemReference: ItemReference? = nil,
         logItem: LogSubmissionItem? = nil,
         nutrients: [NutrientAmountValue] = [],
+        updatedAt: String? = nil,
     ) {
         self.id = id
         self.mealSlot = mealSlot
@@ -151,6 +153,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         self.itemReference = itemReference
         self.logItem = logItem
         self.nutrients = nutrients
+        self.updatedAt = updatedAt
     }
 
     public var productID: String? {
@@ -289,6 +292,7 @@ public enum DiaryServiceError: Error, Equatable, Sendable {
     case cancelled
     case networkUnavailable
     case server(String)
+    case conflict(String)
     case unknown
 }
 
@@ -323,7 +327,7 @@ func diaryErrorMessage(_ error: Error) -> String {
             return generic
         case .networkUnavailable:
             return String(localized: "diary.error.network")
-        case let .server(message):
+        case let .server(message), let .conflict(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? generic : trimmed
         case .unknown:
@@ -507,9 +511,7 @@ enum DiaryDateConversion {
     }
 
     static var diaryCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        return calendar
+        .gregorianInCurrentTimeZone
     }
 }
 
@@ -549,7 +551,7 @@ extension LocalDiaryDate {
         case 1:
             return String(localized: "diary.yesterday")
         case 2 ... 7:
-            let weekday = date.formatted(Date.FormatStyle().weekday(.wide).locale(locale))
+            let weekday = date.formatted(Date.FormatStyle.gregorian.weekday(.wide).locale(locale))
             return String(format: String(localized: "diary.lastWeekday"), weekday)
         default:
             return shortDisplayTitle(locale: locale)
@@ -557,7 +559,7 @@ extension LocalDiaryDate {
     }
 
     func shortDisplayTitle(locale: Locale = .current) -> String {
-        displayed(Date.FormatStyle().day().month(.abbreviated).year(), locale: locale)
+        displayed(Date.FormatStyle.gregorian.day().month(.abbreviated).year(), locale: locale)
     }
 
     private func displayed(_ style: Date.FormatStyle, locale: Locale) -> String {

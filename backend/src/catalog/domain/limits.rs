@@ -1,5 +1,5 @@
-//! Caps on amounts people enter. Rows saved before these caps, and external
-//! catalog data, may exceed them, so never check when loading, and let an edit
+//! Limits on amounts people enter. Rows saved before these limits, and external
+//! catalog data, may break them, so never check when loading, and let an edit
 //! resend a stored amount unchanged. Clients send whole meals and foods back. The iOS app mirrors both values in `Data/CustomFood.swift`.
 
 use super::CatalogError;
@@ -10,7 +10,19 @@ pub const MAX_QUANTITY: Amount = Amount::from_i64(1_000_000);
 /// numbers.
 pub const MAX_NUTRIENT_AMOUNT: Amount = Amount::from_i64(1_000_000_000);
 
+/// The smallest amount a response can show, since responses round to six decimals.
+/// Nutrients have no minimum: zero is a real value for them.
+fn min_quantity() -> Amount {
+    Amount::from_scaled(1, 6)
+}
+
 pub fn check_entered_quantity(label: &str, amount: Amount) -> Result<(), CatalogError> {
+    if amount < min_quantity() {
+        return Err(CatalogError::Validation(format!(
+            "{label} is too small; the minimum is {}",
+            min_quantity()
+        )));
+    }
     check_at_most(label, amount, MAX_QUANTITY)
 }
 

@@ -93,7 +93,11 @@ through `FromRef<AppState>`. There is no `McpModule` and there are no MCP ports.
 
 - Product and meal writes replace their children atomically. A food log and its
   nutrient snapshot are written together. An import commit is one transaction.
-- Saving goals upserts the current local day's version.
+- Saving goals upserts the current local day's version and deletes later-dated
+  ones.
+- Meal and log edits compare `updated_at` inside the write, so an edit made from an
+  old version is refused instead of undoing a newer one. Food edits do so only when
+  the request sends `expected_updated_at`; without it the last write wins.
 - An Open Food Facts hit is saved before the response is returned.
 
 Accepted at homelab scale:

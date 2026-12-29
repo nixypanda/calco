@@ -195,7 +195,7 @@ impl FoodLogRepo for MockFoodLogRepo {
             .collect())
     }
 
-    async fn update(&self, log: &FoodLog) -> Result<(), JournalError> {
+    async fn update(&self, log: &FoodLog, _replacing: &FoodLog) -> Result<(), JournalError> {
         let mut logs = self.logs.lock().unwrap();
         if let Some(existing) = logs.iter_mut().find(|l| l.id() == log.id()) {
             *existing = log.clone();
@@ -277,6 +277,10 @@ impl CatalogReadPort for MockCatalogReadPort {
             .filter(|product| ids.contains(&product.id))
             .map(|product| vec![(product.id, product)])
             .unwrap_or_default())
+    }
+
+    async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+        Ok(true)
     }
 }
 

@@ -108,4 +108,5 @@ food =
     , servings = []
     , allowedUnits = []
     , sourceUrl = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }

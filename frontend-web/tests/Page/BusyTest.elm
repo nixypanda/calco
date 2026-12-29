@@ -5,10 +5,15 @@ date gate and page-level initial loads, while excluding settled failures.
 -}
 
 import Api.Client as Client
+import Data.Food exposing (ProductDetail)
+import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.Route exposing (Route(..))
 import Expect
 import Page
+import Page.CustomFood.Edit as CustomFoodEdit
+import Page.FoodLog.Entry as FoodLogEntry
 import Page.Users.Dashboard as AdminDashboard
+import Store exposing (RequestToken)
 import Support.Fixtures as Fixtures
 import Test exposing (Test, describe, test)
 
@@ -63,7 +68,104 @@ tests =
                     , \_ -> Page.isBusy failed |> Expect.equal False
                     ]
                     ()
+        , test "a log reloaded after a conflict still gets the cached units" <|
+            \_ ->
+                FoodLogEntry "log-1" Nothing Nothing
+                    |> expectReloadToSettle
+                        { loaded =
+                            Page.GotFoodLogDetailMsg
+                                (FoodLogEntry.LogLoaded "log-1" (Ok adHocLog))
+                        , reload = Page.GotFoodLogDetailMsg FoodLogEntry.ReloadClicked
+                        }
+        , test "a food reloaded after a conflict still gets the cached units and nutrients" <|
+            \_ ->
+                CustomFoodEdit "food-1"
+                    |> expectReloadToSettle
+                        { loaded =
+                            Page.GotCustomFoodEditMsg
+                                (CustomFoodEdit.FoodLoaded "food-1" (Ok food))
+                        , reload = Page.GotCustomFoodEditMsg CustomFoodEdit.ReloadClicked
+                        }
         ]
+
+
+expectReloadToSettle : { loaded : Page.Msg, reload : Page.Msg } -> Route -> Expect.Expectation
+expectReloadToSettle { loaded, reload } route =
+    let
+        opened : Page.Model
+        opened =
+            Page.init { route = route, today = Just Fixtures.today, sessionExpired = False }
+                |> Fixtures.tupleFirst
+                |> deliverSharedData
+                |> apply loaded
+
+        reloading : Page.Model
+        reloading =
+            apply reload opened
+    in
+    [ opened, reloading, apply loaded reloading ]
+        |> List.map Page.isBusy
+        |> Expect.equal [ False, True, False ]
+
+
+{-| Requests the catalog in the order the page layer does, so the tokens match
+the ones it is waiting for.
+-}
+deliverSharedData : Page.Model -> Page.Model
+deliverSharedData model =
+    case Store.request Store.units Store.empty of
+        Just ( store, unitsToken ) ->
+            model
+                |> apply (Page.SharedUnitsLoaded unitsToken (Ok { items = [] }))
+                |> deliverNutrients (Store.request Store.nutrients store)
+
+        Nothing ->
+            model
+
+
+deliverNutrients : Maybe ( store, RequestToken ) -> Page.Model -> Page.Model
+deliverNutrients requested model =
+    case requested of
+        Just ( _, token ) ->
+            apply (Page.SharedNutrientsLoaded token (Ok { items = [] })) model
+
+        Nothing ->
+            model
+
+
+adHocLog : FoodLog
+adHocLog =
+    { id = "log-1"
+    , logDate = Fixtures.today
+    , deviceTimezone = Nothing
+    , mealSlot = Nothing
+    , item = FoodLog.AdHocLogItem { name = "Soup", brand = Nothing }
+    , quantity = { amount = "1", unit = "serving" }
+    , nutrients = []
+    , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
+    }
+
+
+food : ProductDetail
+food =
+    { id = "food-1"
+    , source = "custom"
+    , sourceId = Nothing
+    , visibility = "public"
+    , barcode = Nothing
+    , name = "Paneer"
+    , brand = Nothing
+    , categories = []
+    , defaultQuantity = Nothing
+    , defaultUnit = Nothing
+    , nutritionSummary = { per100g = Fixtures.emptySummary }
+    , nutrients = []
+    , servings = []
+    , allowedUnits = []
+    , sourceUrl = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
+    }
 
 
 pageFor : Route -> Page.Model

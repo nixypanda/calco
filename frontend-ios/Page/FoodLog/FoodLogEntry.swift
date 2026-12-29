@@ -17,11 +17,14 @@ public struct FoodLogEntry {
         case saved
         case deleted
         case failed(String)
+        /// The save was refused because the log changed after it was opened.
+        case changedElsewhere
+        case reloading(requestID: UUID)
         case sessionExpired
 
         public var isBusy: Bool {
             switch self {
-            case .saving, .deleting: true
+            case .saving, .deleting, .reloading: true
             default: false
             }
         }
@@ -35,7 +38,7 @@ public struct FoodLogEntry {
 
         public var canEdit: Bool {
             switch self {
-            case .editing, .failed: true
+            case .editing, .failed, .changedElsewhere: true
             default: false
             }
         }
@@ -49,6 +52,7 @@ public struct FoodLogEntry {
     public enum EditorFailure: Equatable, Sendable {
         case unauthorized
         case cancelled
+        case changedElsewhere
         case message(String)
     }
 
@@ -79,6 +83,7 @@ public struct FoodLogEntry {
         private let initialMealSlot: MealSlot?
         private let initialNotes: String
         private let savedNutrients: [NutrientAmountValue]
+        fileprivate let updatedAt: String?
 
         public var phase: Phase = .editing
         public var confirmation: Confirmation = .none
@@ -115,6 +120,7 @@ public struct FoodLogEntry {
             initialMealSlot = log.mealSlot
             initialNotes = log.notes ?? ""
             savedNutrients = log.nutrients
+            updatedAt = log.updatedAt
             self.units = Self.fallbackUnits(including: initialUnit, supplied: units)
         }
 
@@ -138,7 +144,6 @@ public struct FoodLogEntry {
                 food: food,
                 amount: amount,
                 unit: unit,
-                isEdited: hasUnsavedChanges,
             )
         }
 
@@ -149,6 +154,7 @@ public struct FoodLogEntry {
         public var errorMessage: String? {
             switch phase {
             case let .failed(message): message
+            case .changedElsewhere: EditConflictNotice.message
             case .sessionExpired: String(localized: "diary.error.sessionExpired")
             default: nil
             }
@@ -224,6 +230,9 @@ public struct FoodLogEntry {
         case notesChanged(String)
         case retry
         case saveTapped
+        case reloadTapped
+        case reloadSucceeded(context: RequestContext, requestID: UUID, log: DiaryLog)
+        case reloadFailed(context: RequestContext, requestID: UUID, failure: EditorFailure)
         case deleteRequested
         case deleteCancelled
         case confirmDelete
@@ -253,12 +262,18 @@ public struct FoodLogEntry {
             date: LocalDiaryDate,
             generation: UInt64,
         )
+        /// The diary's copy of this day is out of date.
+        case reloaded(date: LocalDiaryDate)
         case sessionExpired(generation: UInt64)
         case dismiss
     }
 
     public struct Client: Sendable {
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
+        public var fetchLog: @Sendable (RequestContext, String) async throws -> DiaryLog = { _, _ in
+            throw DiaryServiceError.unknown
+        }
+
         public var updateLog: @Sendable (RequestContext, String, UpdateLogRequest) async throws -> DiaryLog
         public var deleteLog: @Sendable (RequestContext, String) async throws -> Void
         public var fetchFood: @Sendable (RequestContext, String) async throws -> FoodDetail = { _, _ in
@@ -359,6 +374,7 @@ public struct FoodLogEntry {
                     mealSlot: state.mealSlot.map { OptionalField<MealSlot>.value($0) } ?? .null,
                     quantity: NutritionQuantity(amount: wireLogAmount(state.amount), unit: state.unit),
                     notes: trimmedNotes.isEmpty ? .null : .value(trimmedNotes),
+                    expectedUpdatedAt: state.updatedAt,
                 )
                 let client = client
                 let context = state.requestContext
@@ -400,6 +416,65 @@ public struct FoodLogEntry {
                     return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                 case .cancelled:
                     state.phase = .editing
+                    return .none
+                case .changedElsewhere:
+                    state.phase = .changedElsewhere
+                    return .none
+                case let .message(message):
+                    state.phase = .failed(message)
+                    return .none
+                }
+
+            case .reloadTapped:
+                guard state.phase == .changedElsewhere else { return .none }
+                let requestID = uuid()
+                state.phase = .reloading(requestID: requestID)
+                let client = client
+                let context = state.requestContext
+                let logID = state.logID
+                return .run { send in
+                    do {
+                        let log = try await client.fetchLog(context, logID)
+                        await send(.reloadSucceeded(context: context, requestID: requestID, log: log))
+                    } catch {
+                        await send(.reloadFailed(
+                            context: context,
+                            requestID: requestID,
+                            failure: Self.mapEditor(error),
+                        ))
+                    }
+                }
+
+            case let .reloadSucceeded(context, requestID, log):
+                guard Self.isCurrent(context, in: state),
+                      state.phase == .reloading(requestID: requestID) else { return .none }
+                var reloaded = State(
+                    log: log,
+                    date: state.date,
+                    accountID: state.accountID,
+                    sessionGeneration: state.sessionGeneration,
+                    presentationID: state.presentationID,
+                    units: state.units,
+                )
+                let refreshDiary = Effect<Action>.send(.delegate(.reloaded(date: state.date)))
+                guard reloaded.productID == state.productID else {
+                    state = reloaded
+                    return .merge(refreshDiary, .send(.task))
+                }
+                reloaded.food = state.food
+                reloaded.history = state.history
+                state = reloaded
+                return refreshDiary
+
+            case let .reloadFailed(context, requestID, failure):
+                guard Self.isCurrent(context, in: state),
+                      state.phase == .reloading(requestID: requestID) else { return .none }
+                switch failure {
+                case .unauthorized:
+                    state.phase = .sessionExpired
+                    return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
+                case .cancelled, .changedElsewhere:
+                    state.phase = .changedElsewhere
                     return .none
                 case let .message(message):
                     state.phase = .failed(message)
@@ -459,6 +534,9 @@ public struct FoodLogEntry {
                 case .cancelled:
                     state.phase = .failed(String(localized: "diary.editor.delete.cancelled"))
                     return .none
+                case .changedElsewhere:
+                    state.phase = .changedElsewhere
+                    return .none
                 case let .message(message):
                     state.phase = .failed(message)
                     return .none
@@ -498,6 +576,9 @@ public struct FoodLogEntry {
         }
         if isCancelledDiaryError(error) || error is CancellationError {
             return .cancelled
+        }
+        if case DiaryServiceError.conflict = error {
+            return .changedElsewhere
         }
         return .message(diaryErrorMessage(error))
     }
@@ -701,6 +782,10 @@ public extension FoodLogEntry {
                         store.send(.retry)
                     }
                     .accessibilityIdentifier("diary.editor.retry")
+                }
+            case .changedElsewhere:
+                Section {
+                    EditConflictNotice(identifierPrefix: "diary.editor") { store.send(.reloadTapped) }
                 }
             case .sessionExpired:
                 Section {

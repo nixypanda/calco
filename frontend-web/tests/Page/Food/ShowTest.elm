@@ -231,6 +231,7 @@ food =
     , servings = [ { unit = "serving", gramsPerUnit = "50" } ]
     , allowedUnits = [ gram, serving ]
     , sourceUrl = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -265,6 +266,7 @@ log =
     , quantity = { amount = "3", unit = "g" }
     , nutrients = []
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
 
 
@@ -278,4 +280,5 @@ servingLog =
     , quantity = { amount = "1", unit = "serving" }
     , nutrients = []
     , notes = Nothing
+    , updatedAt = "2026-08-18T10:00:00.123456Z"
     }
