@@ -4,7 +4,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::catalog::app::CatalogReadPort;
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{NutritionError, Quantity};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
 use crate::journal::meal::domain::*;
@@ -160,6 +160,9 @@ impl MealService {
             components,
             now,
         )?;
+        if self.is_out_of_range(actor_id, &meal).await? {
+            return Err(NutritionError::OutOfRange.into());
+        }
 
         self.meal_repo.create(&meal).await?;
         Ok(meal)
@@ -187,6 +190,12 @@ impl MealService {
             components,
             Utc::now(),
         )?;
+        // Meals saved before the limits may already overflow; they can still be renamed.
+        if self.is_out_of_range(user_id, &updated).await?
+            && !self.is_out_of_range(user_id, &existing).await?
+        {
+            return Err(NutritionError::OutOfRange.into());
+        }
 
         self.meal_repo.update(&updated).await?;
         Ok(updated)
@@ -208,9 +217,7 @@ impl MealService {
         let meal = self.get_meal(actor_id, id).await?;
 
         let products = self.load_products(actor_id, &meal).await?;
-        let calculated = meal
-            .nutrition_for(&quantity, &products, &self.unit_converter)
-            .map_err(JournalError::Validation)?;
+        let calculated = meal.nutrition_for(&quantity, &products, &self.unit_converter)?;
         let nutrients: Vec<MealNutrientEntry> = calculated
             .amounts
             .into_iter()
@@ -228,6 +235,14 @@ impl MealService {
             quantity_unit: quantity_unit.0,
             nutrients,
         })
+    }
+
+    async fn is_out_of_range(&self, actor_id: Uuid, meal: &Meal) -> Result<bool, JournalError> {
+        match self.load_products(actor_id, meal).await {
+            Ok(products) => Ok(meal.is_out_of_range(&products, &self.unit_converter)),
+            Err(JournalError::MissingComponents(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     async fn load_meal(&self, id: MealId) -> Result<Meal, JournalError> {

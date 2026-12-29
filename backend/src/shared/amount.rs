@@ -88,6 +88,25 @@ impl Amount {
         }
     }
 
+    /// The operators panic when a result is out of range, so use these for any
+    /// amount that came from a request, an import or the database.
+    pub fn checked_add(self, rhs: Self) -> Result<Self, InvalidAmount> {
+        Self::new(self.0 + rhs.0)
+    }
+
+    pub fn checked_mul(self, rhs: Self) -> Result<Self, InvalidAmount> {
+        Self::new(self.0 * rhs.0)
+    }
+
+    pub fn checked_div(self, rhs: Self) -> Result<Self, InvalidAmount> {
+        Self::new(self.0 / rhs.0)
+    }
+
+    /// For totals over stored rows, where one absurd row must not fail the read.
+    pub fn saturating_add(self, rhs: Self) -> Self {
+        Self((self.0 + rhs.0).clamp(-MAX_ABS, MAX_ABS))
+    }
+
     /// Internal constructor for results whose magnitude is already known
     /// to be finite and in range by construction (rounding a bounded
     /// value can overshoot the bound by at most one `f64` ulp at the

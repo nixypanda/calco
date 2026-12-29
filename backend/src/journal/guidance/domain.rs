@@ -223,7 +223,7 @@ fn detail_entry_from_logs(guidance: &NutrientGuidance, logs: &[FoodLog]) -> Nutr
             if snapshot.nutrient_code == *guidance.nutrient_code()
                 && snapshot.unit == *guidance.unit()
             {
-                amount += snapshot.amount;
+                amount = amount.saturating_add(snapshot.amount);
                 item_has_data = true;
             }
         }

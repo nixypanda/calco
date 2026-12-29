@@ -15,7 +15,9 @@ use std::str::FromStr;
 use url::Url;
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
+use crate::catalog::domain::calculation::{
+    CalculatedNutrition, NutritionCalculator, NutritionError, Quantity,
+};
 use crate::catalog::domain::limits::{
     check_entered_nutrient, check_entered_quantity, is_resent_amount,
 };
@@ -864,25 +866,28 @@ impl Product {
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<Amount, String> {
+    ) -> Result<Amount, NutritionError> {
         let amount = quantity.amount();
         let unit = quantity.unit();
         if let Some(grams) = unit_converter.mass_to_grams(amount, unit) {
-            return Ok(grams);
+            return Ok(grams?);
         }
         for serving in &self.servings {
             if serving.unit.0 == unit.0 {
-                return Ok(serving.grams_per_unit * amount);
+                return Ok(serving.grams_per_unit.checked_mul(amount)?);
             }
         }
-        Err(format!("cannot convert {} {} to grams", amount, unit.0))
+        Err(NutritionError::Unavailable(format!(
+            "cannot convert {} {} to grams",
+            amount, unit.0
+        )))
     }
 
     pub fn nutrition_for(
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<CalculatedNutrition, String> {
+    ) -> Result<CalculatedNutrition, NutritionError> {
         let grams = self.quantity_to_grams(quantity, unit_converter)?;
         let nutrients: Vec<(NutrientCode, AmountPer100g, UnitCode)> = self
             .nutrients
@@ -895,7 +900,7 @@ impl Product {
                 )
             })
             .collect();
-        Ok(NutritionCalculator::calculate(grams, &nutrients))
+        NutritionCalculator::calculate(grams, &nutrients)
     }
 
     pub fn allowed_unit_codes(&self, converter: &UnitConverter) -> HashSet<String> {

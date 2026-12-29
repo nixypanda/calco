@@ -1,3 +1,4 @@
+use crate::catalog::domain::calculation::NutritionError;
 use crate::catalog::error::CatalogError;
 use crate::db::batch::NutrientIdError;
 
@@ -37,6 +38,12 @@ impl From<CatalogError> for JournalError {
             CatalogError::ExternalInvalidResponse => JournalError::ExternalInvalidResponse,
             CatalogError::Internal(msg) => JournalError::Internal(msg),
         }
+    }
+}
+
+impl From<NutritionError> for JournalError {
+    fn from(err: NutritionError) -> Self {
+        JournalError::Validation(err.to_string())
     }
 }
 

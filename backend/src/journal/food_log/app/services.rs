@@ -207,9 +207,7 @@ impl FoodLogService {
                     .into_iter()
                     .find_map(|(id, product)| (id == product_id).then_some(product))
                     .ok_or_else(|| JournalError::NotFound("product not found".into()))?;
-                let nutrition = product
-                    .nutrition_for(&input.quantity, &self.unit_converter)
-                    .map_err(JournalError::Validation)?;
+                let nutrition = product.nutrition_for(&input.quantity, &self.unit_converter)?;
                 FoodLogBuilder::new(
                     actor_id,
                     input.log_date,
@@ -223,10 +221,11 @@ impl FoodLogService {
             }
             FoodLogItemRef::Meal(meal_id) => {
                 let resolved = self.meals.resolve_loggable_meal(actor_id, meal_id).await?;
-                let nutrition = resolved
-                    .meal
-                    .nutrition_for(&input.quantity, &resolved.products, &self.unit_converter)
-                    .map_err(JournalError::Validation)?;
+                let nutrition = resolved.meal.nutrition_for(
+                    &input.quantity,
+                    &resolved.products,
+                    &self.unit_converter,
+                )?;
                 FoodLogBuilder::new(
                     actor_id,
                     input.log_date,

@@ -838,3 +838,26 @@ async fn unusual_saved_foods_dont_break_the_chat(pool: DbPool) {
             .contains("too long")
     );
 }
+
+#[sqlx::test]
+async fn an_absurd_quantity_goes_back_to_the_model_as_an_error(pool: DbPool) {
+    let (router, model) = chat_app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let rows = ["7e28", "1e-28"].map(|quantity| {
+        proposal(
+            json!([new_food("bar", "Bar", 100)]),
+            json!([{"card_food": "bar", "quantity": quantity, "unit": "kg", "meal_slot": "lunch"}]),
+        )
+    });
+    model.play(vec![rows.to_vec(), vec![]]);
+
+    let reply = chat(&router, &user, &turn("log a bar")).await;
+
+    assert_eq!(reply["card"], Value::Null);
+    for (result, reason) in model.tool_results().iter().zip(["too large", "too small"]) {
+        assert!(
+            result["error"].as_str().unwrap().contains(reason),
+            "{result}"
+        );
+    }
+}

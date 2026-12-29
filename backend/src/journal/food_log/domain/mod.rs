@@ -1,11 +1,11 @@
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use std::ops::Bound;
 use std::str::FromStr;
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::{CalculatedNutrition, Quantity};
+use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionError, Quantity};
 use crate::catalog::domain::limits::{check_entered_nutrient, check_entered_quantity};
 use crate::catalog::domain::nutrient_codes::REQUIRED_MACROS;
 use crate::catalog::domain::units::UnitConverter;
@@ -490,9 +490,7 @@ impl FoodLog {
         unit_converter: &UnitConverter,
         notes: Option<String>,
     ) -> Result<Self, JournalError> {
-        let nutrition = product
-            .nutrition_for(&quantity, unit_converter)
-            .map_err(JournalError::Validation)?;
+        let nutrition = product.nutrition_for(&quantity, unit_converter)?;
         Ok(self.update(
             log_date,
             meal_slot,
@@ -516,9 +514,7 @@ impl FoodLog {
         unit_converter: &UnitConverter,
         notes: Option<String>,
     ) -> Result<Self, JournalError> {
-        let nutrition = meal
-            .nutrition_for(&quantity, products, unit_converter)
-            .map_err(JournalError::Validation)?;
+        let nutrition = meal.nutrition_for(&quantity, products, unit_converter)?;
         Ok(self.update(
             log_date,
             meal_slot,
@@ -550,7 +546,17 @@ impl FoodLog {
             ));
         }
 
-        let scale = quantity.amount() / self.quantity_amount;
+        let nutrient_snapshots = self
+            .nutrient_snapshots
+            .iter()
+            .cloned()
+            .map(|mut snapshot| {
+                let scale = quantity.amount().checked_div(self.quantity_amount)?;
+                snapshot.amount = snapshot.amount.checked_mul(scale)?;
+                Ok(snapshot)
+            })
+            .collect::<Result<_, InvalidAmount>>()
+            .map_err(NutritionError::from)?;
         let (quantity_amount, quantity_unit) = quantity.into_parts();
         Ok(Self {
             id: self.id,
@@ -561,15 +567,7 @@ impl FoodLog {
             item: self.item.clone(),
             quantity_amount,
             quantity_unit,
-            nutrient_snapshots: self
-                .nutrient_snapshots
-                .iter()
-                .cloned()
-                .map(|mut snapshot| {
-                    snapshot.amount *= scale;
-                    snapshot
-                })
-                .collect(),
+            nutrient_snapshots,
             notes,
             idempotency_key: self.idempotency_key.clone(),
             request_fingerprint: self.request_fingerprint.clone(),

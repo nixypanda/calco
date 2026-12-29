@@ -1,4 +1,4 @@
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -47,9 +47,9 @@ impl GoalTargets {
             ));
         }
 
-        let expected_calories = protein_target_g * Amount::from(4)
-            + carbs_target_g * Amount::from(4)
-            + fat_target_g * Amount::from(9);
+        let expected_calories =
+            calories_from_macros(protein_target_g, carbs_target_g, fat_target_g)
+                .map_err(|_| JournalError::Validation("the goal targets are too large".into()))?;
         // Compare at canonical 6dp: f64 macro arithmetic can land an ulp
         // away from the spelled calorie total (e.g. protein 44.02 +
         // carbs 373.03 + fat 20.67 gives 1854.2299999999998, not the
@@ -76,6 +76,17 @@ impl GoalTargets {
             fat_target_g: Amount::from(DEFAULT_FAT_TARGET_G),
         }
     }
+}
+
+fn calories_from_macros(
+    protein_g: Amount,
+    carbs_g: Amount,
+    fat_g: Amount,
+) -> Result<Amount, InvalidAmount> {
+    protein_g
+        .checked_mul(Amount::from(4))?
+        .checked_add(carbs_g.checked_mul(Amount::from(4))?)?
+        .checked_add(fat_g.checked_mul(Amount::from(9))?)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

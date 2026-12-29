@@ -1,7 +1,24 @@
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 
 use super::{AmountPer100g, NutrientCode, UnitCode};
 use crate::catalog::error::CatalogError;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NutritionError {
+    #[error("the amounts are too large or too small to calculate nutrition")]
+    OutOfRange,
+    /// The quantity can't be turned into grams, or a food is missing. A meal may
+    /// still be saved like this; it just has no nutrition.
+    #[error("{0}")]
+    Unavailable(String),
+}
+
+impl From<InvalidAmount> for NutritionError {
+    fn from(_: InvalidAmount) -> Self {
+        Self::OutOfRange
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Quantity {
     amount: Amount,
@@ -49,19 +66,22 @@ impl NutritionCalculator {
     pub fn calculate(
         grams: Amount,
         nutrients: &[(NutrientCode, AmountPer100g, UnitCode)],
-    ) -> CalculatedNutrition {
+    ) -> Result<CalculatedNutrition, NutritionError> {
         let amounts = nutrients
             .iter()
             .map(|(code, per_100g, unit)| {
-                let amount = per_100g.value() * grams / Amount::from_scaled(100, 0);
-                NutrientAmount {
+                let amount = per_100g
+                    .value()
+                    .checked_mul(grams)?
+                    .checked_div(Amount::from_scaled(100, 0))?;
+                Ok(NutrientAmount {
                     nutrient_code: code.clone(),
                     amount,
                     unit: unit.clone(),
-                }
+                })
             })
-            .collect();
-        CalculatedNutrition { amounts }
+            .collect::<Result<_, InvalidAmount>>()?;
+        Ok(CalculatedNutrition { amounts })
     }
 }
 
@@ -144,7 +164,7 @@ mod tests {
         // Why: An empty portion must not contribute nutrients or lose the nutrient mapping.
         #[test]
         fn calculate_with_zero_grams_yields_zero_amounts(nutrients in nutrient_entries()) {
-            let calculated = NutritionCalculator::calculate(Amount::ZERO, &nutrients);
+            let calculated = NutritionCalculator::calculate(Amount::ZERO, &nutrients).unwrap();
 
             prop_assert_eq!(calculated.amounts.len(), nutrients.len());
             for (amount, (code, _, unit)) in calculated.amounts.iter().zip(nutrients.iter()) {
@@ -158,7 +178,7 @@ mod tests {
         // Why: Missing catalog data must not become fabricated nutrient values in food logs.
         #[test]
         fn calculate_with_empty_nutrients_yields_empty_output(grams in bounded_grams()) {
-            let calculated = NutritionCalculator::calculate(grams, &[]);
+            let calculated = NutritionCalculator::calculate(grams, &[]).unwrap();
 
             prop_assert!(calculated.amounts.is_empty());
         }
@@ -171,7 +191,7 @@ mod tests {
             grams in bounded_grams(),
             nutrients in nutrient_entries(),
         ) {
-            let calculated = NutritionCalculator::calculate(grams, &nutrients);
+            let calculated = NutritionCalculator::calculate(grams, &nutrients).unwrap();
 
             prop_assert_eq!(calculated.amounts.len(), nutrients.len());
             for (amount, (code, per_100g, unit)) in calculated.amounts.iter().zip(nutrients.iter()) {
@@ -195,8 +215,8 @@ mod tests {
         ) {
             let factor = Amount::from(multiplier);
             let scaled_grams = grams * factor;
-            let base = NutritionCalculator::calculate(grams, &nutrients);
-            let scaled = NutritionCalculator::calculate(scaled_grams, &nutrients);
+            let base = NutritionCalculator::calculate(grams, &nutrients).unwrap();
+            let scaled = NutritionCalculator::calculate(scaled_grams, &nutrients).unwrap();
 
             prop_assert_eq!(base.amounts.len(), nutrients.len());
             prop_assert_eq!(scaled.amounts.len(), nutrients.len());

@@ -71,3 +71,18 @@ async fn goal_defaults_and_save_flow(pool: DbPool) {
     assert_eq!(overwritten["calorie_target"], "2290");
     assert_eq!(overwritten["protein_target_g"], "160");
 }
+
+#[sqlx::test]
+async fn goals_too_large_to_add_up_are_rejected(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let body = json!({
+        "local_date": today_in_timezone("UTC"),
+        "device_timezone": "UTC",
+        "calorie_target": "7e28",
+        "protein_target_g": "5e28",
+        "carbs_target_g": "5e28",
+        "fat_target_g": 0
+    });
+    let _: Value = put_json(&router, "/api/goal", &user, &body, StatusCode::BAD_REQUEST).await;
+}

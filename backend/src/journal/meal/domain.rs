@@ -1,9 +1,11 @@
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::{CalculatedNutrition, NutrientAmount, Quantity};
+use crate::catalog::domain::calculation::{
+    CalculatedNutrition, NutrientAmount, NutritionError, Quantity,
+};
 use crate::catalog::domain::limits::{check_entered_quantity, is_resent_amount};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode, compare_nutrient_codes};
@@ -176,35 +178,36 @@ impl Meal {
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<Amount, String> {
+    ) -> Result<Amount, NutritionError> {
         let amount = quantity.amount();
         let unit = quantity.unit();
         if let Some(grams) = unit_converter.mass_to_grams(amount, unit) {
-            return Ok(grams);
+            return Ok(grams?);
         }
         match (&self.total_quantity_amount, &self.total_quantity_unit) {
             (Some(total_amount), Some(total_unit))
                 if total_unit.0 == unit.0 && *total_amount > Amount::ZERO =>
             {
-                Ok(amount / *total_amount * self.declared_grams(unit_converter)?)
+                Ok(amount
+                    .checked_div(*total_amount)?
+                    .checked_mul(self.declared_grams(unit_converter)?)?)
             }
-            _ => Err(format!(
+            _ => Err(NutritionError::Unavailable(format!(
                 "cannot convert {} {} to grams for meal logging",
                 amount, unit.0
-            )),
+            ))),
         }
     }
 
-    fn declared_grams(&self, unit_converter: &UnitConverter) -> Result<Amount, String> {
+    fn declared_grams(&self, unit_converter: &UnitConverter) -> Result<Amount, NutritionError> {
         match (&self.total_quantity_amount, &self.total_quantity_unit) {
             (Some(amount), Some(unit)) if *amount > Amount::ZERO => {
-                unit_converter.mass_to_grams(*amount, unit).ok_or_else(|| {
-                    "meal total quantity must be defined in a mass unit for non-mass logging".into()
-                })
+                match unit_converter.mass_to_grams(*amount, unit) {
+                    Some(grams) => Ok(grams?),
+                    None => Err(non_mass_total()),
+                }
             }
-            _ => Err(
-                "meal total quantity must be defined in a mass unit for non-mass logging".into(),
-            ),
+            _ => Err(non_mass_total()),
         }
     }
 
@@ -213,7 +216,7 @@ impl Meal {
         scale_quantity: &Quantity,
         products: &[(ProductId, Product)],
         unit_converter: &UnitConverter,
-    ) -> Result<CalculatedNutrition, String> {
+    ) -> Result<CalculatedNutrition, NutritionError> {
         let scale_grams = self.quantity_to_grams(scale_quantity, unit_converter)?;
 
         let mut total_nutrients: Vec<(NutrientCode, Amount, UnitCode)> = Vec::new();
@@ -227,24 +230,32 @@ impl Meal {
                         .find(|(id, _)| id == product_id)
                         .map(|(_, product)| product)
                         .ok_or_else(|| {
-                            format!("product {} in meal {} not found", product_id.0, self.id.0)
+                            NutritionError::Unavailable(format!(
+                                "product {} in meal {} not found",
+                                product_id.0, self.id.0
+                            ))
                         })?;
 
                     let component_qty =
                         Quantity::new(component.quantity_amount, component.quantity_unit.clone())
-                            .map_err(|e| e.to_string())?;
+                            .map_err(|e| NutritionError::Unavailable(e.to_string()))?;
                     let component_grams =
                         product.quantity_to_grams(&component_qty, unit_converter)?;
-                    total_component_grams += component_grams;
+                    total_component_grams = total_component_grams.checked_add(component_grams)?;
 
-                    let contribution_ratio = component_grams / Amount::from_scaled(100, 0);
+                    let contribution_ratio =
+                        component_grams.checked_div(Amount::from_scaled(100, 0))?;
                     for pn in &product.nutrients {
-                        let contributed_amount = pn.amount_per_100g.value() * contribution_ratio;
+                        let contributed_amount =
+                            pn.amount_per_100g.value().checked_mul(contribution_ratio)?;
                         match total_nutrients
                             .iter_mut()
                             .find(|(code, _, _)| code == &pn.nutrient_code)
                         {
-                            Some((_, existing_amount, _)) => *existing_amount += contributed_amount,
+                            Some((_, existing_amount, _)) => {
+                                *existing_amount =
+                                    existing_amount.checked_add(contributed_amount)?;
+                            }
                             None => total_nutrients.push((
                                 pn.nutrient_code.clone(),
                                 contributed_amount,
@@ -257,21 +268,25 @@ impl Meal {
         }
 
         if total_component_grams <= Amount::ZERO {
-            return Err("meal total quantity must be positive".into());
+            return Err(NutritionError::Unavailable(
+                "meal total quantity must be positive".into(),
+            ));
         }
 
         total_nutrients.sort_by(|left, right| compare_nutrient_codes(&left.0.0, &right.0.0));
 
-        let scale_factor = scale_grams / total_component_grams;
+        let scale_factor = scale_grams.checked_div(total_component_grams)?;
         Ok(CalculatedNutrition {
             amounts: total_nutrients
                 .into_iter()
-                .map(|(code, amount, unit)| NutrientAmount {
-                    nutrient_code: code,
-                    amount: amount * scale_factor,
-                    unit,
+                .map(|(code, amount, unit)| {
+                    Ok(NutrientAmount {
+                        nutrient_code: code,
+                        amount: amount.checked_mul(scale_factor)?,
+                        unit,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, InvalidAmount>>()?,
         })
     }
 
@@ -282,11 +297,38 @@ impl Meal {
         products: &[(ProductId, Product)],
         unit_converter: &UnitConverter,
     ) -> Option<CalculatedNutrition> {
+        self.try_declared_nutrition(products, unit_converter)?.ok()
+    }
+
+    /// Whether the declared nutrition can't be shown because the amounts overflow,
+    /// not merely because a unit doesn't convert.
+    pub fn is_out_of_range(
+        &self,
+        products: &[(ProductId, Product)],
+        unit_converter: &UnitConverter,
+    ) -> bool {
+        matches!(
+            self.try_declared_nutrition(products, unit_converter),
+            Some(Err(NutritionError::OutOfRange))
+        )
+    }
+
+    fn try_declared_nutrition(
+        &self,
+        products: &[(ProductId, Product)],
+        unit_converter: &UnitConverter,
+    ) -> Option<Result<CalculatedNutrition, NutritionError>> {
         let amount = self.total_quantity_amount?;
         let unit = self.total_quantity_unit.clone()?;
         let quantity = Quantity::new(amount, unit).ok()?;
-        self.nutrition_for(&quantity, products, unit_converter).ok()
+        Some(self.nutrition_for(&quantity, products, unit_converter))
     }
+}
+
+fn non_mass_total() -> NutritionError {
+    NutritionError::Unavailable(
+        "meal total quantity must be defined in a mass unit for non-mass logging".into(),
+    )
 }
 
 fn validate_meal_components(components: &[MealComponent]) -> Result<(), JournalError> {
@@ -509,7 +551,9 @@ mod tests {
             let meal = make_meal(None, None);
             prop_assert!(meal.declared_grams(&uc).is_err());
 
-            let meal = make_meal(Some(Amount::ZERO), Some(UnitCode("g".into())));
+            // Meals saved before totals had to be positive.
+            let mut meal = make_meal(Some(Amount::ONE), Some(UnitCode("g".into())));
+            meal.total_quantity_amount = Some(Amount::ZERO);
             prop_assert!(meal.declared_grams(&uc).is_err());
 
             let meal = make_meal(

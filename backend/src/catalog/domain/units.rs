@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::shared::amount::Amount;
+use crate::shared::amount::{Amount, InvalidAmount};
 
 use super::UnitCode;
 
@@ -21,10 +21,15 @@ impl UnitConverter {
         Self::new(entries.into_iter().collect())
     }
 
-    pub fn mass_to_grams(&self, amount: Amount, unit: &UnitCode) -> Option<Amount> {
+    /// `None` when `unit` isn't a mass.
+    pub fn mass_to_grams(
+        &self,
+        amount: Amount,
+        unit: &UnitCode,
+    ) -> Option<Result<Amount, InvalidAmount>> {
         self.mass_factors
             .get(&unit.0)
-            .map(|factor| amount * *factor)
+            .map(|factor| amount.checked_mul(*factor))
     }
 
     pub fn mass_unit_codes(&self) -> impl Iterator<Item = &str> {
