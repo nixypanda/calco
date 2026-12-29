@@ -52,6 +52,10 @@ Commit behavior:
 - Upsert products by `(source, source_id)`.
 - Authoritatively synchronize product nutrients by canonical nutrient code.
 - Authoritatively synchronize servings.
+- Trim keys (source ID, nutrient code, serving unit) when rows are staged. A row
+  that repeats another one in the same request except for spaces is rejected with
+  a row error, and the rest of the import continues. A job staged before this
+  rule existed still fails at commit if it has such rows; stage it again.
 - Record unresolved or invalid rows as import errors.
 - Freeze staging by moving a pending import to `running` before catalog writes.
 - Retry a `running` import from the same staged batch after transient failures.
