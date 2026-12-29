@@ -255,8 +255,8 @@ aiNavLink env route onNavigate =
         )
 
 
-{-| The face is the static brand image, not `Ui.Ringo`, whose drawing may appear
-only once on a screen.
+{-| A static image, not `Ui.Ringo`, whose drawing may appear only once on a
+screen. It has no sky tile, unlike the favicon, because it sits in a round button.
 -}
 ringoFace : Int -> Element msg
 ringoFace size =
@@ -266,7 +266,7 @@ ringoFace size =
         , Element.centerX
         , Element.centerY
         ]
-        { src = "/favicon.svg", description = "" }
+        { src = "/ringo-face.svg", description = "" }
 
 
 navLink : Env -> Route -> (Route -> msg) -> Destination -> Element msg
