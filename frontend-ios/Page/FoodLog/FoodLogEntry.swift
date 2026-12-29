@@ -262,6 +262,8 @@ public struct FoodLogEntry {
             date: LocalDiaryDate,
             generation: UInt64,
         )
+        /// The diary's copy of this day is out of date.
+        case reloaded(date: LocalDiaryDate)
         case sessionExpired(generation: UInt64)
         case dismiss
     }
@@ -454,14 +456,15 @@ public struct FoodLogEntry {
                     presentationID: state.presentationID,
                     units: state.units,
                 )
+                let refreshDiary = Effect<Action>.send(.delegate(.reloaded(date: state.date)))
                 guard reloaded.productID == state.productID else {
                     state = reloaded
-                    return .send(.task)
+                    return .merge(refreshDiary, .send(.task))
                 }
                 reloaded.food = state.food
                 reloaded.history = state.history
                 state = reloaded
-                return .none
+                return refreshDiary
 
             case let .reloadFailed(context, requestID, failure):
                 guard Self.isCurrent(context, in: state),

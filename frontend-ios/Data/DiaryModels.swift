@@ -551,7 +551,7 @@ extension LocalDiaryDate {
         case 1:
             return String(localized: "diary.yesterday")
         case 2 ... 7:
-            let weekday = date.formatted(Date.FormatStyle().weekday(.wide).locale(locale))
+            let weekday = date.formatted(Date.FormatStyle.gregorian.weekday(.wide).locale(locale))
             return String(format: String(localized: "diary.lastWeekday"), weekday)
         default:
             return shortDisplayTitle(locale: locale)
@@ -559,7 +559,7 @@ extension LocalDiaryDate {
     }
 
     func shortDisplayTitle(locale: Locale = .current) -> String {
-        displayed(Date.FormatStyle().day().month(.abbreviated).year(), locale: locale)
+        displayed(Date.FormatStyle.gregorian.day().month(.abbreviated).year(), locale: locale)
     }
 
     private func displayed(_ style: Date.FormatStyle, locale: Locale) -> String {

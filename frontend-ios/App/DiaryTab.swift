@@ -261,6 +261,12 @@ public struct DiaryTab {
                     generation: state.sessionGeneration,
                     editor: .deleted(id: logID, date: date),
                 )))
+            case let .logEditor(.delegate(.reloaded(date))):
+                let invalidate = Effect<Action>.send(.diary(.diary(.invalidateCachedDay(
+                    generation: state.sessionGeneration, date: date,
+                ))))
+                guard date == selected else { return invalidate }
+                return .concatenate(invalidate, .send(.diary(.diary(.refresh))))
             case .logEditor(.delegate(.dismiss)):
                 state.path.pop(from: id)
             default:

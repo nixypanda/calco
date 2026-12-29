@@ -84,7 +84,7 @@ final class WidgetTimelineTests {
         let timeline = WidgetTimeline.make(
             summary: WidgetTestSupport.canonicalSummary(date: "2026-12-03"),
             now: now,
-            calendar: calendar,
+            timeZone: calendar.timeZone,
         )
 
         #expect(timeline.entries.count == 2)
@@ -109,7 +109,7 @@ final class WidgetTimelineTests {
     @Test func nilSummaryHasNilLayoutsWithCorrectDates() {
         let now = localDate(hour: 15, minute: 30)
         let nextMidnight = expectedNextMidnight(after: now)
-        let timeline = WidgetTimeline.make(summary: nil, now: now, calendar: calendar)
+        let timeline = WidgetTimeline.make(summary: nil, now: now, timeZone: calendar.timeZone)
 
         #expect(timeline.entries.count == 2)
         #expect(timeline.entries[0].date == now)
@@ -125,7 +125,7 @@ final class WidgetTimelineTests {
         let timeline = WidgetTimeline.make(
             summary: WidgetTestSupport.canonicalSummary(date: "2026-12-02"),
             now: now,
-            calendar: calendar,
+            timeZone: calendar.timeZone,
         )
 
         #expect(timeline.entries.count == 2)
@@ -138,7 +138,7 @@ final class WidgetTimelineTests {
         let timeline = WidgetTimeline.make(
             summary: WidgetTestSupport.canonicalSummary(date: "2026-12-03"),
             now: now,
-            calendar: calendar,
+            timeZone: calendar.timeZone,
         )
 
         #expect(timeline.entries.count == 2)

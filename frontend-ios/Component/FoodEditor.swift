@@ -570,6 +570,8 @@ public extension FoodEditor {
                 store.send(.load)
             }
             .accessibilityIdentifier("library.editor")
+            // Outside the identifier above, which would replace the ones on its buttons.
+            .safeAreaInset(edge: .bottom) { saveProblemBar }
         }
 
         private func requestClose() {
@@ -662,8 +664,17 @@ public extension FoodEditor {
                 onRemove: { store.send(.nutrientRemoved(code: $0)) },
             )
 
-            Section {
-                if let error = store.submitError {
+            if store.savedFoodID != nil {
+                Section {
+                    Text(String(localized: "library.editor.saved"))
+                }
+            }
+        }
+
+        @ViewBuilder
+        private var saveProblemBar: some View {
+            if let error = store.submitError {
+                PinnedActionBar {
                     Notice(
                         message: error,
                         tone: .error,
@@ -671,11 +682,9 @@ public extension FoodEditor {
                         messageIdentifier: "library.editor.error",
                     )
                 }
-                if store.isChangedElsewhere {
+            } else if store.isChangedElsewhere {
+                PinnedActionBar {
                     EditConflictNotice(identifierPrefix: "library.editor") { store.send(.load) }
-                }
-                if store.savedFoodID != nil {
-                    Text(String(localized: "library.editor.saved"))
                 }
             }
         }

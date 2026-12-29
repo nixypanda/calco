@@ -145,6 +145,7 @@ final class LogEditorNavigationTests {
         #expect(store.state.phase == .editing)
         #expect(store.state.notes == "theirs")
         #expect(!store.state.hasUnsavedChanges)
+        await store.receive(.delegate(.reloaded(date: date)))
 
         await store.send(.notesChanged("mine again"))
         await store.send(.saveTapped)

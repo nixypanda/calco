@@ -9,16 +9,16 @@ struct DaySummaryEntry: TimelineEntry {
 
 struct DaySummaryProvider: TimelineProvider {
     private let store: WidgetSummaryStore?
-    private let calendar: Calendar
+    private let timeZone: TimeZone
     private let now: @Sendable () -> Date
 
     init(
         store: WidgetSummaryStore?,
-        calendar: Calendar = .gregorianInCurrentTimeZone,
+        timeZone: TimeZone = .current,
         now: @escaping @Sendable () -> Date = { Date() },
     ) {
         self.store = store
-        self.calendar = calendar
+        self.timeZone = timeZone
         self.now = now
     }
 
@@ -35,7 +35,7 @@ struct DaySummaryProvider: TimelineProvider {
     }
 
     func getTimeline(in _: Context, completion: @escaping (Timeline<DaySummaryEntry>) -> Void) {
-        let widgetTimeline = WidgetTimeline.make(summary: store?.load(), now: now(), calendar: calendar)
+        let widgetTimeline = WidgetTimeline.make(summary: store?.load(), now: now(), timeZone: timeZone)
         completion(
             Timeline(
                 entries: widgetTimeline.entries.map {
@@ -48,7 +48,7 @@ struct DaySummaryProvider: TimelineProvider {
 
     private func sampleEntry(isPlaceholder: Bool) -> DaySummaryEntry {
         let nowDate = now()
-        let todayString = WidgetTimeline.dayString(nowDate, calendar: calendar)
+        let todayString = WidgetTimeline.dayString(nowDate, timeZone: timeZone)
         let summary = WidgetDaySummary(
             version: WidgetDaySummary.schemaVersion,
             date: todayString,

@@ -656,7 +656,7 @@ enum DiaryHeaderPresentation {
     ) -> String {
         guard let foundationDate = validDate(date) else { return date.formatted }
         return foundationDate.formatted(
-            Date.FormatStyle()
+            Date.FormatStyle.gregorian
                 .weekday(compact ? .abbreviated : .wide)
                 .month(compact ? .abbreviated : .wide)
                 .day()
@@ -674,7 +674,7 @@ enum DiaryHeaderPresentation {
         }
         guard let foundationDate = validDate(date) else { return date.formatted }
         return foundationDate.formatted(
-            Date.FormatStyle()
+            Date.FormatStyle.gregorian
                 .weekday(.abbreviated)
                 .month(.abbreviated)
                 .day()
@@ -1056,7 +1056,7 @@ public extension DiaryDay {
                 return String(localized: "diary.today")
             }
             if let date = DiaryDateConversion.date(from: page.date) {
-                return date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
+                return date.formatted(Date.FormatStyle.gregorian.weekday(.wide).month(.wide).day().year())
             }
             return page.date.formatted
         }

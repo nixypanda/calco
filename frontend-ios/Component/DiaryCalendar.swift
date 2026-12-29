@@ -634,7 +634,7 @@ extension DiaryCalendar {
             guard let date = DiaryDateConversion.date(from: month.firstDay) else {
                 return month.id
             }
-            return date.formatted(Date.FormatStyle().month(.wide).year())
+            return date.formatted(Date.FormatStyle.gregorian.month(.wide).year())
         }
 
         private func leadingBlankCount(for month: DiaryMonth) -> Int {
@@ -789,7 +789,7 @@ extension DiaryCalendar {
                 return date.formatted
             }
             return foundationDate.formatted(
-                .dateTime.weekday(.wide).day().month(.wide).year(),
+                Date.FormatStyle.gregorian.weekday(.wide).day().month(.wide).year(),
             )
         }
     }
