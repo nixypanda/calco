@@ -531,11 +531,18 @@ async fn no_database_defaults_are_relied_on(pool: DbPool) {
         &admin,
         &json!({ "rows": [
             { "row_number": 1, "source": "OFF", "source_id": "seam-duplicate", "name": "First", "categories": [] },
-            { "row_number": 2, "source": "OFF", "source_id": " seam-duplicate ", "name": "Second", "categories": [] }
+            { "row_number": 2, "source": "OFF", "source_id": "seam-other", "name": "Second", "categories": [] }
         ] }),
         StatusCode::OK,
     )
     .await;
+    // Staging trims keys, so only a job staged before that can still collide.
+    sqlx::query(
+        "UPDATE staging_products SET source_id = ' seam-duplicate ' WHERE source_id = 'seam-other'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let _: Value = post_json(
         &router,
         &format!("/api/imports/{failing_id}/commit"),

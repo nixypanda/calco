@@ -45,6 +45,9 @@ enUsTranslations tid =
         TidApiErrorInvalidPassword ->
             "Use a password of 8 to 256 characters."
 
+        TidApiErrorInvalidUsername ->
+            "Use a username of up to 64 characters, without spaces."
+
         TidApiErrorNetwork ->
             "Could not reach the server. Check your connection and try again."
 

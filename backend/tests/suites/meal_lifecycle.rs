@@ -137,3 +137,104 @@ fn assert_amount(value: &Value, expected: f64) {
         "expected {expected}, got {actual}"
     );
 }
+
+#[sqlx::test]
+async fn null_clears_a_meals_notes_and_total_but_an_omitted_field_keeps_them(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let oats = seed_product(&router, &user, "Oats", 380).await;
+    let body = json!({
+        "name": "Porridge",
+        "notes": "morning",
+        "total_quantity": { "amount": 50, "unit": "g" },
+        "components": [
+            { "item": { "type": "product", "id": oats }, "quantity": { "amount": 50, "unit": "g" } }
+        ]
+    });
+    let created: Value = post_json(&router, "/api/meals", &user, &body, StatusCode::CREATED).await;
+    let uri = format!("/api/meals/{}", created["id"].as_str().unwrap());
+
+    let kept: Value = put_json(
+        &router,
+        &uri,
+        &user,
+        &json!({ "name": "Oats" }),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(kept["notes"], "morning");
+    assert_eq!(kept["total_quantity"]["unit"], "g");
+
+    let nulls = json!({ "notes": null, "total_quantity": null });
+    let cleared: Value = put_json(&router, &uri, &user, &nulls, StatusCode::OK).await;
+    assert!(cleared["notes"].is_null());
+    assert!(cleared["total_quantity"].is_null());
+}
+
+#[sqlx::test]
+async fn a_meal_whose_food_was_deleted_can_still_be_renamed(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let oats = seed_product(&router, &user, "Oats", 380).await;
+    let body = json!({
+        "name": "Before",
+        "components": [
+            { "item": { "type": "product", "id": oats }, "quantity": { "amount": 50, "unit": "g" } }
+        ]
+    });
+    let created: Value = post_json(&router, "/api/meals", &user, &body, StatusCode::CREATED).await;
+    delete_no_content(&router, &format!("/api/foods/custom/{oats}"), &user).await;
+
+    let renamed: Value = put_json(
+        &router,
+        &format!("/api/meals/{}", created["id"].as_str().unwrap()),
+        &user,
+        &json!({ "name": "After" }),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(renamed["name"], "After");
+}
+
+#[sqlx::test]
+async fn a_new_meal_total_is_positive_and_in_a_known_unit(pool: DbPool) {
+    let database = pool.clone();
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let oats = seed_product(&router, &user, "Oats", 380).await;
+    let body = |amount: i64, unit: &str| {
+        json!({
+            "name": "Porridge",
+            "total_quantity": { "amount": amount, "unit": unit },
+            "components": [
+                { "item": { "type": "product", "id": oats }, "quantity": { "amount": 50, "unit": "g" } }
+            ]
+        })
+    };
+    let created: Value = post_json(
+        &router,
+        "/api/meals",
+        &user,
+        &body(5, "g"),
+        StatusCode::CREATED,
+    )
+    .await;
+    let uri = format!("/api/meals/{}", created["id"].as_str().unwrap());
+    for (amount, unit) in [(-5, "g"), (0, "g"), (5, "banana")] {
+        let bad = body(amount, unit);
+        let _: Value = post_json(&router, "/api/meals", &user, &bad, StatusCode::BAD_REQUEST).await;
+        let _: Value = put_json(&router, &uri, &user, &bad, StatusCode::BAD_REQUEST).await;
+    }
+
+    for (amount, unit) in [(-5, "g"), (5, "banana")] {
+        sqlx::query("UPDATE meals SET total_quantity_amount = $1, total_quantity_unit = $2")
+            .bind(amount as f64)
+            .bind(unit)
+            .execute(&database)
+            .await
+            .unwrap();
+        let _: Value = put_json(&router, &uri, &user, &body(amount, unit), StatusCode::OK).await;
+    }
+    let changed = body(6, "banana");
+    let _: Value = put_json(&router, &uri, &user, &changed, StatusCode::BAD_REQUEST).await;
+}

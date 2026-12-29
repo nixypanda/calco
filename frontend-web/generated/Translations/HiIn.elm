@@ -45,6 +45,9 @@ hiInTranslations tid =
         TidApiErrorInvalidPassword ->
             "8 से 256 अक्षरों का पासवर्ड चुनें।"
 
+        TidApiErrorInvalidUsername ->
+            "64 अक्षरों तक का, बिना स्पेस वाला उपयोगकर्ता नाम चुनें।"
+
         TidApiErrorNetwork ->
             "सर्वर तक पहुँच नहीं सका। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
 

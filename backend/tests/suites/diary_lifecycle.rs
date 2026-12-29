@@ -750,3 +750,39 @@ async fn batch_log_creation_rejects_empty_and_oversized_batches(pool: DbPool) {
     );
     assert!(logs_on(&router, &user, "2026-06-08").await.is_empty());
 }
+
+#[sqlx::test]
+async fn dates_the_database_would_refuse_are_validation_errors(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    for date in ["%2B12026-01-01", "-0001-01-01", "2026-1-2", "12026-01-01"] {
+        for uri in [
+            format!("/api/logs?log_date={date}"),
+            format!("/api/goal?date={date}"),
+            format!("/api/nutrition/details?date={date}"),
+        ] {
+            let (status, body) = get_status(&router, &uri, &user).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(body["error"]["code"], "validation", "{uri}");
+        }
+    }
+    let log = json!({
+        "log_date": "+12026-01-01",
+        "name": "Wrap",
+        "quantity": { "amount": 1, "unit": "g" },
+        "nutrients": [
+            { "code": "ENERGY_KCAL", "amount": 1, "unit": "kcal" },
+            { "code": "PROTEIN_G", "amount": 1, "unit": "g" },
+            { "code": "CARBS_G", "amount": 1, "unit": "g" },
+            { "code": "FAT_G", "amount": 1, "unit": "g" }
+        ]
+    });
+    let _: Value = post_json(
+        &router,
+        "/api/logs/ad-hoc",
+        &user,
+        &log,
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+}

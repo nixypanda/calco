@@ -585,6 +585,10 @@ mod tests {
         ) -> Result<Vec<(ProductId, Product)>, CatalogError> {
             Ok(Vec::new())
         }
+
+        async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+            Ok(true)
+        }
     }
 
     #[derive(Default)]

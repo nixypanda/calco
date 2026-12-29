@@ -43,7 +43,7 @@ impl GoalTargetService {
         let now = self.clock.now();
         let goal =
             GoalTarget::create_for_today(actor_id, local_date, device_timezone, targets, now)?;
-        self.repo.upsert(&goal).await?;
+        self.repo.upsert_and_delete_later(&goal).await?;
 
         Ok(GoalTargetSnapshot::saved(local_date, &goal))
     }
@@ -110,8 +110,15 @@ mod tests {
                 .cloned())
         }
 
-        async fn upsert(&self, goal_target: &GoalTarget) -> Result<(), JournalError> {
+        async fn upsert_and_delete_later(
+            &self,
+            goal_target: &GoalTarget,
+        ) -> Result<(), JournalError> {
             let mut goal_targets = self.goal_targets.lock().unwrap();
+            goal_targets.retain(|goal| {
+                goal.user_id != goal_target.user_id
+                    || goal.effective_from <= goal_target.effective_from
+            });
             match goal_targets.iter_mut().find(|goal| {
                 goal.user_id == goal_target.user_id
                     && goal.effective_from == goal_target.effective_from

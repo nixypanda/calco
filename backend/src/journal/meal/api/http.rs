@@ -1,4 +1,5 @@
 use crate::shared::amount::Amount;
+use crate::shared::patch::deserialize_present;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -119,7 +120,9 @@ pub struct MealNutrientQuery {
 #[derive(Deserialize)]
 pub struct UpdateMealRequest {
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub notes: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub total_quantity: Option<Option<QuantityDto>>,
     pub components: Option<Vec<CreateMealComponentRequest>>,
 }
@@ -183,7 +186,8 @@ async fn update_meal_handler(
     };
 
     match services.update_meal(MealId(id), auth.0.id, input).await {
-        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, false).await {
+        // The edit is already saved, so a food deleted since must not fail it.
+        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, true).await {
             Ok(resp) => Json(resp).into_response(),
             Err(e) => e.into_response(),
         },

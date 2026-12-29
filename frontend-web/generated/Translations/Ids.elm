@@ -15,6 +15,7 @@ type TranslationId
     | TidApiErrorInvalidApiKeyScope
     | TidApiErrorInvalidCredentials
     | TidApiErrorInvalidPassword
+    | TidApiErrorInvalidUsername
     | TidApiErrorNetwork
     | TidApiErrorRateLimited
     | TidApiErrorRateLimitedSeconds String

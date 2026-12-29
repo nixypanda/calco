@@ -86,3 +86,27 @@ async fn goals_too_large_to_add_up_are_rejected(pool: DbPool) {
     });
     let _: Value = put_json(&router, "/api/goal", &user, &body, StatusCode::BAD_REQUEST).await;
 }
+
+#[sqlx::test]
+async fn a_goal_saved_after_travelling_west_replaces_the_later_dated_one(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    // 25 hours apart, so the first is always at least a day ahead.
+    let [east, west] = ["Pacific/Kiritimati", "Pacific/Pago_Pago"]
+        .map(|timezone| (timezone, today_in_timezone(timezone)));
+    for ((timezone, date), protein) in [(&east, 100), (&west, 50)] {
+        let body = json!({
+            "local_date": date,
+            "device_timezone": timezone,
+            "calorie_target": protein * 4,
+            "protein_target_g": protein,
+            "carbs_target_g": 0,
+            "fat_target_g": 0
+        });
+        let _: Value = put_json(&router, "/api/goal", &user, &body, StatusCode::OK).await;
+    }
+    for (_, date) in [&east, &west] {
+        let goal: Value = get_json(&router, &format!("/api/goal?date={date}"), &user).await;
+        assert_eq!(goal["protein_target_g"], "50", "{date}");
+    }
+}

@@ -12,6 +12,7 @@
     "ApiErrorInvalidApiKeyScope": "Choose what this API key can access.",
     "ApiErrorInvalidCredentials": "Wrong username or password.",
     "ApiErrorInvalidPassword": "Use a password of 8 to 256 characters.",
+    "ApiErrorInvalidUsername": "Use a username of up to 64 characters, without spaces.",
     "ApiErrorNetwork": "Could not reach the server. Check your connection and try again.",
     "ApiErrorRateLimited": "Too many requests. Please wait before trying again.",
     "ApiErrorRateLimitedSeconds": "Too many requests. Try again in {0} seconds.",

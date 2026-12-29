@@ -249,6 +249,9 @@ authErrorText language code =
         "invalid_password" ->
             Just (I18n.t language TidApiErrorInvalidPassword)
 
+        "invalid_username" ->
+            Just (I18n.t language TidApiErrorInvalidUsername)
+
         "identity_disabled" ->
             Just (I18n.t language TidApiErrorIdentityDisabled)
 

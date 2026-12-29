@@ -397,3 +397,24 @@ fn assert_cookie_cleared(headers: &axum::http::HeaderMap) {
         "expected logout to clear cookie, got: {raw}"
     );
 }
+
+#[sqlx::test]
+async fn an_invalid_new_username_is_a_validation_error_not_an_expired_session(pool: DbPool) {
+    let router = app(pool).await;
+    let admin = bootstrap_admin(&router).await;
+    for username in ["jane doe", "", &"a".repeat(65)] {
+        let body: Value = post_json(
+            &router,
+            "/api/admin/users",
+            &admin,
+            &json!({
+                "username": username,
+                "display_name": "Jane",
+                "initial_password": "testpassword"
+            }),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_eq!(body["error"]["code"], "invalid_username");
+    }
+}

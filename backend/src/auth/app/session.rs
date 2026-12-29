@@ -33,22 +33,25 @@ impl AuthSessionService {
 
     pub async fn login(&self, username: &str, password: &str) -> Result<LoginResult, AuthError> {
         let username = Username::new(username).map_err(|_| AuthError::InvalidCredentials)?;
-        let identity = self
+        let password = Password::new(password);
+        let Some(identity) = self
             .identity_repo
             .find_by_username(username.as_str())
             .await?
-            .ok_or(AuthError::InvalidCredentials)?;
+        else {
+            self.credential_verifier
+                .verify_unknown_identity(&password)?;
+            return Err(AuthError::InvalidCredentials);
+        };
 
-        if !identity.is_active() {
-            return Err(AuthError::IdentityDisabled);
-        }
-
-        let password = Password::new(password);
         if !self
             .credential_verifier
             .verify(&password, &identity.password_hash)?
         {
             return Err(AuthError::InvalidCredentials);
+        }
+        if !identity.is_active() {
+            return Err(AuthError::IdentityDisabled);
         }
 
         let now = Utc::now();
@@ -295,7 +298,10 @@ mod tests {
         }
     }
 
-    struct MockCredentialVerifier;
+    #[derive(Default)]
+    struct MockCredentialVerifier {
+        unknown_identity_checks: Mutex<usize>,
+    }
 
     impl CredentialVerifier for MockCredentialVerifier {
         fn verify(
@@ -304,6 +310,11 @@ mod tests {
             _expected_hash: &PasswordHash,
         ) -> Result<bool, AuthError> {
             Ok(false)
+        }
+
+        fn verify_unknown_identity(&self, _password: &Password) -> Result<(), AuthError> {
+            *self.unknown_identity_checks.lock().unwrap() += 1;
+            Ok(())
         }
     }
 
@@ -315,9 +326,36 @@ mod tests {
             Arc::new(MockIdentityRepo::with_identities(vec![identity])),
             session_repo,
             Arc::new(MockUserProfileRepo::default()),
-            Arc::new(MockCredentialVerifier),
+            Arc::new(MockCredentialVerifier::default()),
             SessionPolicy::new(Duration::hours(1)).unwrap(),
         )
+    }
+
+    #[tokio::test]
+    async fn a_wrong_login_checks_one_password_and_never_says_the_account_is_disabled() {
+        let mut identity = Identity::new_user(
+            Username::new("former").unwrap(),
+            PasswordHash("hash".into()),
+            Utc::now(),
+        );
+        identity.status = IdentityStatus::Disabled;
+        let verifier = Arc::new(MockCredentialVerifier::default());
+        let service = AuthSessionService::new(
+            Arc::new(MockIdentityRepo::with_identities(vec![identity])),
+            Arc::new(MockSessionRepo::default()),
+            Arc::new(MockUserProfileRepo::default()),
+            verifier.clone(),
+            SessionPolicy::new(Duration::hours(1)).unwrap(),
+        );
+
+        for (username, unknown_identity_checks) in [("former", 0), ("nobody", 1)] {
+            let result = service.login(username, "wrong password").await;
+            assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+            assert_eq!(
+                *verifier.unknown_identity_checks.lock().unwrap(),
+                unknown_identity_checks
+            );
+        }
     }
 
     #[tokio::test]

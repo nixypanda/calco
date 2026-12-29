@@ -160,6 +160,9 @@ impl MealService {
             components,
             now,
         )?;
+        if let Some(unit) = &meal.total_quantity_unit {
+            self.check_total_unit(unit).await?;
+        }
         if self.is_out_of_range(actor_id, &meal).await? {
             return Err(NutritionError::OutOfRange.into());
         }
@@ -190,6 +193,12 @@ impl MealService {
             components,
             Utc::now(),
         )?;
+        // The clients send a stored total back unchanged, whatever its unit.
+        if let Some(unit) = &updated.total_quantity_unit
+            && !updated.has_same_total(&existing)
+        {
+            self.check_total_unit(unit).await?;
+        }
         // Meals saved before the limits may already overflow; they can still be renamed.
         if self.is_out_of_range(user_id, &updated).await?
             && !self.is_out_of_range(user_id, &existing).await?
@@ -235,6 +244,16 @@ impl MealService {
             quantity_unit: quantity_unit.0,
             nutrients,
         })
+    }
+
+    async fn check_total_unit(&self, unit: &UnitCode) -> Result<(), JournalError> {
+        if self.catalog.is_known_unit(unit).await? {
+            return Ok(());
+        }
+        Err(JournalError::Validation(format!(
+            "unknown total quantity unit: {}",
+            unit.0
+        )))
     }
 
     async fn is_out_of_range(&self, actor_id: Uuid, meal: &Meal) -> Result<bool, JournalError> {
@@ -394,6 +413,10 @@ mod tests {
                 Some(product) => Ok(ids.iter().map(|id| (*id, product.clone())).collect()),
                 None => Err(CatalogError::NotFound("product not found".into())),
             }
+        }
+
+        async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+            Ok(true)
         }
     }
 

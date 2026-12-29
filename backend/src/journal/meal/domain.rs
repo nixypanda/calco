@@ -170,6 +170,14 @@ impl Meal {
         })
     }
 
+    pub fn has_same_total(&self, other: &Self) -> bool {
+        self.total_quantity_unit == other.total_quantity_unit
+            && match (self.total_quantity_amount, other.total_quantity_amount) {
+                (Some(amount), Some(other)) => is_resent_amount(amount, other),
+                (amount, other) => amount == other,
+            }
+    }
+
     pub fn is_owned_by(&self, user_id: Uuid) -> bool {
         self.user_id == user_id
     }

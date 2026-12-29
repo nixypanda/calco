@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use crate::shared::amount::Amount;
+use crate::shared::patch::deserialize_present;
 use axum::extract::FromRef;
 use chrono::NaiveDate;
 use rmcp::{
@@ -171,7 +172,11 @@ pub struct BatchLogItemParam {
     /// Optional free-form notes.
     pub notes: Option<String>,
     /// Batch creation does not support idempotency keys; any value here is rejected.
-    #[serde(default, rename = "idempotency_key")]
+    #[serde(
+        default,
+        rename = "idempotency_key",
+        deserialize_with = "deserialize_present"
+    )]
     #[schemars(skip)]
     pub idempotency_key: Option<serde_json::Value>,
 }
@@ -755,22 +760,24 @@ mod tests {
 
     #[test]
     fn batch_items_reject_idempotency_keys_without_advertising_them() {
-        let item: BatchLogItemParam = serde_json::from_value(json!({
-            "log_date": "2026-01-02",
-            "item": {"type": "product", "id": Uuid::nil()},
-            "quantity": {"amount": 100, "unit": "g"},
-            "idempotency_key": "key-1"
-        }))
-        .expect("batch item should deserialize");
+        for key in [json!("key-1"), json!(null)] {
+            let item: BatchLogItemParam = serde_json::from_value(json!({
+                "log_date": "2026-01-02",
+                "item": {"type": "product", "id": Uuid::nil()},
+                "quantity": {"amount": 100, "unit": "g"},
+                "idempotency_key": key
+            }))
+            .expect("batch item should deserialize");
 
-        let error = batch_item_params_to_input(item)
-            .err()
-            .expect("key should be rejected");
+            let error = batch_item_params_to_input(item)
+                .err()
+                .expect("key should be rejected");
 
-        assert_eq!(
-            error_text(&error),
-            "idempotency_key is not supported for batch log creation"
-        );
+            assert_eq!(
+                error_text(&error),
+                "idempotency_key is not supported for batch log creation"
+            );
+        }
         let schema = schemars::schema_for!(CreateLogsBatchParams).to_value();
         assert!(!schema.to_string().contains("idempotency_key"));
         assert_eq!(schema["properties"]["items"]["minItems"], 1);

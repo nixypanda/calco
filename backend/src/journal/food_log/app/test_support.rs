@@ -278,6 +278,10 @@ impl CatalogReadPort for MockCatalogReadPort {
             .map(|product| vec![(product.id, product)])
             .unwrap_or_default())
     }
+
+    async fn is_known_unit(&self, _unit: &UnitCode) -> Result<bool, CatalogError> {
+        Ok(true)
+    }
 }
 
 struct MockMealReadPort {

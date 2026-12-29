@@ -186,7 +186,9 @@ pub trait GoalTargetRepo: Send + Sync {
         user_id: Uuid,
         requested_date: NaiveDate,
     ) -> Result<Option<GoalTarget>, JournalError>;
-    async fn upsert(&self, goal_target: &GoalTarget) -> Result<(), JournalError>;
+    /// Also deletes the user's later-dated goals. They exist only when the last save
+    /// was made further east, and would replace this newer one a day later.
+    async fn upsert_and_delete_later(&self, goal_target: &GoalTarget) -> Result<(), JournalError>;
 }
 
 #[cfg(test)]

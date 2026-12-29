@@ -1,4 +1,6 @@
 use crate::shared::amount::Amount;
+use crate::shared::date::parse_strict_date;
+use crate::shared::patch::deserialize_present;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -7,7 +9,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::NaiveDate;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -70,7 +72,7 @@ pub struct CreateLogsBatchItemRequest {
     pub item: ItemRefDto,
     pub quantity: QuantityDto,
     pub notes: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub idempotency_key: Option<Value>,
 }
 
@@ -135,13 +137,13 @@ pub struct SummaryQuery {
 #[derive(Deserialize)]
 pub struct UpdateLogRequest {
     pub log_date: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub meal_slot: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub device_timezone: Option<Value>,
     pub item: Option<ItemRefDto>,
     pub quantity: Option<QuantityDto>,
-    #[serde(default, deserialize_with = "deserialize_optional_value")]
+    #[serde(default, deserialize_with = "deserialize_present")]
     pub notes: Option<Value>,
 }
 
@@ -425,8 +427,7 @@ fn parse_quantity(q: &QuantityDto) -> Result<Quantity, JournalError> {
 }
 
 fn parse_log_date(s: &str) -> Result<NaiveDate, JournalError> {
-    NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .map_err(|_| JournalError::Validation("invalid log_date".into()))
+    parse_strict_date(s).ok_or_else(|| JournalError::Validation("invalid log_date".into()))
 }
 
 fn parse_recent_item_scope(
@@ -446,13 +447,6 @@ fn parse_clearable_string(value: Value, field_name: &str) -> Result<Option<Strin
         Value::String(s) => Ok(Some(s)),
         _ => Err(JournalError::Validation(format!("invalid {field_name}"))),
     }
-}
-
-fn deserialize_optional_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Value::deserialize(deserializer).map(Some)
 }
 
 fn food_log_create_request_to_input(

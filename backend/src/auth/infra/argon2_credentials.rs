@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use argon2::Argon2;
 use argon2::password_hash::{
     Error as PasswordHashError, PasswordHash as ParsedPasswordHash,
@@ -9,6 +11,9 @@ use crate::auth::domain::{
 };
 
 pub struct Argon2Credentials;
+
+static UNKNOWN_IDENTITY_HASH: LazyLock<Result<PasswordHash, AuthError>> =
+    LazyLock::new(|| Argon2Credentials.hash(&NewPassword::new("no identity has this hash")?));
 
 impl PasswordHasher for Argon2Credentials {
     fn hash(&self, password: &NewPassword) -> Result<PasswordHash, AuthError> {
@@ -32,11 +37,24 @@ impl CredentialVerifier for Argon2Credentials {
             Err(_) => Err(AuthError::CredentialProcessingFailed),
         }
     }
+
+    fn verify_unknown_identity(&self, password: &Password) -> Result<(), AuthError> {
+        let hash = UNKNOWN_IDENTITY_HASH
+            .as_ref()
+            .map_err(|_| AuthError::CredentialProcessingFailed)?;
+        self.verify(password, hash).map(|_| ())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_identity_is_checked_against_a_real_hash() {
+        let password = Password::new("testpassword");
+        assert!(Argon2Credentials.verify_unknown_identity(&password).is_ok());
+    }
 
     #[test]
     fn malformed_hash_is_a_processing_error() {
