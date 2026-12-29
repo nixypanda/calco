@@ -12,6 +12,15 @@ use crate::auth::domain::{
 
 pub struct Argon2Credentials;
 
+impl Argon2Credentials {
+    /// Hashes ahead of the first login, which would otherwise take twice as long for
+    /// an unknown username.
+    pub fn prepared() -> Self {
+        LazyLock::force(&UNKNOWN_IDENTITY_HASH);
+        Self
+    }
+}
+
 static UNKNOWN_IDENTITY_HASH: LazyLock<Result<PasswordHash, AuthError>> =
     LazyLock::new(|| Argon2Credentials.hash(&NewPassword::new("no identity has this hash")?));
 
