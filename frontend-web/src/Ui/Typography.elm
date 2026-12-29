@@ -37,6 +37,7 @@ module Ui.Typography exposing
 import Element exposing (Element)
 import Element.Font as Font
 import Element.Region as Region
+import Html.Attributes
 import Ui.Common exposing (minWidthZero, uiClass)
 import Ui.Theme exposing (Theme)
 
@@ -251,7 +252,14 @@ truncatedListItemTitle theme name =
 wrappedListItemTitle : Theme -> String -> Element msg
 wrappedListItemTitle theme name =
     listItemTitle theme
-        (Element.paragraph [ Element.width Element.fill, minWidthZero ] [ Element.text name ])
+        (Element.paragraph [ Element.width Element.fill, minWidthZero, breakLongWords ]
+            [ Element.text name ]
+        )
+
+
+breakLongWords : Element.Attribute msg
+breakLongWords =
+    Element.htmlAttribute (Html.Attributes.style "overflow-wrap" "anywhere")
 
 
 mutedCaption : Theme -> String -> Element msg

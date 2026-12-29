@@ -405,8 +405,8 @@ paneKey pane =
         NutritionDetailsPane date _ ->
             nutritionDetailsPaneKey date
 
-        GoalsSettingsPane date _ ->
-            goalsSettingsPaneKey date
+        GoalsSettingsPane _ _ ->
+            goalsSettingsPaneKey
 
         DiarySettingsPane _ ->
             "diary-settings"
@@ -484,9 +484,31 @@ nutritionDetailsPaneKey date =
     "nutrition-details:" ++ LocalDate.format date
 
 
-goalsSettingsPaneKey : LocalDate -> String
-goalsSettingsPaneKey date =
-    "goals-settings:" ++ LocalDate.format date
+{-| Without the date, or midnight would replace the pane and lose the draft.
+`moveGoalsToToday` keeps its date current instead.
+-}
+goalsSettingsPaneKey : String
+goalsSettingsPaneKey =
+    "goals-settings"
+
+
+moveGoalsToToday : Maybe LocalDate -> List Pane -> List Pane
+moveGoalsToToday maybeToday panes =
+    case maybeToday of
+        Just today ->
+            List.map
+                (\pane ->
+                    case pane of
+                        GoalsSettingsPane _ goals ->
+                            GoalsSettingsPane today goals
+
+                        _ ->
+                            pane
+                )
+                panes
+
+        Nothing ->
+            panes
 
 
 init : InitCtx -> ( Model, Cmd Msg, OutMsg )
@@ -604,7 +626,9 @@ finishReconcile context current generation result =
                 AssistantChat.leave chat
 
         ( retargetedPanes, retargetCmd ) =
-            retargetSearchForRoute context.route result.panes
+            result.panes
+                |> moveGoalsToToday context.today
+                |> retargetSearchForRoute context.route
 
         hydratedPanes : List Pane
         hydratedPanes =
@@ -1625,7 +1649,7 @@ nutritionDesired context today dateParam =
 goalsDesired : InitCtx -> LocalDate -> DesiredPane
 goalsDesired context today =
     fromInit context
-        (goalsSettingsPaneKey today)
+        goalsSettingsPaneKey
         (GoalsSettingsPane today)
         applyGoalsSettingsOutMsg
         (\_ -> GoalsSettings.init)

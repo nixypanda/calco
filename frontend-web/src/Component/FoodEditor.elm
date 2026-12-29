@@ -14,6 +14,7 @@ module Component.FoodEditor exposing
     , ValidatedLog
     , ValidationError(..)
     , addCategoryTag
+    , changesFood
     , emptyForm
     , emptyLogForm
     , fromProductDetail
@@ -299,6 +300,36 @@ type Msg
     | LogNotesChanged String
     | LogPersistenceToggled
     | PortionWeightChanged String
+
+
+{-| Whether a message edits the food itself, rather than how it is logged.
+-}
+changesFood : Msg -> Bool
+changesFood msg =
+    case msg of
+        LogQuantityChanged _ ->
+            False
+
+        LogUnitChanged _ ->
+            False
+
+        ToggleLogUnitDropdown ->
+            False
+
+        LogDateChanged _ ->
+            False
+
+        LogMealSlotChanged _ ->
+            False
+
+        ToggleMealSlotDropdown ->
+            False
+
+        LogNotesChanged _ ->
+            False
+
+        _ ->
+            True
 
 
 fromProductDetail : ProductDetail -> FormModel
@@ -1436,13 +1467,17 @@ viewForCreate env nutrients form =
         ]
 
 
+{-| Once the food is saved, logging uses the saved copy, so its fields are no
+longer offered for editing.
+-}
 viewForLog :
     Env
+    -> { isFoodSaved : Bool }
     -> List NutrientItem
     -> List UnitItem
     -> FormModel
     -> Element Msg
-viewForLog env nutrients units form =
+viewForLog env { isFoodSaved } nutrients units form =
     case form.ctx of
         CustomFoodCtx ->
             Element.none
@@ -1458,20 +1493,31 @@ viewForLog env nutrients units form =
                         SaveCustomFoodThenLog _ ->
                             True
             in
-            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-                ([ basicInfoCard env saving form
-                 , loggedPortionCard env units form logFields
-                 , nutrientsCard env PerLoggedPortion form nutrients
-                 , logDetailsCard env form logFields
-                 , saveToFoodsCard env form.barcode persistence
-                 ]
-                    ++ (if saving then
-                            [ servingsCard env form units ]
+            if isFoodSaved then
+                Element.column
+                    [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+                    [ Surface.formSection env.theme
+                        (I18n.t env.language TidFoodEditorBasicInfo)
+                        [ Typography.wrappedListItemTitle env.theme form.name ]
+                    , loggedPortionCard env units form logFields
+                    , logDetailsCard env form logFields
+                    ]
 
-                        else
-                            []
-                       )
-                )
+            else
+                Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+                    ([ basicInfoCard env saving form
+                     , loggedPortionCard env units form logFields
+                     , nutrientsCard env PerLoggedPortion form nutrients
+                     , logDetailsCard env form logFields
+                     , saveToFoodsCard env form.barcode persistence
+                     ]
+                        ++ (if saving then
+                                [ servingsCard env form units ]
+
+                            else
+                                []
+                           )
+                    )
 
 
 basicInfoCard : Env -> Bool -> FormModel -> Element Msg
