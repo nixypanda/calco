@@ -106,4 +106,67 @@ final class LogEditorNavigationTests {
         #expect(request.quantity?.amount == "33.333333")
         #expect(request.quantity?.unit == "g")
     }
+
+    @Test func aLogChangedElsewhereKeepsTheDraftUntilReloaded() async {
+        func log(notes: String, updatedAt: String) -> DiaryLog {
+            DiaryLog(
+                id: "log-1", title: "Oats", quantity: NutritionQuantity(amount: "150", unit: "g"),
+                notes: notes, updatedAt: updatedAt,
+            )
+        }
+        let sent = LockIsolated<[String?]>([])
+        let store = TestStore(initialState: FoodLogEntry.State(
+            log: log(notes: "old", updatedAt: "v1"),
+            date: date, accountID: "acct-1", sessionGeneration: 42, presentationID: UUID(),
+        )) {
+            FoodLogEntry()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.logEditorClient = FoodLogEntry.Client(
+                fetchUnits: { _ in [] },
+                fetchLog: { _, _ in log(notes: "theirs", updatedAt: "v2") },
+                updateLog: { _, _, request in
+                    sent.withValue { $0.append(request.expectedUpdatedAt) }
+                    throw DiaryServiceError.conflict("changed")
+                },
+                deleteLog: { _, _ in },
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.notesChanged("mine"))
+        await store.send(.saveTapped)
+        await store.receive(\.saveFailed)
+        #expect(store.state.phase == .changedElsewhere)
+        #expect(store.state.notes == "mine")
+
+        await store.send(.reloadTapped)
+        await store.receive(\.reloadSucceeded)
+        #expect(store.state.phase == .editing)
+        #expect(store.state.notes == "theirs")
+        #expect(!store.state.hasUnsavedChanges)
+
+        await store.send(.notesChanged("mine again"))
+        await store.send(.saveTapped)
+        await store.receive(\.saveFailed)
+        #expect(sent.value == ["v1", "v2"])
+    }
+
+    @Test func aLogKeepsTheServersExactVersionTextAndSendsItBack() throws {
+        let version = "2026-12-27T09:00:00.123456Z"
+        let json = """
+        {"id": "log-1", "log_date": "2026-12-27", "device_timezone": null, "meal_slot": null,
+         "item": {"type": "ad_hoc", "name": "Toast", "brand": null},
+         "quantity": {"amount": "1", "unit": "g"}, "nutrients": [], "notes": null,
+         "updated_at": "\(version)"}
+        """
+        let log = try JSONDecoder().decode(FoodLog.self, from: Data(json.utf8))
+        #expect(CalCoStoreMapping.diaryLog(from: log).updatedAt == version)
+
+        func body(_ request: some Encodable) throws -> [String: Any] {
+            try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        }
+        #expect(try body(UpdateLogRequest(expectedUpdatedAt: version))["expected_updated_at"] as? String == version)
+        #expect(try body(UpdateLogRequest())["expected_updated_at"] == nil)
+    }
 }

@@ -154,6 +154,8 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
     public let quantity: NutritionQuantity
     public let nutrients: [NutrientAmountValue]
     public let notes: String?
+    /// The server's exact text, because an edit sends it back to be compared.
+    public let updatedAt: String?
 
     public init(
         id: String,
@@ -164,6 +166,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         quantity: NutritionQuantity,
         nutrients: [NutrientAmountValue] = [],
         notes: String? = nil,
+        updatedAt: String? = nil,
     ) {
         self.id = id
         self.logDate = logDate
@@ -173,6 +176,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         self.quantity = quantity
         self.nutrients = nutrients
         self.notes = notes
+        self.updatedAt = updatedAt
     }
 
     public var itemName: String {
@@ -223,6 +227,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         case quantity
         case nutrients
         case notes
+        case updatedAt = "updated_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -235,6 +240,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         quantity = try container.decode(NutritionQuantity.self, forKey: .quantity)
         nutrients = try container.decode([NutrientAmountValue].self, forKey: .nutrients)
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -247,6 +253,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         try container.encode(quantity, forKey: .quantity)
         try container.encode(nutrients, forKey: .nutrients)
         try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
     }
 
     private static func decodeMealSlot(

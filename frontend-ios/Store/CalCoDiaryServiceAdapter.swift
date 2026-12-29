@@ -51,6 +51,14 @@ struct CalCoDiaryServiceAdapter: Sendable {
         }
     }
 
+    func fetchLog(id: String) async throws -> DiaryLog {
+        do {
+            return try await CalCoStoreMapping.diaryLog(from: client.getLog(id: id))
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
     func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
         do {
             return try await CalCoStoreMapping.diaryLog(

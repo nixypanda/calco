@@ -55,6 +55,8 @@ public enum MealEditorSaveState: Equatable, Sendable {
     case idle
     case saving
     case failed(String)
+    /// The save was refused because the meal changed after it was opened.
+    case changedElsewhere
     case saved
 }
 

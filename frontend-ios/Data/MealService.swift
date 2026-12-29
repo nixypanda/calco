@@ -34,6 +34,7 @@ enum MealServiceError: Error, Equatable, Sendable {
     case missingComponents(String)
     case forbidden(String)
     case validation(String)
+    case conflict(String)
     case network
     case rateLimited(retryAfterSeconds: Int?)
     case server(String)
@@ -78,7 +79,7 @@ func mealServiceMessage(_ error: Error) -> String {
             : trimmed
     case .forbidden:
         return String(localized: "meals.error.forbidden")
-    case let .validation(message), let .server(message):
+    case let .validation(message), let .conflict(message), let .server(message):
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty
             ? String(localized: "meals.error.server")

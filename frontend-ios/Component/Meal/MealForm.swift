@@ -29,6 +29,7 @@ public struct MealForm {
         var didStartLoad = false
         var baseline: MealFormSnapshot = .empty
         var savedNutrition: NutritionSummary?
+        var updatedAt: String?
         var searchTokens: [Int: Int] = [:]
         var resolutionTokens: [Int: Int] = [:]
         var activeLoadRequestID: UUID?
@@ -220,8 +221,9 @@ public struct MealForm {
 
         mutating func clearTransientMessages() {
             validationMessage = nil
-            if case .failed = saveState {
-                saveState = .idle
+            switch saveState {
+            case .failed, .changedElsewhere: saveState = .idle
+            case .idle, .saving, .saved: break
             }
         }
 
@@ -281,6 +283,7 @@ public struct MealForm {
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 totalQuantity: total,
                 components: writeComponents,
+                expectedUpdatedAt: updatedAt,
             )
         }
     }
@@ -327,6 +330,7 @@ public struct MealForm {
         case save
         case saved(Meal, context: MealsRequestContext)
         case saveFailed(message: String)
+        case saveChangedElsewhere
         case saveUnauthorized
         case saveUncertain
         case saveCancelled
@@ -745,6 +749,11 @@ public struct MealForm {
                 state.pendingSaveRequestID = nil
                 return .none
 
+            case .saveChangedElsewhere:
+                state.saveState = .changedElsewhere
+                state.pendingSaveRequestID = nil
+                return .none
+
             case .saveUnauthorized:
                 state.saveState = .failed(String(localized: "meals.error.sessionExpired"))
                 state.pendingSaveRequestID = nil
@@ -869,6 +878,8 @@ public struct MealForm {
                   case .cancelled = mealError
         {
             await send(.saveCancelled)
+        } else if case MealServiceError.conflict = error {
+            await send(.saveChangedElsewhere)
         } else if case .create = mode,
                   let mealError = error as? MealServiceError,
                   mealError == .network || Self.isUncertainServerFailure(mealError)
@@ -894,6 +905,7 @@ public struct MealForm {
         state.name = meal.name
         state.notes = meal.notes ?? ""
         state.savedNutrition = meal.recipeNutrition
+        state.updatedAt = meal.updatedAt.isEmpty ? nil : meal.updatedAt
         if let total = meal.totalQuantity,
            !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -1450,6 +1462,10 @@ public extension MealForm {
                         tone: .error,
                         messageIdentifier: "meals.editor.message",
                     )
+                }
+            } else if store.saveState == .changedElsewhere {
+                PinnedActionBar {
+                    EditConflictNotice(identifierPrefix: "meals.editor") { store.send(.reload) }
                 }
             }
         }

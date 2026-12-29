@@ -491,4 +491,32 @@ final class FoodEditorTests {
             #expect(store.state.savedFoodID == nil)
         }
     }
+
+    @Test func aFoodChangedElsewhereKeepsTheDraftUntilReloaded() async {
+        let fixture = CustomFood(
+            id: "food-1", name: "Oats", nutrients: LibraryTestFixtures.food(id: "food-1").nutrients,
+            updatedAt: "v1",
+        )
+        let store = makeStore(food: fixture)
+        store.exhaustivity = .off
+        let sent = LockIsolated<[String?]>([])
+        store.dependencies.customFoodEditorClient.update = { _, _, request in
+            sent.withValue { $0.append(request.expectedUpdatedAt) }
+            throw CustomFoodServiceError.conflict("changed")
+        }
+
+        await store.send(.load)
+        await store.receive(\.loadCompleted)
+        await store.send(.nameChanged("Mine"))
+        await store.send(.submit)
+        await store.receive(\.saveCompleted)
+        #expect(store.state.isChangedElsewhere)
+        #expect(store.state.name == "Mine")
+        #expect(sent.value == ["v1"])
+
+        await store.send(.load)
+        await store.receive(\.loadCompleted)
+        #expect(!store.state.isChangedElsewhere)
+        #expect(store.state.name == "Oats")
+    }
 }

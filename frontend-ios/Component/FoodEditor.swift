@@ -62,6 +62,7 @@ public struct FoodEditor {
         public var loadPhase: LibraryLoadState = .loading
         public var isSaving = false
         public var submitError: String?
+        public var isChangedElsewhere = false
         public var savedFoodID: String?
         public var isDirty = false
         public var hasAttemptedSubmit = false
@@ -76,6 +77,7 @@ public struct FoodEditor {
         public var servings: [ServingEditorRow] = []
         public var sourceURL: String?
         public var barcode: String?
+        var updatedAt: String?
         public var nutrientEditor = NutrientEditorState(definitions: [])
         var savedValues: CustomFoodFormValues?
 
@@ -223,6 +225,7 @@ public struct FoodEditor {
                 state.loadRequestID = requestID
                 state.loadPhase = .loading
                 state.submitError = nil
+                state.isChangedElsewhere = false
                 let context = state.requestContext
                 let client = client
                 let foodID = state.foodID
@@ -264,6 +267,7 @@ public struct FoodEditor {
                         state.defaultUnit = food.defaultUnit ?? ""
                         state.sourceURL = food.sourceURL
                         state.barcode = food.barcode
+                        state.updatedAt = food.updatedAt
                         state.servings = food.servings.map {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),
@@ -299,6 +303,7 @@ public struct FoodEditor {
                 guard state.canSubmit, case .loaded = state.loadPhase else { return .none }
                 state.hasAttemptedSubmit = true
                 state.submitError = nil
+                state.isChangedElsewhere = false
                 let values = state.formValues()
                 let request: CustomFoodWriteRequest
                 switch values.validate(saved: state.savedValues) {
@@ -308,7 +313,7 @@ public struct FoodEditor {
                     )
                     return .none
                 case let .success(validated):
-                    request = validated
+                    request = validated.expecting(state.updatedAt)
                 }
 
                 state.isSaving = true
@@ -356,6 +361,10 @@ public struct FoodEditor {
                 case let .failure(failure):
                     if case .unauthorized = failure {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
+                    }
+                    if case .conflict = failure {
+                        state.isChangedElsewhere = true
+                        return .none
                     }
                     if case .uncertain = failure, state.mode.isCreate {
                         state.submitError = String(
@@ -433,6 +442,7 @@ public struct FoodEditor {
                     state.loadPhase = .loaded
                 }
                 state.submitError = nil
+                state.isChangedElsewhere = false
             case .delegate:
                 return .none
             }
@@ -444,6 +454,7 @@ public struct FoodEditor {
         guard !state.isSaving else { return }
         state.isDirty = true
         state.submitError = nil
+        state.isChangedElsewhere = false
     }
 }
 
@@ -659,6 +670,9 @@ public extension FoodEditor {
                         font: .body,
                         messageIdentifier: "library.editor.error",
                     )
+                }
+                if store.isChangedElsewhere {
+                    EditConflictNotice(identifierPrefix: "library.editor") { store.send(.load) }
                 }
                 if store.savedFoodID != nil {
                     Text(String(localized: "library.editor.saved"))

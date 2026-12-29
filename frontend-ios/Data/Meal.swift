@@ -192,17 +192,20 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
     public let notes: String?
     public let totalQuantity: NutritionQuantity?
     public let components: [MealComponentWriteRequest]
+    public let expectedUpdatedAt: String?
 
     public init(
         name: String,
         notes: String? = nil,
         totalQuantity: NutritionQuantity? = nil,
         components: [MealComponentWriteRequest],
+        expectedUpdatedAt: String? = nil,
     ) {
         self.name = name
         self.notes = notes
         self.totalQuantity = totalQuantity
         self.components = components
+        self.expectedUpdatedAt = expectedUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -210,6 +213,7 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
         case notes
         case totalQuantity = "total_quantity"
         case components
+        case expectedUpdatedAt = "expected_updated_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -224,6 +228,7 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
             [MealComponentWriteRequest].self,
             forKey: .components,
         )
+        expectedUpdatedAt = try container.decodeIfPresent(String.self, forKey: .expectedUpdatedAt)
     }
 
     /// Full replacement of the editable fields. Explicit nulls are significant
@@ -242,6 +247,7 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
             try container.encodeNil(forKey: .totalQuantity)
         }
         try container.encode(components, forKey: .components)
+        try container.encodeIfPresent(expectedUpdatedAt, forKey: .expectedUpdatedAt)
     }
 }
 

@@ -11,6 +11,26 @@
         }
       }
     },
+    "edit.conflict.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This was changed somewhere else after you opened it. Reload to get the latest version. Your edits here will be lost."
+          }
+        }
+      }
+    },
+    "edit.conflict.reload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
+          }
+        }
+      }
+    },
     "chat.title" : {
       "localizations" : {
         "en" : {

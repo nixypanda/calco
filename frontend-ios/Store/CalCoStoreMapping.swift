@@ -16,6 +16,7 @@ enum CalCoStoreMapping {
             itemReference: log.itemReference,
             logItem: LogSubmissionItem(logItem: log.item),
             nutrients: log.nutrients,
+            updatedAt: log.updatedAt,
         )
     }
 
@@ -49,8 +50,9 @@ enum CalCoStoreMapping {
             return .networkUnavailable
         case .rateLimited:
             return .server("Too many requests. Please try again later.")
-        case let .badStatus(_, payload):
-            return .server(nonEmpty(payload.message) ?? "The server could not complete the request.")
+        case let .badStatus(statusCode, payload):
+            let message = nonEmpty(payload.message) ?? "The server could not complete the request."
+            return statusCode == 409 ? .conflict(message) : .server(message)
         case .invalidURL, .invalidResponse, .decoding, .encoding:
             return .unknown
         }

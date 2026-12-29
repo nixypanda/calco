@@ -144,6 +144,11 @@ final class NativeWindowRuntime: ObservableObject {
                     else { throw DiaryServiceError.cancelled }
                     return try await diaryService.fetchUnits()
                 },
+                fetchLog: { context, id in
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
+                    return try await diaryService.fetchLog(id: id)
+                },
                 updateLog: { context, id, request in
                     guard await MainActor.run(body: { editorContextIsCurrent(context) })
                     else { throw DiaryServiceError.cancelled }

@@ -805,6 +805,7 @@ final class MealsTests {
                     quantity: NutritionQuantity(amount: pair.1, unit: "g"),
                 )
             },
+            updatedAt: "2026-12-27T09:00:00.123456Z",
         )
     }
 
@@ -1355,6 +1356,38 @@ final class MealsTests {
         #expect(kcal("inf") == nil)
     }
 
+    @Test func aMealChangedElsewhereKeepsTheDraftUntilReloaded() async {
+        var client = makeClient()
+        let meal = makeMeal(componentProducts: ["oats"], componentAmounts: ["100"])
+        client.getMeal = { _, _ in meal }
+        let sent = LockIsolated<[String?]>([])
+        client.updateMeal = { _, request, _ in
+            sent.withValue { $0.append(request.expectedUpdatedAt) }
+            throw MealServiceError.conflict("changed")
+        }
+        let store = TestStore(
+            initialState: MealForm.State(context: context, mode: .edit(id: "meal-1")),
+        ) { MealForm() } withDependencies: {
+            $0.mealsClient = client
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.load)
+        await store.skipReceivedActions()
+        await store.send(.nameChanged("Mine"))
+        await store.send(.save)
+        await store.skipReceivedActions()
+        #expect(store.state.saveState == .changedElsewhere)
+        #expect(store.state.name == "Mine")
+        #expect(sent.value == [meal.updatedAt])
+
+        await store.send(.reload)
+        await store.skipReceivedActions()
+        #expect(store.state.saveState == .idle)
+        #expect(store.state.name == meal.name)
+    }
+
     @Test func mealFormEditLoadPreservesPreciseAmountsOnUntouchedSave() async throws {
         let preciseMeal = makeMeal(
             total: NutritionQuantity(amount: "250.123456", unit: "g"),
@@ -1396,6 +1429,7 @@ final class MealsTests {
             $0.name = preciseMeal.name
             $0.notes = preciseMeal.notes ?? ""
             $0.savedNutrition = preciseMeal.recipeNutrition
+            $0.updatedAt = preciseMeal.updatedAt
             $0.totalAmount = "250.123456"
             $0.totalUnit = "g"
             $0.nextRowID = 2
