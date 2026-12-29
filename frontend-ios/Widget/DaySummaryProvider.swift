@@ -14,7 +14,7 @@ struct DaySummaryProvider: TimelineProvider {
 
     init(
         store: WidgetSummaryStore?,
-        calendar: Calendar = .current,
+        calendar: Calendar = .gregorianInCurrentTimeZone,
         now: @escaping @Sendable () -> Date = { Date() },
     ) {
         self.store = store

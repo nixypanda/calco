@@ -291,7 +291,7 @@ final class AppRootTests {
     )
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private var todayDate: Date {
-        Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 19))!
+        Calendar.gregorianInCurrentTimeZone.date(from: DateComponents(year: 2026, month: 11, day: 19))!
     }
 
     private func makeClient(

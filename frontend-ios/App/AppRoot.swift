@@ -289,7 +289,8 @@ struct AppRoot {
 
     private func today() -> LocalDiaryDate {
         let now = date()
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let components = DiaryDateConversion.diaryCalendar
+            .dateComponents([.year, .month, .day], from: now)
         return LocalDiaryDate(
             year: components.year ?? 1970,
             month: components.month ?? 1,

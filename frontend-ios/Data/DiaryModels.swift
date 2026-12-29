@@ -507,9 +507,7 @@ enum DiaryDateConversion {
     }
 
     static var diaryCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        return calendar
+        .gregorianInCurrentTimeZone
     }
 }
 

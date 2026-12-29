@@ -91,7 +91,7 @@ enum WidgetTestSupport {
     }
 
     static func date(from diaryDate: LocalDiaryDate) -> Date {
-        Calendar.current.date(from: DateComponents(
+        Calendar.gregorianInCurrentTimeZone.date(from: DateComponents(
             year: diaryDate.year, month: diaryDate.month, day: diaryDate.day,
         ))!
     }
