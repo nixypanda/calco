@@ -2707,10 +2707,16 @@ isRetry msg =
         GotFoodLogDetailMsg FoodLogEntry.RetryClicked ->
             True
 
+        GotFoodLogDetailMsg FoodLogEntry.ReloadClicked ->
+            True
+
         GotCustomFoodShowMsg CustomFoodShow.RetryClicked ->
             True
 
         GotCustomFoodEditMsg CustomFoodEdit.RetryClicked ->
+            True
+
+        GotCustomFoodEditMsg CustomFoodEdit.ReloadClicked ->
             True
 
         GotCustomFoodCreateMsg CustomFoodCreate.RetryCatalogClicked ->
@@ -2723,6 +2729,9 @@ isRetry msg =
             True
 
         GotMealEditMsg MealEdit.RetryClicked ->
+            True
+
+        GotMealEditMsg MealEdit.ReloadClicked ->
             True
 
         _ ->
