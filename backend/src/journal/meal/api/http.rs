@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::api::http::{ReadUser, WriteUser};
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{Product, ProductId, UnitCode, compare_nutrient_codes};
 use crate::journal::error::JournalError;
 use crate::journal::meal::app::*;
@@ -242,10 +242,6 @@ fn parse_component_item(item: &ItemRefDto) -> Result<MealComponentItem, JournalE
     }
 }
 
-fn parse_quantity_dto(q: &QuantityDto) -> Result<Quantity, JournalError> {
-    Quantity::new(q.amount, UnitCode(q.unit.clone())).map_err(JournalError::from)
-}
-
 fn meal_create_request_to_input(req: CreateMealRequest) -> Result<CreateMealInput, JournalError> {
     Ok(CreateMealInput {
         name: req.name,
@@ -293,7 +289,10 @@ fn meal_component_request_to_input(
 ) -> Result<CreateMealComponentInput, JournalError> {
     Ok(CreateMealComponentInput {
         item: parse_component_item(&component.item)?,
-        quantity: parse_quantity_dto(&component.quantity)?,
+        quantity: SentQuantity {
+            amount: component.quantity.amount,
+            unit: UnitCode(component.quantity.unit),
+        },
     })
 }
 

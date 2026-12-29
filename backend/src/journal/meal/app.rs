@@ -4,7 +4,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::catalog::app::CatalogReadPort;
-use crate::catalog::domain::calculation::{NutritionError, Quantity};
+use crate::catalog::domain::calculation::{NutritionError, Quantity, SentQuantity};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
 use crate::journal::meal::domain::*;
@@ -20,7 +20,7 @@ pub struct CreateMealInput {
 
 pub struct CreateMealComponentInput {
     pub item: MealComponentItem,
-    pub quantity: Quantity,
+    pub quantity: SentQuantity,
 }
 
 pub struct UpdateMealInput {
@@ -150,7 +150,9 @@ impl MealService {
         actor_id: Uuid,
         input: CreateMealInput,
     ) -> Result<Meal, JournalError> {
-        let components = self.build_components(actor_id, input.components).await?;
+        let components = self
+            .build_components(actor_id, input.components, &[])
+            .await?;
 
         let now = stored_now();
         let meal = Meal::create(
@@ -189,7 +191,10 @@ impl MealService {
         }
 
         let components = match input.components {
-            Some(components) => Some(self.build_components(user_id, components).await?),
+            Some(components) => Some(
+                self.build_components(user_id, components, &existing.components)
+                    .await?,
+            ),
             None => None,
         };
 
@@ -283,6 +288,7 @@ impl MealService {
         &self,
         actor_id: Uuid,
         inputs: Vec<CreateMealComponentInput>,
+        stored: &[MealComponent],
     ) -> Result<Vec<MealComponent>, JournalError> {
         let product_ids: Vec<ProductId> = inputs
             .iter()
@@ -297,10 +303,20 @@ impl MealService {
                 CatalogError::NotFound(msg) => JournalError::MissingComponents(msg),
                 other => JournalError::from(other),
             })?;
-        Ok(inputs
+        inputs
             .into_iter()
-            .map(|input| MealComponent::new(input.item, input.quantity))
-            .collect())
+            .map(|input| {
+                let mut quantity = input.quantity;
+                if let Some(component) = stored.iter().find(|component| {
+                    component.item == input.item
+                        && quantity
+                            .is_resend_of(component.quantity_amount, &component.quantity_unit)
+                }) {
+                    quantity.amount = component.quantity_amount;
+                }
+                Ok(MealComponent::new(input.item, quantity.try_into()?))
+            })
+            .collect()
     }
 }
 
@@ -478,8 +494,10 @@ mod tests {
     fn sample_component() -> CreateMealComponentInput {
         CreateMealComponentInput {
             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-            quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
-                .unwrap(),
+            quantity: SentQuantity {
+                amount: Amount::from_scaled(100, 0),
+                unit: UnitCode("g".to_string()),
+            },
         }
     }
 
@@ -654,11 +672,10 @@ mod tests {
                         sample_component(),
                         CreateMealComponentInput {
                             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-                            quantity: Quantity::new(
-                                Amount::from_scaled(200, 0),
-                                UnitCode("g".to_string()),
-                            )
-                            .unwrap(),
+                            quantity: SentQuantity {
+                                amount: Amount::from_scaled(200, 0),
+                                unit: UnitCode("g".to_string()),
+                            },
                         },
                     ],
                 },

@@ -17,7 +17,7 @@ use std::str::FromStr;
 
 use crate::AppState;
 use crate::auth::api::http::{ReadUser, WriteUser};
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{ProductId, UnitCode};
 use crate::journal::error::JournalError;
 use crate::journal::food_log::api::dto::{
@@ -548,7 +548,10 @@ fn food_log_update_request_to_input(
         .map(|value| parse_clearable_string(value, "notes"))
         .transpose()?;
     let item = req.item.as_ref().map(parse_food_log_item_ref).transpose()?;
-    let quantity = req.quantity.as_ref().map(parse_quantity).transpose()?;
+    let quantity = req.quantity.map(|quantity| SentQuantity {
+        amount: quantity.amount,
+        unit: UnitCode(quantity.unit),
+    });
     Ok(UpdateFoodInput {
         log_date: req.log_date.as_deref().map(parse_log_date).transpose()?,
         meal_slot,

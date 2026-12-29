@@ -1,5 +1,6 @@
 use crate::shared::amount::{Amount, InvalidAmount};
 
+use super::limits::is_resent_amount;
 use super::{AmountPer100g, NutrientCode, UnitCode};
 use crate::catalog::error::CatalogError;
 
@@ -45,6 +46,35 @@ impl Quantity {
 
     pub fn into_parts(self) -> (Amount, UnitCode) {
         (self.amount, self.unit)
+    }
+}
+
+/// A quantity as an edit sent it. Not checked yet, because a stored amount too small
+/// to show comes back as zero.
+#[derive(Debug, Clone)]
+pub struct SentQuantity {
+    pub amount: Amount,
+    pub unit: UnitCode,
+}
+
+impl SentQuantity {
+    pub fn is_resend_of(&self, amount: Amount, unit: &UnitCode) -> bool {
+        self.unit == *unit && is_resent_amount(self.amount, amount)
+    }
+}
+
+impl TryFrom<SentQuantity> for Quantity {
+    type Error = CatalogError;
+
+    fn try_from(sent: SentQuantity) -> Result<Self, Self::Error> {
+        Self::new(sent.amount, sent.unit)
+    }
+}
+
+impl From<Quantity> for SentQuantity {
+    fn from(quantity: Quantity) -> Self {
+        let (amount, unit) = quantity.into_parts();
+        Self { amount, unit }
     }
 }
 

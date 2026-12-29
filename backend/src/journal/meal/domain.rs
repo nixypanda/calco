@@ -55,7 +55,7 @@ impl MealName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MealNotes(pub String);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MealComponentItem {
     Product(ProductId),
 }
@@ -144,6 +144,7 @@ impl Meal {
             }
             None => self.components.clone(),
         };
+        let mut total_quantity_amount = total_quantity_amount;
         if let Some(Some(amount)) = total_quantity_amount {
             let is_resent = self
                 .total_quantity_amount
@@ -151,7 +152,9 @@ impl Meal {
                 && total_quantity_unit
                     .as_ref()
                     .is_none_or(|unit| *unit == self.total_quantity_unit);
-            if !is_resent {
+            if is_resent {
+                total_quantity_amount = None;
+            } else {
                 check_entered_quantity("total quantity", amount)?;
             }
         }

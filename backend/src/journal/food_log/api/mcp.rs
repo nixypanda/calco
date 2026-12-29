@@ -12,7 +12,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::catalog::domain::calculation::Quantity;
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
 use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
 use crate::journal::food_log::api::dto::{
     BatchLogResponse, LatestSlotsResponse, LogListResponse, LogResponse, LogSummaryResponse,
@@ -634,10 +634,10 @@ fn update_log_params_to_input(params: UpdateLogParams) -> Result<UpdateFoodInput
         Patch::Set(value) => Some(Some(value)),
     };
     let item = params.item.map(log_item_param_to_ref);
-    let quantity = params
-        .quantity
-        .map(log_quantity_param_to_quantity)
-        .transpose()?;
+    let quantity = params.quantity.map(|quantity| SentQuantity {
+        amount: quantity.amount,
+        unit: UnitCode(quantity.unit),
+    });
 
     Ok(UpdateFoodInput {
         log_date,

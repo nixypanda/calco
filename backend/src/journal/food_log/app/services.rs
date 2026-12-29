@@ -6,8 +6,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::catalog::app::{CatalogReadPort, NutrientCatalogReadPort};
-use crate::catalog::domain::calculation::Quantity;
-use crate::catalog::domain::limits::{check_entered_quantity, is_resent_amount};
+use crate::catalog::domain::calculation::{Quantity, SentQuantity};
+use crate::catalog::domain::limits::check_entered_quantity;
 use crate::catalog::domain::units::UnitConverter;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::app::MealReadPort;
@@ -37,7 +37,7 @@ pub struct UpdateFoodInput {
     pub meal_slot: Option<Option<MealSlot>>,
     pub device_timezone: Option<Option<String>>,
     pub item: Option<FoodLogItemRef>,
-    pub quantity: Option<Quantity>,
+    pub quantity: Option<SentQuantity>,
     pub notes: Option<Option<String>>,
     pub expected_updated_at: Option<DateTime<Utc>>,
 }
@@ -262,10 +262,11 @@ impl FoodLogService {
 
         // Clients resend the stored quantity when only the notes changed, and it
         // may predate the limits.
-        let new_quantity = input.quantity.filter(|quantity| {
-            !is_resent_amount(quantity.amount(), existing.quantity_amount())
-                || quantity.unit() != existing.quantity_unit()
-        });
+        let new_quantity = input
+            .quantity
+            .filter(|sent| !sent.is_resend_of(existing.quantity_amount(), existing.quantity_unit()))
+            .map(Quantity::try_from)
+            .transpose()?;
         if let Some(quantity) = &new_quantity {
             check_entered_quantity("quantity", quantity.amount())?;
         }
@@ -861,7 +862,8 @@ mod tests {
                     item: None,
                     quantity: Some(
                         Quantity::new(Amount::from_scaled(200, 0), UnitCode("g".to_string()))
-                            .unwrap(),
+                            .unwrap()
+                            .into(),
                     ),
                     notes: None,
                 },

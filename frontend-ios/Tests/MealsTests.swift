@@ -1330,6 +1330,21 @@ final class MealsTests {
         #expect(state.makeRequest() == nil)
     }
 
+    @Test func aMealWithAnAmountTooSmallToShowCanStillBeRenamed() {
+        var state = readyState()
+        state.components[0].amount = "0"
+        state.totalAmount = "0"
+        #expect(state.validationErrors == [.quantityInvalid, .totalQuantityInvalid])
+
+        state.baseline = state.currentSnapshot
+        state.name = "Renamed"
+        #expect(state.validationErrors.isEmpty)
+        #expect(state.totalQuantityHelperText == nil)
+        let request = state.makeRequest()
+        #expect(request?.components.first?.quantity.amount == "0")
+        #expect(request?.totalQuantity?.amount == "0")
+    }
+
     @Test func aMealSavedAboveTheLimitKeepsItsAmountsUntilTheyChange() {
         var state = readyState()
         state.components[0].amount = "2000000"

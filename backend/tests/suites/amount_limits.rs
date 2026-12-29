@@ -300,6 +300,22 @@ async fn a_stored_meal_that_overflows_only_loses_its_own_nutrition(pool: DbPool)
     )
     .await;
     assert_eq!(renamed["name"], "Fixed");
+
+    let mut whole_meal = renamed.clone();
+    whole_meal["name"] = json!("Fixed again");
+    assert_eq!(whole_meal["components"][0]["quantity"]["amount"], "0");
+    let _: Value = put_json(&router, &uri, &alice, &whole_meal, StatusCode::OK).await;
+    assert_eq!(stored_amount(&database, "meal_components").await, 1e-28);
+
+    whole_meal["components"][0]["quantity"]["unit"] = json!("kg");
+    let _: Value = put_json(&router, &uri, &alice, &whole_meal, StatusCode::BAD_REQUEST).await;
+}
+
+async fn stored_amount(database: &DbPool, table: &str) -> f64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT quantity FROM {table}")))
+        .fetch_one(database)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test]
@@ -356,6 +372,17 @@ async fn overflowing_requests_are_rejected_and_save_nothing(pool: DbPool) {
         StatusCode::BAD_REQUEST,
     )
     .await;
+    for (unit, status) in [("g", StatusCode::OK), ("kg", StatusCode::BAD_REQUEST)] {
+        let _: Value = put_json(
+            &router,
+            &format!("/api/logs/{}", created["id"].as_str().unwrap()),
+            &user,
+            &json!({ "notes": "x", "quantity": { "amount": "0", "unit": unit } }),
+            status,
+        )
+        .await;
+    }
+    assert_eq!(stored_amount(&database, "food_logs").await, 1e-28);
 
     // Imported nutrients have no maximum.
     sqlx::query("UPDATE product_nutrients SET amount_per_100g = 7e28 WHERE amount_per_100g = 1")
