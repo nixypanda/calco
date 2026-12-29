@@ -16,6 +16,7 @@ public struct WidgetSummaryClient: Sendable {
     static func live(
         refresher: WidgetSummaryRefresher,
         fetch: @escaping @Sendable (LocalDiaryDate) async throws -> DiaryDaySnapshot,
+        fetchWeek: @escaping @Sendable (LocalDiaryDate) async throws -> [DiaryDaySummary],
         isCurrentGeneration: @escaping @Sendable (UInt64) async -> Bool,
     ) -> WidgetSummaryClient {
         WidgetSummaryClient(
@@ -23,6 +24,7 @@ public struct WidgetSummaryClient: Sendable {
                 await refresher.refresh(
                     today: today,
                     fetch: fetch,
+                    fetchWeek: fetchWeek,
                     isCurrent: { await isCurrentGeneration(generation) },
                 )
             },

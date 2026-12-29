@@ -35,10 +35,15 @@ enum DaySummaryAccessibility {
         }
     }
 
-    /// The widget's accessibility label: "Today", calories, then every macro.
-    static func label(for layout: WidgetDayLayout) -> String {
+    /// The widget's accessibility label: "Today", calories, then every macro, and the
+    /// week's total where the widget shows its bars.
+    static func label(for layout: WidgetDayLayout, showsWeek: Bool = false) -> String {
         var parts = [String(localized: "widget.daySummary.a11y.today"), calorieText(for: layout)]
         parts.append(contentsOf: layout.stats.map(macroText))
+        if showsWeek {
+            let total = layout.days.reduce(0) { $0 + $1.kcal }
+            parts.append(String(format: String(localized: "widget.daySummary.a11y.lastSevenDays"), number(total)))
+        }
         return parts.joined(separator: " ")
     }
 
@@ -98,15 +103,5 @@ enum DaySummaryAccessibility {
         case let .over(_, overKcal):
             return "\(number(overKcal)) \(String(localized: "widget.daySummary.kcalOverLabel"))"
         }
-    }
-
-    /// The visible legend amount: "108 / 120 g", or "48 g" with no target.
-    static func macroAmount(eatenG: Double, targetG: Double) -> String {
-        let eaten = number(eatenG)
-        let grams = String(localized: "widget.daySummary.gramsSuffix")
-        guard targetG > 0 else {
-            return "\(eaten) \(grams)"
-        }
-        return "\(eaten) / \(number(targetG)) \(grams)"
     }
 }

@@ -48,6 +48,7 @@ actor WidgetSummaryRefresher {
     func refresh(
         today: LocalDiaryDate,
         fetch: @escaping @Sendable (LocalDiaryDate) async throws -> DiaryDaySnapshot,
+        fetchWeek: @escaping @Sendable (LocalDiaryDate) async throws -> [DiaryDaySummary],
         isCurrent: @escaping @Sendable () async -> Bool,
     ) async {
         token &+= 1
@@ -57,33 +58,18 @@ actor WidgetSummaryRefresher {
             return
         }
         inFlight?.cancel()
-        let reload = reload
-        let now = now
-        let log = log
-        let beginBackgroundTask = beginBackgroundTask
-        let isTokenCurrent: @Sendable (UInt64) async -> Bool = { [self] candidate in
-            await self.isTokenCurrent(candidate)
-        }
         let task = Task {
-            await Self.perform(
+            await perform(
                 today: today,
                 fetch: fetch,
+                fetchWeek: fetchWeek,
                 isCurrent: isCurrent,
                 token: operationToken,
-                isTokenCurrent: isTokenCurrent,
                 store: store,
-                reload: reload,
-                now: now,
-                log: log,
-                beginBackgroundTask: beginBackgroundTask,
             )
         }
         inFlight = task
         await task.value
-    }
-
-    private func isTokenCurrent(_ candidate: UInt64) -> Bool {
-        candidate == token
     }
 
     func clear() async {
@@ -99,42 +85,60 @@ actor WidgetSummaryRefresher {
         }
     }
 
-    static func perform(
+    private func perform(
         today: LocalDiaryDate,
         fetch: @escaping @Sendable (LocalDiaryDate) async throws -> DiaryDaySnapshot,
+        fetchWeek: @escaping @Sendable (LocalDiaryDate) async throws -> [DiaryDaySummary],
         isCurrent: @escaping @Sendable () async -> Bool,
-        token: UInt64,
-        isTokenCurrent: @escaping @Sendable (UInt64) async -> Bool,
+        token operationToken: UInt64,
         store: WidgetSummaryStore,
-        reload: @escaping @Sendable () -> Void,
-        now: @escaping @Sendable () -> Date,
-        log: @escaping @Sendable (String) -> Void,
-        beginBackgroundTask: @escaping @Sendable () async -> @Sendable () -> Void,
     ) async {
         let endBackgroundTask = await beginBackgroundTask()
         defer { endBackgroundTask() }
 
-        let snapshot: DiaryDaySnapshot
+        // `clear()` runs on this actor, so nothing may suspend between this check and a write.
+        func mayWrite() async -> Bool {
+            let isCurrent = await isCurrent()
+            return isCurrent && !Task.isCancelled && operationToken == token
+        }
+
+        func save(_ snapshot: DiaryDaySnapshot, pastDays: [WidgetDaySummary.Day]) {
+            if store.save(WidgetDaySummary(snapshot: snapshot, pastDays: pastDays, generatedAt: now())) {
+                reload()
+            }
+        }
+
         do {
-            snapshot = try await fetch(today)
+            async let pendingWeek = optionalWeek(today: today, fetchWeek: fetchWeek)
+            let snapshot = try await fetch(today)
+            guard await mayWrite() else { return }
+            // Today's numbers must not wait for the past days, which may be slow or fail.
+            save(snapshot, pastDays: store.load()?.knownDays ?? [])
+
+            guard let week = try await pendingWeek, await mayWrite() else { return }
+            save(snapshot, pastDays: week.map(WidgetDaySummary.Day.init))
         } catch {
             if isUnauthorizedDiaryError(error) {
-                guard !Task.isCancelled, await isTokenCurrent(token), await isCurrent(), !Task.isCancelled,
-                      await isTokenCurrent(token) else { return }
+                guard await mayWrite() else { return }
                 if store.clear() {
                     reload()
                 }
             } else if !isCancelledDiaryError(error) {
                 log("refresh failed: \(error)")
             }
-            return
         }
+    }
 
-        guard !Task.isCancelled, await isTokenCurrent(token), await isCurrent(), !Task.isCancelled,
-              await isTokenCurrent(token) else { return }
-        let summary = WidgetDaySummary(snapshot: snapshot, generatedAt: now())
-        if store.save(summary) {
-            reload()
+    /// Nil when only the past days failed.
+    private func optionalWeek(
+        today: LocalDiaryDate,
+        fetchWeek: @Sendable (LocalDiaryDate) async throws -> [DiaryDaySummary],
+    ) async throws -> [DiaryDaySummary]? {
+        do {
+            return try await fetchWeek(today)
+        } catch where !isUnauthorizedDiaryError(error) && !isCancelledDiaryError(error) {
+            log("past days not refreshed: \(error)")
+            return nil
         }
     }
 }

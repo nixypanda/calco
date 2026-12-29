@@ -104,6 +104,48 @@ final class WidgetDayLayoutTests {
         }
     }
 
+    @Test func daysCoverTheLastSevenEndingToday() throws {
+        let summary = WidgetDaySummary(
+            version: WidgetDaySummary.schemaVersion,
+            date: "2026-03-03",
+            generatedAt: WidgetTestSupport.fixedGeneratedAt,
+            eaten: canonicalEaten,
+            target: canonicalTarget,
+            pastDays: [
+                WidgetDaySummary.Day(date: "2026-02-24", kcal: 900),
+                WidgetDaySummary.Day(date: "2026-02-25", kcal: 1800),
+                WidgetDaySummary.Day(date: "2026-03-02", kcal: 2100),
+            ],
+        )
+        let locale = Locale(identifier: "en_US")
+        let layout = try #require(WidgetDayLayout.make(summary: summary, today: "2026-03-03", locale: locale))
+        #expect(layout.days.map(\.date) == [
+            "2026-02-25", "2026-02-26", "2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02", "2026-03-03",
+        ])
+        #expect(layout.days.map(\.kcal) == [1800, 0, 0, 0, 0, 2100, 1560])
+        #expect(layout.days.map(\.initial) == ["W", "T", "F", "S", "S", "M", "T"])
+        #expect(layout.days.map(\.isToday) == [false, false, false, false, false, false, true])
+
+        let nextDay = try #require(WidgetDayLayout.make(summary: summary, today: "2026-03-04", locale: locale))
+        #expect(nextDay.eatenKcal == 0)
+        #expect(nextDay.days.map(\.kcal) == [0, 0, 0, 0, 2100, 1560, 0], "yesterday keeps its own total")
+
+        let dayBefore = try #require(WidgetDayLayout.make(summary: summary, today: "2026-03-02", locale: locale))
+        #expect(dayBefore.days.last?.kcal == dayBefore.eatenKcal, "Ringo stands on today's bar")
+    }
+
+    @Test func skyFollowsCalories() throws {
+        let cases: [(kcal: Double, sky: WidgetSky)] = [
+            (0, .lagoon), (2200, .lagoon), (2600, .apricot), (3600, .dusk),
+        ]
+        for entry in cases {
+            let layout = try requireLayout(eaten: macros(entry.kcal, 0, 0, 0), target: canonicalTarget)
+            #expect(WidgetSky(layout: layout) == entry.sky, "\(entry.kcal)")
+        }
+        let noTarget = try requireLayout(eaten: macros(5000, 0, 0, 0), target: macros(0, 0, 0, 0))
+        #expect(WidgetSky(layout: noTarget) == .lagoon)
+    }
+
     @Test func typicalUnderGoal() throws {
         let layout = try requireLayout(eaten: canonicalEaten, target: canonicalTarget)
 

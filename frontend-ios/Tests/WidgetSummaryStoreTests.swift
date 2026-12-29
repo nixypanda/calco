@@ -38,6 +38,28 @@ final class WidgetSummaryStoreTests {
         #expect(store.load() == summary)
     }
 
+    @Test func snapshotSavedBeforePastDaysExistedStillLoads() throws {
+        var json = try #require(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(WidgetTestSupport.canonicalSummary()),
+        ) as? [String: Any])
+        json["pastDays"] = nil
+        try defaults.set(JSONSerialization.data(withJSONObject: json), forKey: WidgetSummaryStore.key)
+        #expect(store.load() == WidgetTestSupport.canonicalSummary())
+    }
+
+    @Test func changedPastDaysAreSaved() {
+        let summary = WidgetTestSupport.canonicalSummary()
+        #expect(store.save(summary))
+        #expect(store.save(WidgetDaySummary(
+            version: summary.version,
+            date: summary.date,
+            generatedAt: summary.generatedAt,
+            eaten: summary.eaten,
+            target: summary.target,
+            pastDays: [WidgetDaySummary.Day(date: "2026-12-02", kcal: 1900)],
+        )))
+    }
+
     @Test func saveNewReturnsTrue() {
         #expect(store.save(WidgetTestSupport.canonicalSummary()))
         #expect(store.load() != nil)

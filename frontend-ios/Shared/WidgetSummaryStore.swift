@@ -23,8 +23,8 @@ public struct WidgetSummaryStore: @unchecked Sendable {
     }
 
     /// Stores a sanitized copy of `summary` and returns true iff the stored
-    /// value changed. Change detection compares version, date, eaten and
-    /// target, ignoring `generatedAt`, so refreshing with a fresh timestamp
+    /// value changed. Change detection compares every field except
+    /// `generatedAt`, so refreshing with a fresh timestamp
     /// for the same totals does not rewrite the snapshot.
     public func save(_ summary: WidgetDaySummary) -> Bool {
         let sanitized = Self.sanitized(summary)
@@ -32,7 +32,8 @@ public struct WidgetSummaryStore: @unchecked Sendable {
            existing.version == sanitized.version,
            existing.date == sanitized.date,
            existing.eaten == sanitized.eaten,
-           existing.target == sanitized.target
+           existing.target == sanitized.target,
+           existing.pastDays == sanitized.pastDays
         {
             return false
         }
@@ -60,6 +61,7 @@ public struct WidgetSummaryStore: @unchecked Sendable {
             generatedAt: summary.generatedAt,
             eaten: sanitized(summary.eaten),
             target: sanitized(summary.target),
+            pastDays: summary.pastDays.map { .init(date: $0.date, kcal: clamped($0.kcal)) },
         )
     }
 

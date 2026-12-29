@@ -27,8 +27,8 @@ work is in [backend.md](backend.md), [frontend.md](frontend.md) and
   tracked nutrient on the details page.
 - **AI chat:** describe a meal, or send photos or a barcode, and get a card of
   proposed foods and logs. Nothing is saved until you save it.
-- **iOS widget:** calories, macros and Ringo for today, in small and medium. It
-  is push-only: an edit made on another device appears the next time the app
+- **iOS widget:** calories, macros and Ringo for today, in small and medium;
+  medium adds the calories of the last 7 days. It is push-only: an edit made on another device appears the next time the app
   is opened.
 - **Accounts:** several users, one admin, and personal API keys for scripts and
   MCP clients ([api-access.md](api-access.md)).

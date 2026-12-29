@@ -113,6 +113,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in day },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
 
@@ -123,6 +124,79 @@ final class WidgetSummaryRefresherTests {
         )
     }
 
+    @Test func failedWeekStillSavesTodayAndKeepsKnownDays() async {
+        let fixture = makeFixture()
+        defer { WidgetTestSupport.removeSuite(fixture.suite) }
+        let today = DiaryDeleteTestFixture.today
+        let yesterday = today.addingDays(-1)
+        let day = snapshot()
+        let week = [
+            DiaryDaySummary(date: yesterday, energyKcal: 1900, proteinG: 0, carbsG: 0, fatG: 0),
+            DiaryDaySummary(date: today, energyKcal: 1, proteinG: 0, carbsG: 0, fatG: 0),
+        ]
+        await fixture.refresher.refresh(
+            today: today, fetch: { _ in day }, fetchWeek: { _ in week }, isCurrent: { true },
+        )
+        let expected = [WidgetDaySummary.Day(date: yesterday.formatted, kcal: 1900)]
+        #expect(fixture.store.load()?.pastDays == expected, "today's total comes from the diary")
+
+        let later = snapshot(kcal: 2000)
+        await fixture.refresher.refresh(
+            today: today, fetch: { _ in later }, fetchWeek: { _ in throw DiaryServiceError.server("boom") },
+            isCurrent: { true },
+        )
+        #expect(fixture.store.load()?.eaten.kcal == 2000)
+        #expect(fixture.store.load()?.pastDays == expected)
+    }
+
+    @Test func todayIsSavedBeforeASlowWeekArrives() async {
+        let fixture = makeFixture()
+        defer { WidgetTestSupport.removeSuite(fixture.suite) }
+        let today = DiaryDeleteTestFixture.today
+        let yesterday = today.addingDays(-1)
+        let day = snapshot()
+        let (weekGate, openGate) = AsyncStream<Void>.makeStream()
+        let (saved, didSave) = AsyncStream<Void>.makeStream()
+        let refresher = WidgetSummaryRefresher(
+            store: fixture.store, reload: { didSave.yield() }, log: { _ in }, beginBackgroundTask: { {} },
+        )
+
+        let task = Task {
+            await refresher.refresh(
+                today: today,
+                fetch: { _ in day },
+                fetchWeek: { _ in
+                    for await _ in weekGate {
+                        break
+                    }
+                    return [DiaryDaySummary(date: yesterday, energyKcal: 1900, proteinG: 0, carbsG: 0, fatG: 0)]
+                },
+                isCurrent: { true },
+            )
+        }
+        for await _ in saved {
+            break
+        }
+        #expect(fixture.store.load()?.date == today.formatted)
+        #expect(fixture.store.load()?.pastDays == [])
+
+        openGate.yield()
+        await task.value
+        #expect(fixture.store.load()?.pastDays == [WidgetDaySummary.Day(date: yesterday.formatted, kcal: 1900)])
+    }
+
+    @Test func unauthorizedWeekClearsTheSnapshot() async {
+        let fixture = makeFixture()
+        defer { WidgetTestSupport.removeSuite(fixture.suite) }
+        let day = snapshot()
+        seed(fixture, day)
+        await fixture.refresher.refresh(
+            today: DiaryDeleteTestFixture.today, fetch: { _ in day },
+            fetchWeek: { _ in throw DiaryServiceError.unauthorized }, isCurrent: { true },
+        )
+        #expect(fixture.store.load() == nil)
+    }
+
     @Test func unchangedTotalsWithNewerNowDoNotReloadAndKeepStoredGeneratedAt() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
@@ -131,6 +205,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in day },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
         #expect(fixture.reloads.value == 1)
@@ -140,6 +215,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in sameTotals },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
 
@@ -155,6 +231,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in initialDay },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
         #expect(fixture.reloads.value == 1)
@@ -164,6 +241,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in changedDay },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
 
@@ -182,6 +260,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { current.value },
             )
         }
@@ -203,6 +282,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -212,6 +292,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -244,6 +325,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -253,6 +335,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -285,6 +368,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -315,6 +399,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in throw thrown },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
 
@@ -330,6 +415,7 @@ final class WidgetSummaryRefresherTests {
         await fixture.refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { _ in throw DiaryServiceError.unauthorized },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
 
@@ -348,6 +434,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in throw error },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
 
@@ -372,6 +459,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in throw thrown },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
 
@@ -403,6 +491,7 @@ final class WidgetSummaryRefresherTests {
         await refresher.refresh(
             today: DiaryDeleteTestFixture.today,
             fetch: { date in try await gate.fetch(date) },
+            fetchWeek: { _ in [] },
             isCurrent: { true },
         )
         await refresher.clear()
@@ -440,6 +529,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: history,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -462,6 +552,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in day },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
             #expect(fixture.backgroundBegins.value == 1)
@@ -474,6 +565,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in throw DiaryServiceError.server("boom") },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
             #expect(fixture.backgroundBegins.value == 1)
@@ -487,6 +579,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { _ in throw DiaryServiceError.unauthorized },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
             #expect(fixture.backgroundBegins.value == 1)
@@ -504,6 +597,7 @@ final class WidgetSummaryRefresherTests {
             await fixture.refresher.refresh(
                 today: DiaryDeleteTestFixture.today,
                 fetch: { date in try await gate.fetch(date) },
+                fetchWeek: { _ in [] },
                 isCurrent: { true },
             )
         }
@@ -526,6 +620,7 @@ final class WidgetSummaryRefresherTests {
         let client = WidgetSummaryClient.live(
             refresher: fixture.refresher,
             fetch: { _ in day },
+            fetchWeek: { _ in [] },
             isCurrentGeneration: { generation in
                 recordedGenerations.withValue { $0.append(generation) }
                 return generation == 42
@@ -537,12 +632,12 @@ final class WidgetSummaryRefresherTests {
             snapshot: day,
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
-        #expect(recordedGenerations.value == [42])
+        #expect(Set(recordedGenerations.value) == [42])
         #expect(fixture.store.load() == expected)
         #expect(fixture.reloads.value == 1)
 
         await client.refresh(DiaryDeleteTestFixture.today, 7)
-        #expect(recordedGenerations.value == [42, 7])
+        #expect(recordedGenerations.value.last == 7)
         #expect(fixture.store.load() == expected)
         #expect(fixture.reloads.value == 1)
 

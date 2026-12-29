@@ -12,8 +12,9 @@ final class WidgetSummaryTriggerTests {
         DiaryDeleteTestFixture.today
     }
 
+    /// The first day the medium widget no longer shows.
     private var historyDate: LocalDiaryDate {
-        DiaryDeleteTestFixture.history
+        DiaryDeleteTestFixture.today.addingDays(-7)
     }
 
     private var tomorrowDate: LocalDiaryDate {
@@ -119,6 +120,18 @@ final class WidgetSummaryTriggerTests {
         }
     }
 
+    @Test func diaryTabDeliveriesForAnyShownDayRefresh() async {
+        for offset in [-6, -1] {
+            let recorder = WidgetTestSupport.recorder()
+            let store = makeDiaryTabStore(recorder: recorder)
+
+            await store.send(.applyAuthoritativeMutation(delivery(logs: [todayDate.addingDays(offset)])))
+            await store.finish()
+
+            #expect(recorder.events.value == [.refresh(todayDate, generation)], "offset \(offset)")
+        }
+    }
+
     @Test func diaryTabOtherDateDeliveriesDoNotRefresh() async {
         for date in [historyDate, tomorrowDate] {
             let recorder = WidgetTestSupport.recorder()
@@ -180,14 +193,14 @@ final class WidgetSummaryTriggerTests {
     }
 
     @Test func diaryTabCopiedDelegateToTodayRefreshesAndToHistoryDoesNot() async {
-        do {
+        for destination in [todayDate, todayDate.addingDays(-6)] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeDiaryTabStore(recorder: recorder)
-            let log = WidgetTestSupport.foodLog(id: "copied", date: todayDate)
+            let log = WidgetTestSupport.foodLog(id: "copied", date: destination)
 
             await store.send(.diary(.delegate(.copied(
                 requestID: UUID(0),
-                destinationDate: todayDate,
+                destinationDate: destination,
                 destinationSlot: .breakfast,
                 sessionGeneration: generation,
                 logs: [log],

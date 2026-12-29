@@ -49,7 +49,8 @@ struct RingoView: View {
     let size: CGFloat
     private let ring: RingoRing
     private let ringoBody: RingoBody
-    private let tracksOpacity: Double
+    private let isMonochrome: Bool
+    private let track: Color?
     private let animated: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -61,14 +62,16 @@ struct RingoView: View {
         size: CGFloat,
         ring: RingoRing = .decorative,
         body: RingoBody = .normal,
-        tracksOpacity: Double = 1,
+        isMonochrome: Bool = false,
+        track: Color? = nil,
         animated: Bool = true,
     ) {
         self.pose = pose
         self.size = size
         self.ring = ring
         ringoBody = body
-        self.tracksOpacity = tracksOpacity
+        self.isMonochrome = isMonochrome
+        self.track = track
         self.animated = animated
     }
 
@@ -84,7 +87,8 @@ struct RingoView: View {
                         pose: pose,
                         ring: ring,
                         ringoBody: ringoBody,
-                        tracksOpacity: tracksOpacity,
+                        isMonochrome: isMonochrome,
+                        customTrack: track,
                         size: size,
                         colorScheme: colorScheme,
                         frame: RingoMotion.frame(
@@ -100,7 +104,8 @@ struct RingoView: View {
                     pose: pose,
                     ring: ring,
                     ringoBody: ringoBody,
-                    tracksOpacity: tracksOpacity,
+                    isMonochrome: isMonochrome,
+                    customTrack: track,
                     size: size,
                     colorScheme: colorScheme,
                     frame: RingoMotion.keyFrame(pose: pose),
@@ -132,7 +137,9 @@ private struct RingoCanvas: View {
     let pose: RingoPose
     let ring: RingoRing
     let ringoBody: RingoBody
-    let tracksOpacity: Double
+    /// Tinted and clear widgets keep only opacity, so a solid face would swallow the eyes and mouth.
+    let isMonochrome: Bool
+    let customTrack: Color?
     let size: CGFloat
     let colorScheme: ColorScheme
     let frame: RingoFrame
@@ -148,6 +155,7 @@ private struct RingoCanvas: View {
             figure
             if isNapping, RingoGeometry.showsLegs(size: size) {
                 RingoSoles()
+                    .opacity(secondaryOpacity)
             }
             RingoOverlayLayer(frame: frame, isNapping: isNapping, isAnimating: isAnimating)
         }
@@ -158,6 +166,10 @@ private struct RingoCanvas: View {
 
     private var isNapping: Bool {
         RingoGeometry.isNapping(pose)
+    }
+
+    private var secondaryOpacity: Double {
+        isMonochrome ? 0.5 : 1
     }
 
     private var ground: some View {
@@ -171,6 +183,7 @@ private struct RingoCanvas: View {
         ZStack(alignment: .topLeading) {
             if !isNapping, RingoGeometry.showsLegs(size: size) {
                 RingoLegs()
+                    .opacity(secondaryOpacity)
             }
             bodyGroup
         }
@@ -181,7 +194,7 @@ private struct RingoCanvas: View {
     }
 
     private var track: Color {
-        RingoPalette.track(for: colorScheme).opacity(tracksOpacity)
+        (customTrack ?? RingoPalette.track(for: colorScheme)).opacity(isMonochrome ? 0.25 : 1)
     }
 
     private var shell: some View {
@@ -195,18 +208,24 @@ private struct RingoCanvas: View {
                     scale: frame.ringScale,
                 )
                 RingoFace()
+                    .opacity(isMonochrome ? 0.2 : 1)
             }
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
     }
 
+    private var ink: Color {
+        isMonochrome ? .white : RingoPalette.ink
+    }
+
     private var features: some View {
         ZStack(alignment: .topLeading) {
-            RingoEyes(kind: pose.eyes)
+            RingoEyes(kind: pose.eyes, ink: ink)
                 .scaleEffect(x: 1, y: frame.eyeScaleY, anchor: RingoMetrics.eyesAnchor)
                 .offset(frame.eyeOffset)
             RingoCheeks(scale: isNapping ? RingoGeometry.napCheekScale : frame.cheekScale)
-            RingoMouth(kind: pose.mouth)
+                .opacity(isMonochrome ? 0 : 1)
+            RingoMouth(kind: pose.mouth, ink: ink)
                 .scaleEffect(
                     x: frame.mouthScale.width,
                     y: frame.mouthScale.height,
@@ -223,15 +242,18 @@ private struct RingoCanvas: View {
                              anchor: RingoMetrics.ringCenter)
             if pose == .hungry {
                 RingoBib()
+                    .opacity(secondaryOpacity)
             }
             features
                 .scaleEffect(isNapping ? RingoGeometry.napFeatureScale : 1, anchor: RingoMetrics.ringCenter)
                 .offset(y: RingoGeometry.featureLift(pose))
             if pose == .maintenance {
                 RingoHat()
+                    .opacity(secondaryOpacity)
             }
             if pose == .strong {
                 RingoHeadband()
+                    .opacity(secondaryOpacity)
             }
             if RingoGeometry.showsHands(size: size) {
                 RingoHand(
@@ -243,6 +265,7 @@ private struct RingoCanvas: View {
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
                 )
+                .opacity(secondaryOpacity)
                 RingoHand(
                     side: .right,
                     origin: pose.hands.right,
@@ -252,6 +275,7 @@ private struct RingoCanvas: View {
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
                 )
+                .opacity(secondaryOpacity)
             }
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
@@ -406,6 +430,7 @@ private struct RingoRingView: View {
 
 private struct RingoEyes: View {
     let kind: RingoEyeKind
+    let ink: Color
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -423,7 +448,7 @@ private struct RingoEyes: View {
     @ViewBuilder private func filledEye(x: CGFloat) -> some View {
         if kind == .open {
             Circle()
-                .fill(RingoPalette.ink)
+                .fill(ink)
                 .frame(width: 11.6, height: 11.6)
                 .position(x: x, y: 98)
             Circle()
@@ -432,7 +457,7 @@ private struct RingoEyes: View {
                 .position(x: x + 2, y: 95.9)
         } else {
             Circle()
-                .fill(RingoPalette.ink)
+                .fill(ink)
                 .frame(width: 11.6, height: 11.6)
                 .position(x: x, y: 95.5)
             Circle()
@@ -444,7 +469,7 @@ private struct RingoEyes: View {
 
     private var strokePath: some View {
         eyePath.stroke(
-            RingoPalette.ink,
+            ink,
             style: StrokeStyle(lineWidth: 3.12, lineCap: .round, lineJoin: .round),
         )
     }
@@ -497,6 +522,7 @@ private struct RingoCheeks: View {
 
 private struct RingoMouth: View {
     let kind: RingoMouthKind
+    let ink: Color
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -516,7 +542,7 @@ private struct RingoMouth: View {
                 chewMouth
             case .o:
                 Ellipse()
-                    .fill(RingoPalette.ink)
+                    .fill(ink)
                     .frame(width: 7.2, height: 9)
                     .position(x: 100, y: 117)
             }
@@ -526,7 +552,7 @@ private struct RingoMouth: View {
 
     private func stroke(_ path: Path) -> some View {
         path.stroke(
-            RingoPalette.ink,
+            ink,
             style: StrokeStyle(lineWidth: 3.15, lineCap: .round, lineJoin: .round),
         )
     }
@@ -534,9 +560,9 @@ private struct RingoMouth: View {
     private var bigMouth: some View {
         ZStack(alignment: .topLeading) {
             bigMouthPath
-                .stroke(RingoPalette.ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .stroke(ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
             bigMouthPath
-                .fill(RingoPalette.ink)
+                .fill(ink)
             Ellipse()
                 .fill(RingoPalette.cheek)
                 .frame(width: 8, height: 4.6)
@@ -548,9 +574,9 @@ private struct RingoMouth: View {
     private var chewMouth: some View {
         ZStack(alignment: .topLeading) {
             chewMouthPath
-                .stroke(RingoPalette.ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .stroke(ink, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
             chewMouthPath
-                .fill(RingoPalette.ink)
+                .fill(ink)
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
     }

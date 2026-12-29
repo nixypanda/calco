@@ -372,7 +372,9 @@ public struct DiaryTab {
                     at: 0,
                 )
             }
-            guard delivery.affectedDates.contains(today) else { return .concatenate(effects) }
+            guard delivery.affectedDates.contains(where: { Self.isOnWidget($0, today: today) }) else {
+                return .concatenate(effects)
+            }
             return .merge(
                 .concatenate(effects),
                 .run { _ in await client.refresh(today, generation) },
@@ -420,7 +422,7 @@ public struct DiaryTab {
 
         case let .diary(.delegate(.copied(_, destinationDate, _, sessionGeneration, _))):
             guard sessionGeneration == state.sessionGeneration, !expired,
-                  destinationDate == state.today
+                  Self.isOnWidget(destinationDate, today: state.today)
             else { return .none }
             let today = state.today
             let generation = state.sessionGeneration
@@ -430,6 +432,11 @@ public struct DiaryTab {
         case .diary, .path, .sheet, .delegate:
             return .none
         }
+    }
+
+    /// The medium widget shows the last 7 days.
+    private static func isOnWidget(_ date: LocalDiaryDate, today: LocalDiaryDate) -> Bool {
+        date <= today && date >= today.addingDays(-6)
     }
 
     private static func openFoodSearch(date: LocalDiaryDate, mealSlot: MealSlot?, in state: inout State) {

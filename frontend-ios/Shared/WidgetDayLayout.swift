@@ -30,8 +30,17 @@ public struct WidgetDayLayout: Equatable, Sendable {
         }
     }
 
+    public struct Day: Equatable, Sendable {
+        public let date: String
+        public let initial: String
+        public let kcal: Double
+        public let isToday: Bool
+    }
+
     public let status: Status
     public let stats: [Stat]
+    /// The last 7 days, oldest first, ending today.
+    public let days: [Day]
     public let eatenKcal: Double
     public let targetKcal: Double
     /// Eaten over target kcal, capped to `0...1`; `0` when there is no target.
@@ -40,18 +49,24 @@ public struct WidgetDayLayout: Equatable, Sendable {
     public init(
         status: Status,
         stats: [Stat],
+        days: [Day] = [],
         eatenKcal: Double,
         targetKcal: Double,
         kcalProgress: Double,
     ) {
         self.status = status
         self.stats = stats
+        self.days = days
         self.eatenKcal = eatenKcal
         self.targetKcal = targetKcal
         self.kcalProgress = kcalProgress
     }
 
-    public static func make(summary: WidgetDaySummary?, today: String) -> WidgetDayLayout? {
+    public static func make(
+        summary: WidgetDaySummary?,
+        today: String,
+        locale: Locale = .current,
+    ) -> WidgetDayLayout? {
         guard let summary, summary.version == WidgetDaySummary.schemaVersion else { return nil }
 
         let isToday = summary.date == today
@@ -78,10 +93,38 @@ public struct WidgetDayLayout: Equatable, Sendable {
         return WidgetDayLayout(
             status: status,
             stats: stats,
+            days: days(known: summary.knownDays, endingOn: today, eatenToday: eatenKcal, locale: locale),
             eatenKcal: eatenKcal,
             targetKcal: targetKcal,
             kcalProgress: progress(eaten: eatenKcal, target: targetKcal),
         )
+    }
+
+    /// `eatenToday` also wins over a known total, so today's bar matches the headline when
+    /// the date moved back since saving, as it can when travelling west.
+    private static func days(
+        known: [WidgetDaySummary.Day],
+        endingOn today: String,
+        eatenToday: Double,
+        locale: Locale,
+    ) -> [Day] {
+        var calendar = Calendar.gregorian(in: .gmt)
+        calendar.locale = locale
+        let parts = today.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3,
+              let end = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        else { return [] }
+        let kcal = Dictionary(known.map { ($0.date, clamped($0.kcal)) }, uniquingKeysWith: { $1 })
+        return (-6 ... 0).compactMap { calendar.date(byAdding: .day, value: $0, to: end) }.map { day in
+            let date = WidgetTimeline.dayString(day, timeZone: .gmt)
+            let weekday = calendar.component(.weekday, from: day)
+            return Day(
+                date: date,
+                initial: calendar.veryShortStandaloneWeekdaySymbols[weekday - 1],
+                kcal: date == today ? eatenToday : kcal[date] ?? 0,
+                isToday: date == today,
+            )
+        }
     }
 
     private static func stat(macro: WidgetMacro, eatenG: Double, targetG: Double) -> Stat {

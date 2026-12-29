@@ -7157,6 +7157,16 @@
         }
       }
     },
+    "widget.daySummary.signedOutTitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No data yet"
+          }
+        }
+      }
+    },
     "widget.daySummary.signedOut" : {
       "localizations" : {
         "en" : {
@@ -7203,6 +7213,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ calories"
+          }
+        }
+      }
+    },
+    "widget.daySummary.a11y.lastSevenDays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 7 days %@ kcal"
           }
         }
       }

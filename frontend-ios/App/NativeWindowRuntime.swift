@@ -99,6 +99,9 @@ final class NativeWindowRuntime: ObservableObject {
                 $0.widgetSummaryClient = WidgetSummaryClient.live(
                     refresher: WidgetSummaryRefresher.shared,
                     fetch: { date in try await diaryService.fetchDiary(for: date) },
+                    fetchWeek: { today in
+                        try await diaryService.logSummaries(from: today.addingDays(-6), to: today)
+                    },
                     isCurrentGeneration: { generation in
                         await MainActor.run { isCurrentGeneration(generation) }
                     },

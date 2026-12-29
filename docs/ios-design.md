@@ -180,55 +180,53 @@ The four roles are shared. In CalCo:
 
 ## Widgets
 
-- One Home Screen widget (`frontend-ios/Widget/`) in two sizes. Ringo is the
-  progress display: his ring is three macro arcs (fat, protein, carbs,
-  clockwise from the top) with the real fractions. The small widget
-  (`systemSmall`) draws edge to edge: the eaten calories with the status line
-  ("N left" or "N over") under them, eaten grams per macro down the left, and a
-  calorie bar along the bottom that Ringo stands on, at 104 of 170. He shrinks
-  as he widens, to stay clear of the macro column. The bar fills towards the
-  target, then stays full in the over colour. Signed out, he is 90. The medium widget
-  (`systemMedium`) puts the calories eyebrow, eaten number, status line and one
-  12 pt calorie bar on the left, Ringo at 92 on the right, and one labelled row
-  per macro (colour dot, P/C/F, eaten/target grams) on the far right. Neither
-  widget has a calorie ring or a per-macro progress bar. Over goal, the status text
-  uses the apricot over text (never red) and says "kcal over", so meaning is
-  not carried by colour alone.
+- One Home Screen widget (`frontend-ios/Widget/`) in two sizes, both drawn edge
+  to edge. Ringo is the progress display: his ring is three macro arcs (fat,
+  protein, carbs, clockwise from the top) with the real fractions. The eaten
+  calories, with the status line ("N left" or "N over") under them, lead both.
+- **Small** (`systemSmall`): eaten grams per macro down the left, and a calorie
+  bar along the bottom that Ringo stands on, at 104 of 170. He shrinks as he
+  widens, to stay clear of the macros. The bar fills towards the target, then
+  stays full in the over colour.
+- **Medium** (`systemMedium`): the eaten grams in a row under the status, and
+  the last 7 days' calories as bars, with Ringo standing on today
+  (ringo-spec §2). The bars share one colour: over days aren't marked.
+- The sky behind follows his mood (`WidgetSky`): lagoon up to and on target,
+  apricot over it, dusk when he is `stuffed`, and the plate when signed out. The
+  status text stays neutral on it and says "kcal over", so meaning is not
+  carried by colour alone.
 - Ringo's mood in the diary and both widgets comes from
   `CalorieStatus.ringoPose` (ringo-spec §6): `hungry` under 50% of calories,
   from 50% to target `strong` when protein is met and `eating` otherwise, all for
   today only.
-- Exception: the small widget labels macros by colour dot only, in the fixed
+- Exception: the widget labels macros by colour dot only, in the fixed
   order protein, carbs, fat. In tinted and clear modes, which flatten colour,
-  P/C/F letters replace the dots. The VoiceOver label names every macro in full
-  in both sizes.
-- Medium macro rows all reserve the width of "888 / 888 g", so every amount has
-  the same text size and the numbers line up.
-- `contentMarginsDisabled()` applies to both sizes; `DaySummaryContent` adds
-  the system margins back everywhere except the small summary.
+  P/C/F letters replace the dots. The VoiceOver label names every macro in full.
 - Calories are not a macro colour: they use the level ramp, or the apricot over
   fill.
-- Use the family `plate` background (`containerBackground(FamilyPalette.plate,
-  for: .widget)`, the same stage as Ringo, dark in dark mode), mark the eaten number and the
-  calorie-bar fill `widgetAccentable()` for tinted and clear modes, and expose
+- Mark the eaten number and the bar fills `widgetAccentable()` for tinted and
+  clear modes, and expose
   the widget as one VoiceOver element with a single label covering calories and
   each macro.
 
 ### Widget data
 
 - The app writes `WidgetDaySummary` JSON to App Group `UserDefaults` under
-  `widget.daySummary.v1`: totals and targets, never food names. The widget only
+  `widget.daySummary.v1`: today's totals and targets and the calories of the 6
+  days before, never food names. The widget only
   reads it, so edits made elsewhere show up the next time the app runs.
 - **The snapshot is deleted whenever the app stops being signed in** (sign-out,
   expiry, account switch), so it never shows another account's data.
 - The app refreshes it on sign-in or restore, on returning to the foreground,
-  when the day changes, after any change to today's logs, and after saving a goal
+  when the day changes, after any change to logs of the last 7 days, and after saving a goal
   that applies today. A background task lets a running refresh finish.
 - `WidgetSummaryRefresher` is one actor per process. A new refresh cancels the
   last one, and a result from an old session is dropped. A failure keeps the
-  old snapshot, except `401`, which clears it.
-- The timeline reloads at midnight. A snapshot from another day shows as an
-  empty new day.
+  old snapshot, except `401`, which clears it. Today is
+  saved first, with the past days already known, and again when they arrive. A
+  launch clears the snapshot, so if they fail then, medium shows only today.
+- The timeline reloads at midnight. A snapshot from another day shows an
+  empty today, with that day among the bars.
 
 ## Design review
 

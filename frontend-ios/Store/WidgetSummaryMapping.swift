@@ -1,7 +1,7 @@
 import Foundation
 
 extension WidgetDaySummary {
-    init(snapshot: DiaryDaySnapshot, generatedAt: Date) {
+    init(snapshot: DiaryDaySnapshot, pastDays: [Day] = [], generatedAt: Date) {
         func sanitizedAmount(_ value: Double) -> Double {
             value.isFinite && value > 0 ? value : 0
         }
@@ -24,6 +24,13 @@ extension WidgetDaySummary {
             generatedAt: generatedAt,
             eaten: eaten,
             target: target,
+            pastDays: pastDays.filter { $0.date < snapshot.date.formatted },
         )
+    }
+}
+
+extension WidgetDaySummary.Day {
+    init(_ summary: DiaryDaySummary) {
+        self.init(date: summary.date.formatted, kcal: NSDecimalNumber(decimal: summary.energyKcal).doubleValue)
     }
 }

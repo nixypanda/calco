@@ -48,6 +48,7 @@ struct DaySummaryProvider: TimelineProvider {
 
     private func sampleEntry(isPlaceholder: Bool) -> DaySummaryEntry {
         let nowDate = now()
+        let calendar = Calendar.gregorian(in: timeZone)
         let todayString = WidgetTimeline.dayString(nowDate, timeZone: timeZone)
         let summary = WidgetDaySummary(
             version: WidgetDaySummary.schemaVersion,
@@ -55,6 +56,10 @@ struct DaySummaryProvider: TimelineProvider {
             generatedAt: nowDate,
             eaten: WidgetDaySummary.Macros(kcal: 1560, proteinG: 92, carbsG: 150, fatG: 48),
             target: WidgetDaySummary.Macros(kcal: 2200, proteinG: 140, carbsG: 250, fatG: 70),
+            pastDays: zip(1 ... 6, [2040.0, 1980, 2350, 1720, 2100, 1850]).map { offset, kcal in
+                let day = calendar.date(byAdding: .day, value: -offset, to: nowDate) ?? nowDate
+                return WidgetDaySummary.Day(date: WidgetTimeline.dayString(day, timeZone: timeZone), kcal: kcal)
+            },
         )
         return DaySummaryEntry(
             date: nowDate,
