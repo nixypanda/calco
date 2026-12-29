@@ -1,347 +1,269 @@
 #!/usr/bin/env node
 
-// Capture the light/dark screenshots used by README.md.
-//
-// Run `just dev` first, then `just screenshots`. This uses the Chrome
-// DevTools Protocol directly instead of adding a browser automation dependency.
-// Set CHROME to override Chrome/Chromium discovery and CALCO_URL to capture
-// from a different frontend address.
+// Capture the README screenshots; run through `just screenshots`. --web or --ios
+// retakes only that side. The AI chat shots need the provider in CALCO_CONFIG_FILE.
 
-import { once } from "node:events";
-import { promises as fs, realpathSync } from "node:fs";
-import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
+import { delay, evaluate, typeIntoInput } from "./lib/cdp.mjs";
 import {
-  capture,
-  clickButton,
-  connectToPage,
-  delay,
-  evaluate,
-  injectStaticStyles,
-  launchChrome,
-  navigate,
-  normalizeBaseUrl,
-  setViewport,
-  trackApiRequests,
-  typeIntoInput,
-  waitForLoad,
-  waitForText,
-} from "./lib/cdp.mjs";
+  captureIos,
+  captureWeb,
+  clickNamed,
+  DemoApi,
+  freePort,
+  localDate,
+  parsePlatforms,
+  TIME_ZONE,
+  waitForContent,
+  withDemo,
+} from "./lib/readme-shots.mjs";
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(SCRIPT_DIR, "../..");
-const OUTPUT_ROOT = path.join(REPO_ROOT, "docs/images/readme");
-const BASE_URL = normalizeBaseUrl(process.env.CALCO_URL ?? "http://localhost:1234");
-const THEMES = ["light", "dark"];
-const DEMO_DATE = process.env.CALCO_SCREENSHOT_DATE ?? "2026-10-27";
-const PHONE_WIDTH = 390;
-const PHONE_HEIGHT = 844;
-const DESKTOP_WIDTH = 1600;
-const DESKTOP_HEIGHT = 1000;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const OUTPUT = path.join(REPO_ROOT, "docs/images/readme");
+const TODAY = localDate();
+const CHAT_PROMPT = "I had two boiled eggs and a banana for breakfast";
 
-let chrome = null;
-let chromeProfile = null;
-let cdp = null;
+// Per 100 g: kcal, protein, carbs, fat, fibre, sugar, saturated fat, sodium (mg).
+const FOODS = {
+  oats: ["Rolled oats", 379, 13.2, 67.7, 6.5, 10.1, 1, 1.1, 6],
+  yogurt: ["Greek yogurt, plain", 97, 9, 4, 5, 0, 4, 2.4, 35],
+  blueberries: ["Blueberries", 57, 0.7, 14.5, 0.3, 2.4, 10, 0, 1],
+  chicken: ["Chicken breast, grilled", 165, 31, 0, 3.6, 0, 0, 1, 74],
+  thigh: ["Chicken thigh, roasted", 209, 26, 0, 10.9, 0, 0, 3, 88],
+  soup: ["Chicken noodle soup", 36, 2.5, 4.2, 1, 0.4, 0.5, 0.3, 343],
+  tikka: ["Chicken tikka", 148, 23.5, 3.1, 4.4, 0.7, 1.8, 1.4, 390],
+  drumstick: ["Chicken drumstick, roasted", 172, 28.3, 0, 5.7, 0, 0, 1.5, 95],
+  chickenSalad: ["Chicken salad", 190, 14, 4.6, 12.7, 0.7, 2.1, 2.3, 310],
+  rice: ["Basmati rice, cooked", 130, 2.7, 28.2, 0.3, 0.4, 0.1, 0.1, 1],
+  broccoli: ["Broccoli, steamed", 35, 2.4, 7.2, 0.4, 3.3, 1.4, 0.1, 41],
+  oil: ["Olive oil", 884, 0, 0, 100, 0, 0, 13.8, 2],
+  apple: ["Apple", 52, 0.3, 13.8, 0.2, 2.4, 10.4, 0, 1],
+  almonds: ["Almonds", 579, 21.2, 21.6, 49.9, 12.5, 4.4, 3.8, 1],
+  egg: ["Egg, boiled", 155, 12.6, 1.1, 10.6, 0, 1.1, 3.3, 124],
+  banana: ["Banana", 89, 1.1, 22.8, 0.3, 2.6, 12.2, 0.1, 1],
+};
+const NUTRIENT_CODES = [
+  "ENERGY_KCAL",
+  "PROTEIN_G",
+  "CARBS_G",
+  "FAT_G",
+  "FIBER_G",
+  "SUGAR_G",
+  "SATURATED_FAT_G",
+  "SODIUM_MG",
+];
 
 async function main() {
-  try {
-    await ensureServerRunning();
-    chromeProfile = await fs.mkdtemp(path.join(os.tmpdir(), "calco-readme-shots-"));
-    chrome = await launchChrome(chromeProfile);
-    cdp = await connectToPage(chrome.port);
-    await cdp.send("Page.enable");
-    await cdp.send("Runtime.enable");
-    await cdp.send("Network.enable");
-    const network = trackApiRequests(cdp);
-    await navigate(cdp, BASE_URL, network);
+  const platforms = parsePlatforms(process.argv.slice(2));
+  await withDemo(async ({ directory, start }) => {
+    const databaseUrl = `sqlite://${path.join(directory, "calco.db")}`;
+    execFileSync("just", ["migrate-backend"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, DATABASE_URL: databaseUrl },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    const backendUrl = await startServer(start, "just", ["dev-backend"], "/api/health", (port) => ({
+      cwd: REPO_ROOT,
+      env: { DATABASE_URL: databaseUrl, APP_HOST: "127.0.0.1", APP_PORT: String(port) },
+    }));
+    const api = new DemoApi(backendUrl);
+    const demo = await seed(api);
 
-    let foodId = null;
-    let mealId = null;
-
-    for (const theme of THEMES) {
-      await evaluate(cdp, `localStorage.setItem("themeMode", ${JSON.stringify(theme)})`);
-      await evaluate(cdp, "location.reload()");
-      await waitForLoad(cdp);
-      await delay(500);
-      await login(cdp, network, "me", "mepass123");
-
-      if (!foodId) {
-        foodId = await fetchFirstProductId(cdp, "chicken");
-        mealId = await fetchFirstMealId(cdp);
-      }
-
-      const mobileShots = [
-        {
-          name: "mobile-diary",
-          path: `/home?date=${encodeURIComponent(DEMO_DATE)}`,
-          waitFor: "CALORIES",
-        },
-        {
-          name: "mobile-food-search",
-          path: `/search?date=${encodeURIComponent(DEMO_DATE)}&meal_slot=breakfast`,
-          waitFor: "All",
-          searchQuery: "chicken",
-          searchWaitFor: "Chicken",
-        },
-        {
-          name: "mobile-food-nutrition",
-          path: `/foods/${encodeURIComponent(foodId)}?date=${encodeURIComponent(DEMO_DATE)}&meal_slot=breakfast`,
-          waitFor: "Portion",
-        },
-        {
-          name: "mobile-meal-builder",
-          path: mealId ? `/meals/${encodeURIComponent(mealId)}` : "/meals/new",
-          waitFor: mealId ? "Meal" : "Create Meal",
-        },
-        {
-          name: "mobile-custom-food",
-          path: "/foods/custom/new",
-          waitFor: "Create Food",
-        },
-      ];
-
-      const desktopShots = [
-        {
-          name: "desktop-diary-search",
-          path: `/search?date=${encodeURIComponent(DEMO_DATE)}&meal_slot=breakfast`,
-          waitFor: "All",
-          searchQuery: "chicken",
-          searchWaitFor: "Chicken",
-        },
-        {
-          name: "desktop-food-detail",
-          path: `/foods/${encodeURIComponent(foodId)}?date=${encodeURIComponent(DEMO_DATE)}&meal_slot=breakfast`,
-          waitFor: "Portion",
-        },
-      ];
-
-      for (const shot of mobileShots) {
-        await captureMobileShot(cdp, network, shot, theme);
-      }
-      for (const shot of desktopShots) {
-        await captureDesktopShot(cdp, network, shot, theme);
-      }
+    if (platforms.web) {
+      const webUrl = await startServer(start, "npm", ["run", "dev"], "/", (port) => ({
+        args: ["--", "--host", "127.0.0.1", "--port", String(port)],
+        cwd: path.join(REPO_ROOT, "frontend-web"),
+        env: { API_TARGET: backendUrl },
+      }));
+      await captureWeb({
+        baseUrl: webUrl,
+        cookie: api.cookie,
+        shots: webShots(demo),
+        output: OUTPUT,
+      });
     }
-
-    console.log(`\nScreenshots written to ${path.relative(REPO_ROOT, OUTPUT_ROOT)}/`);
-  } finally {
-    await cleanup();
-  }
+    if (platforms.ios) {
+      await captureIos({
+        iosDirectory: path.join(REPO_ROOT, "frontend-ios"),
+        app: "CalCo",
+        test: "CalCoUITests/CalCoReadmeUITests/testReadmeTour",
+        environment: {
+          CALCO_README_BASE_URL: backendUrl,
+          CALCO_README_SESSION: api.sessionToken,
+          CALCO_README_FOOD_ID: demo.chicken,
+          CALCO_README_MEAL_ID: demo.meal,
+          CALCO_README_CUSTOM_FOOD_ID: demo.granola,
+          CALCO_README_CHAT_PROMPT: CHAT_PROMPT,
+        },
+        output: OUTPUT,
+      });
+    }
+  });
 }
 
-async function login(client, network, username, password) {
-  await navigate(client, `${BASE_URL}/login`, network);
-  await delay(300);
-  const ok = await evaluate(
-    client,
-    `fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ username: ${JSON.stringify(username)}, password: ${JSON.stringify(password)} })
-    }).then((response) => response.ok).catch(() => false)`,
-    true,
+async function startServer(start, command, args, readyPath, options) {
+  const port = await freePort();
+  const { args: extra = [], ...rest } = options(port);
+  const url = `http://127.0.0.1:${port}`;
+  await start(command, [...args, ...extra], { ...rest, url: `${url}${readyPath}` });
+  return url;
+}
+
+async function seed(api) {
+  const admin = { username: "admin", password: "readme-demo-admin" };
+  await api.send("POST", "/api/auth/bootstrap/admin", admin);
+  await api.send("POST", "/api/auth/login", admin);
+  await importFoods(api);
+  const user = { username: "maya", password: "readme-demo-maya" };
+  await api.send("POST", "/api/admin/users", {
+    username: user.username,
+    display_name: "Maya",
+    initial_password: user.password,
+  });
+  await api.send("POST", "/api/auth/login", user);
+
+  const ids = {};
+  for (const [key, [name]] of Object.entries(FOODS)) {
+    const query = encodeURIComponent(name);
+    const { items } = await api.send("GET", `/api/foods/search?q=${query}&scope=all`);
+    ids[key] = items.find((item) => item.name === name).id;
+  }
+  await api.send("PUT", "/api/goal", {
+    local_date: TODAY,
+    device_timezone: TIME_ZONE,
+    calorie_target: "2000",
+    protein_target_g: "120",
+    carbs_target_g: "245",
+    fat_target_g: "60",
+  });
+  const granola = await api.send("POST", "/api/foods/custom", {
+    name: "Homemade granola",
+    brand: "Maya's kitchen",
+    categories: ["Breakfast"],
+    default_quantity: "45",
+    default_unit: "g",
+    nutrients: nutrientRows([452, 11, 54, 21, 7.5, 16, 3.2, 28]).map(([code, amount]) => ({
+      code,
+      amount_per_100g: String(amount),
+    })),
+    servings: [{ unit: "serving", grams_per_unit: "45" }],
+  });
+  const component = (key, amount) => ({
+    item: { type: "product", id: ids[key] },
+    quantity: { amount: String(amount), unit: "g" },
+  });
+  const meal = await api.send("POST", "/api/meals", {
+    name: "Chicken rice bowl",
+    notes: "Two lunches. Pack the rice separately.",
+    total_quantity: null,
+    components: [component("chicken", 300), component("rice", 360), component("broccoli", 180)],
+  });
+
+  const log = (daysAgo, slot, key, amount) => ({
+    log_date: localDate(daysAgo),
+    meal_slot: slot,
+    device_timezone: TIME_ZONE,
+    ...component(key, amount),
+  });
+  const items = [
+    log(0, "breakfast", "oats", 60),
+    log(0, "breakfast", "yogurt", 150),
+    log(0, "breakfast", "blueberries", 80),
+    log(0, "lunch", "chicken", 150),
+    log(0, "lunch", "rice", 180),
+    log(0, "lunch", "broccoli", 90),
+    log(0, "lunch", "oil", 10),
+    log(0, "snack", "apple", 180),
+    log(0, "snack", "almonds", 20),
+    log(1, "dinner", "tikka", 200),
+    log(1, "dinner", "rice", 200),
+  ];
+  for (const item of items) await api.send("POST", "/api/logs", item);
+  return { chicken: ids.chicken, meal: meal.id, granola: granola.id };
+}
+
+async function importFoods(api) {
+  const source = "USDA";
+  const foods = Object.entries(FOODS);
+  const rows = (perFood) => ({ rows: foods.flatMap(perFood) });
+  const job = await api.send("POST", "/api/imports", { source });
+  await api.send(
+    "POST",
+    `/api/imports/${job.id}/foods`,
+    rows(([key, [name]]) => [{ source, source_id: key, name }]),
   );
-  if (!ok) throw new Error(`Login failed for ${username}.`);
-  await evaluate(client, "location.reload()");
-  await waitForLoad(client);
+  await api.send(
+    "POST",
+    `/api/imports/${job.id}/nutrients`,
+    rows(([key, [, ...amounts]]) =>
+      nutrientRows(amounts).map(([code, amount]) => ({
+        source,
+        source_id: key,
+        nutrient_code: code,
+        amount_per_100g: String(amount),
+      })),
+    ),
+  );
+  await api.send("POST", `/api/imports/${job.id}/commit`);
+}
+
+function nutrientRows(amounts) {
+  return amounts.map((amount, index) => [NUTRIENT_CODES[index], amount]);
+}
+
+function webShots({ chicken, meal, granola }) {
+  const slot = `date=${TODAY}&meal_slot=lunch`;
+  const searchChicken = async (page) => {
+    await clickNamed(page, "All");
+    await typeIntoInput(page, "chicken");
+    await waitForContent(page, "Chicken tikka");
+    await delay(400);
+  };
+  return [
+    { name: "web-diary", path: `/home?date=${TODAY}`, waitFor: "Rolled oats" },
+    {
+      name: "web-food-search",
+      path: `/search?${slot}`,
+      waitFor: "All",
+      prepare: searchChicken,
+    },
+    { name: "web-food-nutrition", path: `/foods/${chicken}?${slot}`, waitFor: "Chicken breast" },
+    { name: "web-meal-builder", path: `/meals/${meal}/edit`, waitFor: "Broccoli" },
+    { name: "web-custom-food", path: `/foods/custom/${granola}/edit`, waitFor: "Homemade granola" },
+    { name: "web-ai-chat", path: "/ai", waitFor: "What did you eat?", prepare: askAssistant },
+    {
+      name: "desktop-diary-search",
+      path: `/search?${slot}`,
+      waitFor: "Rolled oats",
+      desktop: true,
+      prepare: searchChicken,
+    },
+    {
+      name: "desktop-food-detail",
+      path: `/foods/${chicken}?${slot}`,
+      waitFor: "Chicken breast",
+      desktop: true,
+    },
+  ];
+}
+
+async function askAssistant(page) {
+  await evaluate(
+    page,
+    `(() => {
+      const input = document.querySelector("textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")
+        .set.call(input, ${JSON.stringify(CHAT_PROMPT)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`,
+  );
+  await delay(300);
+  await clickNamed(page, "Send");
+  await waitForContent(page, "Save ", 120_000);
   await delay(500);
 }
 
-async function fetchFirstProductId(client, query) {
-  const value = await evaluate(
-    client,
-    `(async () => {
-      const response = await fetch("/api/foods/search?q=${encodeURIComponent(query)}&scope=all", { credentials: "include" });
-      const data = await response.json();
-      return Array.isArray(data.items) && data.items.length ? data.items[0].id : null;
-    })()`,
-    true,
-  );
-  if (!value) throw new Error(`No product found for query "${query}".`);
-  return value;
-}
-
-async function fetchFirstMealId(client) {
-  const value = await evaluate(
-    client,
-    `(async () => {
-      const response = await fetch("/api/meals", { credentials: "include" });
-      const data = await response.json();
-      return Array.isArray(data.items) && data.items.length ? data.items[0].id : null;
-    })()`,
-    true,
-  );
-  return value;
-}
-
-async function captureMobileShot(client, network, shot, theme) {
-  await setViewport(client, PHONE_WIDTH, PHONE_HEIGHT);
-  await navigate(client, `${BASE_URL}${shot.path}`, network);
-  await waitForText(client, shot.waitFor);
-  await network.waitForIdle();
-
-  if (shot.searchQuery) {
-    await clickButton(client, "All");
-    await typeIntoInput(client, shot.searchQuery);
-    await waitForText(client, shot.searchWaitFor);
-    await network.waitForIdle();
-    await delay(400);
-  }
-
-  await removeDevChrome(client);
-  await scrollToTop(client);
-  await injectStaticStyles(client);
-  await delay(250);
-
-  const image = await capture(client);
-  await writeImage(
-    path.join(OUTPUT_ROOT, theme, `${shot.name}.png`),
-    image,
-    PHONE_WIDTH,
-    PHONE_HEIGHT,
-  );
-}
-
-async function captureDesktopShot(client, network, shot, theme) {
-  await setViewport(client, DESKTOP_WIDTH, DESKTOP_HEIGHT);
-  await navigate(client, `${BASE_URL}${shot.path}`, network);
-  await waitForText(client, shot.waitFor);
-  await network.waitForIdle();
-
-  if (shot.searchQuery) {
-    await clickButton(client, "All");
-    await typeIntoInput(client, shot.searchQuery);
-    await waitForText(client, shot.searchWaitFor);
-    await network.waitForIdle();
-    await delay(400);
-  }
-
-  await removeDevChrome(client);
-  await scrollToTop(client);
-  await injectStaticStyles(client);
-  await delay(250);
-
-  const image = await capture(client);
-  await writeImage(
-    path.join(OUTPUT_ROOT, theme, `${shot.name}.png`),
-    image,
-    DESKTOP_WIDTH,
-    DESKTOP_HEIGHT,
-  );
-}
-
-function parseArgs(values) {
-  const parsed = new Map();
-  for (const value of values) {
-    const [key, ...rest] = value.split("=");
-    parsed.set(key, rest.join("="));
-  }
-  return parsed;
-}
-
-async function ensureServerRunning() {
-  const deadline = Date.now() + 10_000;
-  let lastError = null;
-
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${BASE_URL}/`);
-      if (response.ok) return;
-      lastError = new Error(`HTTP ${response.status}`);
-    } catch (error) {
-      lastError = error;
-    }
-    await delay(200);
-  }
-
-  throw new Error(
-    `Could not reach ${BASE_URL}. Start the app with \`just dev\` first.` +
-      (lastError ? ` (${lastError.message})` : ""),
-  );
-}
-
-async function removeDevChrome(client) {
-  await evaluate(
-    client,
-    `(() => {
-      document.querySelectorAll("vite-error-overlay").forEach((element) => element.remove());
-      document
-        .querySelectorAll('body > div[style*="bottom: 2em"]')
-        .forEach((element) => element.remove());
-      return true;
-    })()`,
-  );
-  await delay(200);
-}
-
-async function scrollToTop(client) {
-  await evaluate(
-    client,
-    `(() => {
-      window.scrollTo(0, 0);
-      document.querySelectorAll(".ui-workspace-pane").forEach((element) => {
-        element.scrollTop = 0;
-      });
-      return true;
-    })()`,
-  );
-}
-
-async function writeImage(filePath, image, expectedWidth, expectedHeight) {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, image);
-  const { width, height } = pngSize(image);
-  if (width !== expectedWidth || height !== expectedHeight) {
-    throw new Error(
-      `${filePath} is ${width}x${height}; expected ${expectedWidth}x${expectedHeight}.`,
-    );
-  }
-  console.log(
-    `${path.relative(REPO_ROOT, filePath)} (${width}x${height}, ${Math.round(image.length / 1024)} KiB)`,
-  );
-}
-
-function pngSize(buffer) {
-  if (buffer.toString("ascii", 1, 4) !== "PNG") {
-    throw new Error("Screenshot is not a PNG.");
-  }
-  return {
-    width: buffer.readUInt32BE(16),
-    height: buffer.readUInt32BE(20),
-  };
-}
-
-async function cleanup() {
-  if (cdp) {
-    try {
-      cdp.close();
-    } catch {
-      // Ignore close errors.
-    }
-  }
-
-  if (chrome) {
-    chrome.child.kill("SIGTERM");
-    await Promise.race([once(chrome.child, "exit").catch(() => {}), delay(2_000)]);
-  }
-
-  if (chromeProfile) {
-    await fs.rm(chromeProfile, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-function isDirectRun() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
-  } catch {
-    return import.meta.url === pathToFileURL(process.argv[1]).href;
-  }
-}
-
-if (isDirectRun()) {
-  await main();
-}
+await main();

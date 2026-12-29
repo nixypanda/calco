@@ -210,9 +210,9 @@ i18n2elm:
         cp .cache/i18n-to-elm/i18n2elm .cache/i18n2elm/
     fi
 
-# Capture the README light/dark screenshots (run `just dev` first).
-screenshots:
-    node docs/scripts/capture-readme-screenshots.mjs
+# Retake the README screenshots (--web or --ios for one side only).
+screenshots *ARGS:
+    node docs/scripts/capture-readme-screenshots.mjs {{ARGS}}
 
 # Check skeleton layout stability (run `just dev` first; Phone/report-only by
 # default). Set CALCO_* credentials and pass flags through, e.g.

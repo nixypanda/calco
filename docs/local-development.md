@@ -101,18 +101,20 @@ These don't start the backend; run `just dev-backend` first. More in the
 
 ## README screenshots
 
-The feature screenshots in `docs/images/readme/` are generated from the local
-development database. Start the app with `just dev`, then run:
-
 ```bash
-just screenshots
+just screenshots          # web and iOS
+just screenshots --web    # or --ios
 ```
 
-The capture script drives Chrome through the DevTools protocol, captures the
-same states in light and dark mode, and writes them to `light/` and `dark/`
-subdirectories. It expects Chrome or Chromium; set `CHROME=/path/to/chrome` if
-it cannot find one. Use `CALCO_URL` to capture from a different frontend
-address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
+The command starts its own backend and web server on free ports, with a temporary
+database and made-up demo data, so your dev database and simulators are not
+touched. The iOS side runs `CalCoReadmeUITests` on a temporary iPhone 13 mini
+simulator; its first build takes several minutes. Web and iOS images have the
+same size, in `light/` and `dark/` folders under `docs/images/readme/`.
+
+It needs Chrome or Chromium (`CHROME=/path/to/chrome` if it isn't found), Xcode,
+and a working AI provider for the chat shots. That provider is the one in
+`CALCO_CONFIG_FILE`, as for `just dev-backend`.
 
 ## Internationalization
 

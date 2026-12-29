@@ -6,12 +6,17 @@ The app is intentionally simple: search or create foods, log what was eaten, sna
 
 ## Mobile Showcase
 
-The screenshots use the local development database and switch between light and
-dark with the page theme.
+The same screens in the web app on a phone and in the native iOS app, with the
+same demo account. The screenshots follow your light or dark theme.
 
-| Daily diary and macro progress | Catalog search | Quantity-aware nutrition and logging | Reusable meal builder | Custom food creation |
-| :---: | :---: | :---: | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/mobile-diary.png"><img alt="CalCo mobile diary showing daily calorie and macro progress" src="docs/images/readme/light/mobile-diary.png" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/mobile-food-search.png"><img alt="CalCo mobile food catalog search results" src="docs/images/readme/light/mobile-food-search.png" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/mobile-food-nutrition.png"><img alt="CalCo mobile food logging form with calculated nutrition" src="docs/images/readme/light/mobile-food-nutrition.png" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/mobile-meal-builder.png"><img alt="CalCo mobile reusable meal builder" src="docs/images/readme/light/mobile-meal-builder.png" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/mobile-custom-food.png"><img alt="CalCo mobile custom food creation form" src="docs/images/readme/light/mobile-custom-food.png" width="240"></picture> |
+| Screen | Web | iOS |
+| :--- | :---: | :---: |
+| **Diary and macro progress** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-diary.png"><img alt="CalCo web app on a phone: the diary with the day's calories and macros" src="docs/images/readme/light/web-diary.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-diary.png"><img alt="CalCo iOS app: the diary with the day's calories and macros" src="docs/images/readme/light/ios-diary.png" width="260"></picture> |
+| **Food search** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-food-search.png"><img alt="CalCo web app on a phone: search results for chicken" src="docs/images/readme/light/web-food-search.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-food-search.png"><img alt="CalCo iOS app: search results for chicken" src="docs/images/readme/light/ios-food-search.png" width="260"></picture> |
+| **Nutrition and logging** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-food-nutrition.png"><img alt="CalCo web app on a phone: logging 150 g of chicken with its nutrition" src="docs/images/readme/light/web-food-nutrition.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-food-nutrition.png"><img alt="CalCo iOS app: logging 150 g of chicken with its nutrition" src="docs/images/readme/light/ios-food-nutrition.png" width="260"></picture> |
+| **Meal builder** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-meal-builder.png"><img alt="CalCo web app on a phone: editing a reusable meal" src="docs/images/readme/light/web-meal-builder.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-meal-builder.png"><img alt="CalCo iOS app: editing a reusable meal" src="docs/images/readme/light/ios-meal-builder.png" width="260"></picture> |
+| **Custom foods** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-custom-food.png"><img alt="CalCo web app on a phone: editing a custom food" src="docs/images/readme/light/web-custom-food.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-custom-food.png"><img alt="CalCo iOS app: editing a custom food" src="docs/images/readme/light/ios-custom-food.png" width="260"></picture> |
+| **AI chat** | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/web-ai-chat.png"><img alt="CalCo web app on a phone: the assistant proposing breakfast entries to save" src="docs/images/readme/light/web-ai-chat.png" width="260"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/ios-ai-chat.png"><img alt="CalCo iOS app: the assistant proposing breakfast entries to save" src="docs/images/readme/light/ios-ai-chat.png" width="260"></picture> |
 
 ## Desktop Showcase
 
@@ -21,14 +26,14 @@ food keeps the diary in view.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/desktop-diary-search.png">
-    <img alt="CalCo desktop workspace showing the daily diary and food search side by side" src="docs/images/readme/light/desktop-diary-search.png" width="1200">
+    <img alt="CalCo on a desktop browser: the diary and food search side by side" src="docs/images/readme/light/desktop-diary-search.png" width="1200">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/dark/desktop-food-detail.png">
-    <img alt="CalCo desktop workspace showing the daily diary and a food detail side by side" src="docs/images/readme/light/desktop-food-detail.png" width="1200">
+    <img alt="CalCo on a desktop browser: the diary and a food side by side" src="docs/images/readme/light/desktop-food-detail.png" width="1200">
   </picture>
 </p>
 
