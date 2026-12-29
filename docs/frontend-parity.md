@@ -9,7 +9,8 @@ multi-window, server selection, Keychain credential prefill, restore-failed
 screen, swipe day pager, pull-to-refresh, neighbour-day prefetch; web URL
 routing/back-forward and the version update banner.
 
-Audited at `80c0ac88`; line numbers may have moved. Paths are relative to `frontend-web/src/` (web) and `frontend-ios/` (iOS). Delete an item when it lands.
+Audited at `80c0ac88` (2026-12-18), so line numbers have moved. Check an item
+against the code before starting it. Paths are relative to `frontend-web/src/` (web) and `frontend-ios/` (iOS). Delete an item when it lands.
 
 ## Priority gaps
 
@@ -31,8 +32,7 @@ Audited at `80c0ac88`; line numbers may have moved. Paths are relative to `front
 - [ ] "Move to" another meal slot from the row
   (iOS: `Component/Diary/DiaryRowActions.swift`).
 - [ ] "Copy to today" from the row, with an idempotency key
-  (iOS: `Store/DiaryRowActionsClient.swift:53-75`). Reconcile with
-  `docs/features.md`, which says duplication is not planned.
+  (iOS: `Store/DiaryRowActionsClient.swift:53-75`).
 
 ### 3. iOS: theme and language preferences
 
@@ -65,14 +65,12 @@ Audited at `80c0ac88`; line numbers may have moved. Paths are relative to `front
 - [ ] Nutrition details: date header with previous/next day controls. Reducer
   actions already exist (`Page/NutritionDetails.swift:76-77,132-157`); no UI.
   Web: `Page/NutritionDetails.elm:208-259`.
-- [ ] Food log entry editor: live recalculated nutrient card and product
-  categories (web: `Page/FoodLog/Entry.elm:603-634,662-693`). iOS edits from
-  the diary row snapshot and does not fetch the product.
+- [ ] Food log entry editor: product categories (web: `Page/FoodLog/Entry.elm`).
 - [ ] Meal edit: nutrition preview via `GET /api/meals/{id}/nutrients`
   (web: `Page/Meal/Edit.elm:186-203,519-522`; iOS
   `Component/Meal/MealForm.swift` has none).
-- [ ] Food detail: render categories (model has them,
-  `Data/FoodDetail.swift:56-79`; `Page/Food/FoodShow.swift` ignores them).
+- [ ] Food log form: render categories (`Data/FoodDetail.swift` has them;
+  `Page/FoodLog/FoodLogCreate.swift` ignores them).
 - [ ] Search: `category:` / `-category:` operator completion
   (web: `Data/Search.elm:164-204`, `View/Search.elm:51-186`).
 - [ ] Search result rows: macro dot, kcal and barcode metadata
@@ -90,7 +88,7 @@ Audited at `80c0ac88`; line numbers may have moved. Paths are relative to `front
 ### Missing on web
 
 - [ ] Food detail: servings table (unit = grams per unit)
-  (iOS: `Page/Food/FoodShow.swift:32-44`).
+  (iOS: `Page/FoodLog/FoodLogCreate.swift:835-849`).
 - [ ] "Log latest" slot copy: review sheet (source, destination, items) before
   confirming (iOS: `Page/Diary/DiaryDay.swift:2108-2168`).
 - [ ] Idempotency keys on log creation and handling of uncertain outcomes

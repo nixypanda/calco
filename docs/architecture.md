@@ -25,7 +25,7 @@ auth       (no deps)
 catalog    (no deps; the shared kernel)
 journal    -> catalog; auth only through the HTTP extractors
 import     -> catalog
-assistant  -> catalog (read-only vocabulary)
+assistant  -> catalog, journal (reads only)
 ```
 
 Inside `journal`:

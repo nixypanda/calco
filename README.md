@@ -51,6 +51,7 @@ Implemented:
 - Meal/recipe CRUD and meal logging
 - Responsive web frontend with configurable diary meal slots
 - Native iOS/iPadOS client
+- AI chat that proposes foods and logs from text, photos and barcodes; you save them
 - Personal API keys and an MCP endpoint for scripts and tools
 - CLI import pipeline for USDA SR Legacy, Open Food Facts India, IFCT 2017, and INDB 2024 data
 

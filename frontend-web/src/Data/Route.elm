@@ -120,7 +120,7 @@ dateQuery =
 
 {-| Canonical route for shell navigation. Every contextual variant collapses to
 the landing route of its destination, so date and meal-slot context cannot
-change which bottom-nav or drawer item is current.
+change which navigation item is current.
 -}
 primaryRoute : Route -> Route
 primaryRoute route =

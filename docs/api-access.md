@@ -50,7 +50,7 @@ keys in v1.
 
 Create keys from a signed-in browser session:
 
-1. Open **Settings** from the bottom navigation or drawer, choose **API keys**,
+1. Open **Settings** from the bottom navigation (phone) or the profile menu, choose **API keys**,
    or navigate directly to `/settings/api-keys`, then choose **Create API key**.
 2. Choose a name, scope, and expiry on `/settings/api-keys/new`. 
 3. Copy the secret from the non-dismissible reveal dialog immediately. Choose
@@ -147,7 +147,7 @@ Available tools:
 | `search_foods` | `query` (up to 256 characters), optional `scope` (`all`, `custom`, or `history`) | `read` or `read_write` | Search the shared food catalog using the same scope rules as `/api/foods/search`. |
 | `get_food` | `food_id` | `read` or `read_write` | Read a food's details, nutrients per 100 g, servings, and allowed units. |
 | `list_custom_foods` | none | `read` or `read_write` | List every custom food in the shared catalog, with nutrients per 100 g, servings, and allowed units. |
-| `create_custom_food` | `name`, optional `brand`, optional `categories`, optional `default_quantity` and `default_unit` (send both or neither), `nutrients`, `servings` | `read_write` only | Create a custom food owned by the caller and return its full detail. |
+| `create_custom_food` | `name`, optional `brand`, optional `categories`, optional `default_quantity` and `default_unit` (send both or neither), `nutrients`, `servings`, optional `source_url`, optional `barcode` (4 to 24 digits) | `read_write` only | Create a custom food owned by the caller and return its full detail. |
 | `update_custom_food` | `food_id`, plus the same replacement fields as `create_custom_food` | `read_write` only | Replace one of the caller's custom foods and return its full detail. |
 | `delete_custom_food` | `food_id` | `read_write` only | Delete one of the caller's custom foods, removing it from the catalog; returns `{"deleted": true}`. |
 

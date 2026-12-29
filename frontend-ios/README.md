@@ -55,11 +55,6 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
   -configuration Debug -destination 'generic/platform=iOS Simulator' build
 
-# E2E / Test build (isolated backend: http://127.0.0.1:3002)
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
-  -project frontend-ios/CalCo.xcodeproj -scheme CalCo-E2E \
-  -configuration Test -destination 'generic/platform=iOS Simulator' build
-
 # Unit tests (derived data: frontend-ios/build/unit-tests)
 just test-frontend-ios
 just test-frontend-ios --only-testing MealsTests   # one suite; repeatable
@@ -92,7 +87,7 @@ and account type.
 
 Signed builds use automatic signing and `xcodebuild -exportArchive`, so the
 Xcode account must be able to create or download the provisioning profile. iOS
-apps are packaged as `.ipa`; `.ipk` is not an iOS app format. Use `--dry-run`
+apps are packaged as `.ipa`. Use `--dry-run`
 (or `CALCO_IOS_IPA_DRY_RUN=1`) to inspect the archive and export commands
 without running them.
 

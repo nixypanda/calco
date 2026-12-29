@@ -17,37 +17,18 @@ Native tests are in [frontend-ios/README.md](../frontend-ios/README.md#tests).
 
 ## Backend
 
-Suites cover each entity end to end over HTTP:
+Suites in `backend/tests/suites/` cover each entity end to end over HTTP; the
+names say what they cover. Less obvious:
 
-```text
-tests/suites/product_lifecycle.rs   custom-food CRUD + search + auth required
-tests/suites/ad_hoc_log_lifecycle.rs
-                                    ad-hoc (non-catalog) food logs
-tests/suites/api_key_lifecycle.rs   personal API key management + bearer auth
-tests/suites/chat_http.rs           AI chat turns, cards, photos and edits
-tests/suites/nutrition_details_lifecycle.rs
-                                    per-day nutrient details
-tests/suites/search_lifecycle.rs    search hydration, category filters, scopes,
-                                    soft-deleted/blank rows, category counts,
-                                    HTTP category limit
-tests/suites/product_repo.rs        external upsert + search-summary hydration
-tests/suites/auth_lifecycle.rs      bootstrap, login, sessions + admin user management
-tests/suites/diary_lifecycle.rs     food log CRUD, list ordering,
-                                    recent/latest/last-used wire shape
-tests/suites/diary_prefs_lifecycle.rs
-                                    per-user enabled meal-slot preferences
-tests/suites/goal_lifecycle.rs      goal defaults + save/overwrite flow
-tests/suites/meal_lifecycle.rs      meal CRUD + /meals/{id}/nutrients
-tests/suites/cross_entity.rs        product -> meal -> log -> summary wiring
-tests/suites/import_lifecycle.rs    admin import flow + error path
-tests/suites/mcp_lifecycle.rs       stateless MCP transport, bearer auth,
-                                    scope-based tool discovery and write
-                                    gating, host/origin/CORS, transport limits,
-                                    JSON-RPC vs tool error envelopes
-tests/suites/mcp_tools.rs           every MCP tool end-to-end with REST parity:
-                                    read tools, food-log and custom-food
-                                    roundtrips, owner isolation
-```
+- `cross_entity`: product → meal → log → summary.
+- `product_repo`: external upsert and search-summary hydration.
+- `mcp_lifecycle`: transport, auth, scopes and limits. `mcp_tools`: every tool,
+  checked against its REST twin.
+- `db_seams`: every insert supplies its own ids and timestamps. A new column
+  default fails it until you add it to the list on purpose.
+- `http_concurrency`: races over the real router, with the production pool
+  settings instead of the `#[sqlx::test]` ones.
+- `json_dedup`: which import-error payloads count as the same.
 
 `backend/tests/common/mod.rs` has `app(pool)`, `bootstrap_admin`,
 `create_user_session` and JSON helpers. `common/mcp.rs` adds an `McpRequest`
@@ -88,7 +69,7 @@ create log, update log, API-key create, ad-hoc log, chat request.
 
 Helpers in `tests/Support/`: `Fuzz` (generators), `Fixtures` (dates, API errors,
 messages) and `Story` (`runSteps`, `step`, `bind`, `finish`, `ignoreCmd`,
-`modelFromUpdate`). Page-specific builders stay beside their page.
+`modelFromUpdate`), `Color` and `ErrorState`. Page-specific builders stay beside their page.
 
 ### Allowed exceptions
 

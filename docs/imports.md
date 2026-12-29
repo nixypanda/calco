@@ -11,20 +11,10 @@ The import system has three parts:
 - Backend import API for staging, validating, committing, and inspecting import
   jobs.
 
-## Directory Map
-
-| Path | Purpose |
-| --- | --- |
-| `tools/importers/data-sources/` | Converts public food datasets such as USDA, IFCT, INDB, and Open Food Facts into normalized catalog import rows. |
-| `skills/import-myfitnesspal/` | Instructions and scripts with which an AI agent imports a user's MyFitnessPal diary through user-facing APIs. |
-
 Operational tooling should stay CLI-oriented and reproducible, use existing
 CalCo APIs over direct database writes, and keep application behavior in
 `backend/` or `frontend-web/`. Do not commit raw personal exports, downloaded
 source archives, generated caches, or local scratch outputs.
-
-Use `data-sources/` when the source is a public catalog that should become
-global searchable food data. Use the skill when the source is one user's diary.
 
 ## Backend Flow (Data Sources Pipeline)
 
@@ -293,15 +283,12 @@ specific importer directory so paths and package roots match the local project.
 
 ### End-To-End Pipeline Test
 
-`tools/importers/tests/test_import_pipeline.py` is the large integration test
-for both importers. It creates throwaway SQLite database files under temporary
-directories, boots the backend against each, runs the real catalog and
-MyFitnessPal CLIs on committed fixtures, and asserts that the import is
-idempotent, that two fresh databases end up with identical logical state and
-canonical review decisions, and that snapshots and reviews match the committed
-golden baseline in `tools/importers/tests/golden/`.
-`tools/importers/tests/test_tooling_hygiene.py` runs alongside it as static
-checks on importer SQL and conversions.
+`tools/importers/tests/test_import_pipeline.py` boots the backend on throwaway
+SQLite files, runs the real catalog CLI on committed fixtures, and asserts that
+the import is idempotent, that two fresh databases end up identical, and that the
+result matches the golden snapshot in `tools/importers/tests/golden/`.
+`test_tooling_hygiene.py` runs alongside it as static checks on importer SQL and
+conversions. The MyFitnessPal skill has its own tests (below).
 
 Prerequisites: the Rust toolchain and the project dev shell so `sqlx`, `cargo`,
 `python3`, and `uv` are on `PATH`; no database service is required.
@@ -311,8 +298,7 @@ nix develop
 just test-importers-e2e
 ```
 
-The throwaway SQLite files (including any `-wal`/`-shm` files) live under
-temporary directories and are removed afterward; `data/calco.db` is never used.
+`data/calco.db` is never used.
 
 ## MyFitnessPal Import Skill
 

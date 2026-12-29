@@ -14,7 +14,8 @@ backend/src/
                # infra/{open_food_facts.rs, db/}, api/{http,mcp,shared}.rs
   journal/     # api/http.rs, plus meal/, food_log/, goals/, guidance/, diary_prefs/
   import/      # domain.rs, app.rs, infra/db.rs, api/http.rs
-  assistant/   # domain.rs, app/, infra/{admission,catalog,diary,images,llm/}, api/
+  assistant/   # domain.rs, app/, api/,
+               # infra/{admission,catalog,diary,fact_extractor,images,tavily}.rs, infra/llm/
   mcp/         # transport only
 ```
 
