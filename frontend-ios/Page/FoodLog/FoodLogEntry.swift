@@ -138,7 +138,6 @@ public struct FoodLogEntry {
                 food: food,
                 amount: amount,
                 unit: unit,
-                isEdited: hasUnsavedChanges,
             )
         }
 

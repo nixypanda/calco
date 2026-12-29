@@ -58,14 +58,18 @@ tests =
                 \_ ->
                     mealLoaded
                         |> expectCalories (Just "400")
-            , test "any edit shows the current food's totals, which is what gets saved" <|
+            , test "the saved totals stay until the quantity changes, as on the server" <|
                 \_ ->
                     Expect.all
                         [ \_ -> foodLoaded |> expectCalories (Just "120")
                         , \_ ->
                             foodLoaded
                                 |> step (FoodLogEntry.FormMsg (FoodLogForm.NotesChanged "Late"))
-                                |> expectCalories (Just "50")
+                                |> expectCalories (Just "120")
+                        , \_ ->
+                            foodLoaded
+                                |> step (FoodLogEntry.FormMsg (FoodLogForm.AmountChanged "4"))
+                                |> expectCalories (Just "100")
                         ]
                         ()
             , test "a unit the saved totals cannot be converted to hides them" <|

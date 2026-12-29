@@ -250,16 +250,17 @@ func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) ->
 }
 
 /// Nutrition for an edited log, or `nil` when it can't be known for this
-/// quantity. An unedited log keeps the saved figures. Any edit, even to the
-/// notes, makes the server recalculate from the food's current nutrition.
+/// quantity. The server keeps the saved figures until the quantity changes, then
+/// recalculates from the food's current nutrition.
 func makeEditedLogNutrition(
     saved: (quantity: NutritionQuantity, nutrients: [NutrientAmountValue]),
     food: FoodDetail?,
     amount: String,
     unit: String,
-    isEdited: Bool,
 ) -> [NutrientAmount]? {
-    if isEdited, let food {
+    let isSameQuantity = unit == saved.quantity.unit
+        && positiveAmount(amount) == positiveAmount(saved.quantity.amount)
+    if !isSameQuantity, let food {
         return makeNutritionPreview(for: food, amount: amount, unit: unit)
     }
     guard let savedAmount = positiveAmount(saved.quantity.amount),

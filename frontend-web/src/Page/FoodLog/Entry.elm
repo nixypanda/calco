@@ -28,6 +28,7 @@ import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
+import Lib.Number as Number
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.Common as UiCommon
@@ -710,8 +711,9 @@ formHasChanges log form =
 
 
 {-| Nothing when the form's quantity cannot be related to any known totals, so
-that totals for another quantity are never shown as current. Any edit, even to
-the notes, makes the server recalculate from the food's current nutrition.
+that totals for another quantity are never shown as current. The server keeps the
+saved totals until the quantity changes, then recalculates from the food's current
+nutrition.
 -}
 nutrientsForDisplay :
     LoadedItem
@@ -727,8 +729,15 @@ nutrientsForDisplay item log form =
         scaledSaved : Maybe (List Nutrition.NutrientAmount)
         scaledSaved =
             Nutrition.scaledSnapshotForQuantity log.quantity currentQuantity log.nutrients
+
+        isSameQuantity : Bool
+        isSameQuantity =
+            (form.unit == log.quantity.unit)
+                && (String.toFloat (Number.normalizeDecimalSeparator form.amount)
+                        == String.toFloat log.quantity.amount
+                   )
     in
-    if not (formHasChanges log form) then
+    if isSameQuantity then
         Just log.nutrients
 
     else

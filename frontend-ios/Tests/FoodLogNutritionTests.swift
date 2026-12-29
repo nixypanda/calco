@@ -19,13 +19,13 @@ final class FoodLogNutritionTests {
     private func energy(food: FoodDetail?, amount: String, unit: String) -> Double? {
         makeEditedLogNutrition(
             saved: saved, food: food, amount: amount, unit: unit,
-            isEdited: amount != saved.quantity.amount || unit != saved.quantity.unit,
         )?.first.flatMap { Double($0.amount) }
     }
 
     @Test func editedLogNutritionFollowsTheQuantity() {
         let cases: [(name: String, food: FoodDetail?, amount: String, unit: String, expected: Double?)] = [
             ("untouched keeps the saved figures", food, "150", "g", 300),
+            ("the same amount spelled differently keeps them", food, "150.0", "g", 300),
             ("changed amount uses the current food", food, "200", "g", 200),
             ("serving unit uses its weight", food, "3", "bowl", 150),
             ("kilograms convert", food, "1", "kg", 1000),
@@ -127,7 +127,7 @@ final class FoodLogNutritionTests {
         #expect(store.state.amount == "150")
         #expect(store.state.nutritionPreview?.first?.amount == "300.0")
         await store.send(.notesChanged("Late")) { $0.notes = "Late" }
-        #expect(store.state.nutritionPreview?.first?.amount == "150.0")
+        #expect(store.state.nutritionPreview?.first?.amount == "300.0")
         await store.send(.notesChanged("")) { $0.notes = "" }
         await store.send(.amountChanged("50")) { $0.amount = "50" }
         #expect(store.state.nutritionPreview?.first?.amount == "50.0")
