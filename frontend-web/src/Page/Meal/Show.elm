@@ -68,6 +68,7 @@ type alias LoadedModel =
 type OutMsg
     = NoOp
     | RequestInitialData String
+    | RequestMealFromList String
     | RequestProductDetail String
     | RequestNutrientPreview String String String
     | RequestDeleteMeal String
@@ -180,7 +181,11 @@ update msg model =
                         ( Loaded loaded, Cmd.none, requestProductNames (uniqueProductIds meal) )
 
                     Err error ->
-                        failure error model
+                        if Client.isMissingComponents error then
+                            ( model, Cmd.none, RequestMealFromList incomingId )
+
+                        else
+                            failure error model
 
         ProductDetailLoaded productId result ->
             case model of

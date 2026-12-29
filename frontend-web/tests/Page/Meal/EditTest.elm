@@ -91,6 +91,24 @@ tests =
                         , title = "Page not found"
                         , retry = MealEdit.RetryClicked
                         }
+        , test "a meal with a deleted food is read from the list instead" <|
+            \_ ->
+                MealEdit.init "meal-1"
+                    |> Story.start
+                    |> step
+                        (MealEdit.MealLoaded "meal-1"
+                            (Err (Client.BadStatus 404 "missing_components" "Paneer not found"))
+                        )
+                    |> finish
+                        (\( model, outMsg ) ->
+                            Expect.all
+                                [ \_ -> MealEdit.isBusy model |> Expect.equal True
+                                , \_ ->
+                                    outMsg
+                                        |> Expect.equal (MealEdit.RequestMealFromList "meal-1")
+                                ]
+                                ()
+                        )
         , test "an item changed elsewhere keeps the draft and offers a reload" <|
             \_ ->
                 editedMeal

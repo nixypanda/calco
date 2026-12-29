@@ -51,6 +51,9 @@ hiInTranslations tid =
         TidApiErrorInvalidUsername ->
             "64 अक्षरों तक का, बिना स्पेस वाला उपयोगकर्ता नाम चुनें।"
 
+        TidApiErrorMissingComponents ->
+            "इस भोजन का एक खाद्य पदार्थ हटा दिया गया है। उसे बदलने या निकालने के लिए भोजन संपादित करें।"
+
         TidApiErrorNetwork ->
             "सर्वर तक पहुँच नहीं सका। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
 

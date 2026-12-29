@@ -7,6 +7,7 @@ module Api.Client exposing
     , get
     , getWithTimeout
     , isConflict
+    , isMissingComponents
     , isUnauthorized
     , messageText
     , post
@@ -202,6 +203,18 @@ isConflict error =
             False
 
 
+{-| A meal can't be read on its own once one of its foods is deleted.
+-}
+isMissingComponents : ApiError -> Bool
+isMissingComponents error =
+    case error of
+        BadStatus 404 "missing_components" _ ->
+            True
+
+        _ ->
+            False
+
+
 {-| For a slot that shows either a request failure or a sentence the page wrote
 itself. The failure stays structured so the view can render it in the user's
 language.
@@ -239,6 +252,9 @@ displayError language error =
 
             else if isConflict error then
                 I18n.t language TidApiErrorConflict
+
+            else if isMissingComponents error then
+                I18n.t language TidApiErrorMissingComponents
 
             else
                 -- Auth sends its code as the message, so those are worded here. Other

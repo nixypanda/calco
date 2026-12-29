@@ -10,6 +10,7 @@ module Api.Meals exposing
     , createMeal
     , deleteMeal
     , getMeal
+    , getMealFromList
     , getMealNutrients
     , listMeals
     , updateMeal
@@ -80,6 +81,21 @@ listMeals toMsg =
 getMeal : String -> (Result Client.ApiError Meal -> msg) -> Cmd msg
 getMeal id toMsg =
     Client.get (Builder.absolute [ "api", "meals", id ] []) mealDecoder toMsg
+
+
+{-| The list still includes a meal whose food was deleted, just without its nutrition.
+-}
+getMealFromList : String -> (Result Client.ApiError Meal -> msg) -> Cmd msg
+getMealFromList id toMsg =
+    let
+        findMeal : MealListResponse -> Result Client.ApiError Meal
+        findMeal response =
+            response.items
+                |> List.filter (\meal -> meal.id == id)
+                |> List.head
+                |> Result.fromMaybe (Client.BadStatus 404 "not_found" "meal not found")
+    in
+    listMeals (Result.andThen findMeal >> toMsg)
 
 
 createMeal : CreateMealRequest -> (Result Client.ApiError Meal -> msg) -> Cmd msg

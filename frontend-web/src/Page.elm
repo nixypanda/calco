@@ -3750,6 +3750,11 @@ applyMealEditOutMsg _ outMsg =
             , NoOutMsg
             )
 
+        MealEdit.RequestMealFromList mealId ->
+            ( Api.Meals.getMealFromList mealId (GotMealEditMsg << MealEdit.MealLoaded mealId)
+            , NoOutMsg
+            )
+
         MealEdit.RequestUpdateMeal mealId request ->
             ( Api.Meals.updateMeal mealId request (GotMealEditMsg << MealEdit.SaveCompleted)
             , NoOutMsg
@@ -3816,6 +3821,11 @@ applyMealDetailOutMsg _ outMsg =
                 , Api.Meals.getMealNutrients { mealId = mealId, amount = "100", unit = defaultCode }
                     (GotMealDetailMsg << MealShow.NutrientPreviewLoaded mealId)
                 ]
+            , NoOutMsg
+            )
+
+        MealShow.RequestMealFromList mealId ->
+            ( Api.Meals.getMealFromList mealId (GotMealDetailMsg << MealShow.MealLoaded mealId)
             , NoOutMsg
             )
 

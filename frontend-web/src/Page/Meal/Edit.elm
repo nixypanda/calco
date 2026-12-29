@@ -62,6 +62,7 @@ type OutMsg
     = NoOp
     | FormOutMsg Common.FormFieldOutMsg
     | RequestMeal String
+    | RequestMealFromList String
     | RequestUpdateMeal String UpdateMealRequest
     | Navigate Route
     | SessionExpired
@@ -167,29 +168,33 @@ update msg model =
                         ( Editing loaded, Cmd.none, requestFirstProductName meal )
 
                     Err error ->
-                        Client.failure
-                            { noOp = NoOp
-                            , sessionExpired = SessionExpired
-                            , applyError =
-                                \_ current ->
-                                    case current of
-                                        LoadingEdit loading ->
-                                            EditLoadFailed
-                                                { mealId = loading.mealId
-                                                , error = error
-                                                }
+                        if Client.isMissingComponents error then
+                            ( model, Cmd.none, RequestMealFromList incomingId )
 
-                                        Editing loaded ->
-                                            EditLoadFailed
-                                                { mealId = loaded.mealId
-                                                , error = error
-                                                }
+                        else
+                            Client.failure
+                                { noOp = NoOp
+                                , sessionExpired = SessionExpired
+                                , applyError =
+                                    \_ current ->
+                                        case current of
+                                            LoadingEdit loading ->
+                                                EditLoadFailed
+                                                    { mealId = loading.mealId
+                                                    , error = error
+                                                    }
 
-                                        EditLoadFailed _ ->
-                                            current
-                            }
-                            error
-                            model
+                                            Editing loaded ->
+                                                EditLoadFailed
+                                                    { mealId = loaded.mealId
+                                                    , error = error
+                                                    }
+
+                                            EditLoadFailed _ ->
+                                                current
+                                }
+                                error
+                                model
 
         NutrientPreviewLoaded incomingId result ->
             if modelId model /= incomingId then
