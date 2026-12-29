@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crate::shared::amount::Amount;
 use crate::shared::patch::deserialize_present;
 use axum::extract::FromRef;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use rmcp::{
     Json, RoleServer, handler::server::wrapper::Parameters, model::CallToolResult,
     service::RequestContext, tool, tool_router,
@@ -243,6 +243,8 @@ pub struct UpdateLogParams {
     /// Free-form notes. Omit to keep the current notes; send `null` to clear them.
     #[serde(default)]
     pub notes: Patch<String>,
+    /// The `updated_at` returned when the log was read. If the log has changed since, nothing is written and the call fails. Omit to skip the check.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -644,6 +646,7 @@ fn update_log_params_to_input(params: UpdateLogParams) -> Result<UpdateFoodInput
         item,
         quantity,
         notes,
+        expected_updated_at: params.expected_updated_at,
     })
 }
 

@@ -634,7 +634,7 @@ mod tests {
                 .collect())
         }
 
-        async fn update(&self, _meal: &Meal) -> Result<(), JournalError> {
+        async fn update(&self, _meal: &Meal, _replacing: &Meal) -> Result<(), JournalError> {
             Ok(())
         }
 
@@ -712,7 +712,7 @@ mod tests {
             Ok(self.latest_logs.lock().unwrap().clone())
         }
 
-        async fn update(&self, _log: &FoodLog) -> Result<(), JournalError> {
+        async fn update(&self, _log: &FoodLog, _replacing: &FoodLog) -> Result<(), JournalError> {
             Ok(())
         }
 

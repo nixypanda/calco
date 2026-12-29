@@ -143,7 +143,7 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn update(&self, _log: &FoodLog) -> Result<(), JournalError> {
+        async fn update(&self, _log: &FoodLog, _replacing: &FoodLog) -> Result<(), JournalError> {
             Ok(())
         }
 

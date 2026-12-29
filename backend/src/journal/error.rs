@@ -26,6 +26,12 @@ pub enum JournalError {
     Internal(String),
 }
 
+impl JournalError {
+    pub fn changed(what: &str) -> Self {
+        Self::Conflict(format!("this {what} has changed since it was read"))
+    }
+}
+
 impl From<CatalogError> for JournalError {
     fn from(err: CatalogError) -> Self {
         match err {

@@ -174,7 +174,7 @@ fn meal_component_insert_statement(
         .to_owned()
 }
 
-fn meal_update_statement(meal: &Meal) -> UpdateStatement {
+fn meal_update_statement(meal: &Meal, replacing: &Meal) -> UpdateStatement {
     Query::update()
         .table(Meals::Table)
         .value(Meals::Name, meal.name.as_str())
@@ -194,6 +194,7 @@ fn meal_update_statement(meal: &Meal) -> UpdateStatement {
             DbTimestamp::from_datetime(meal.updated_at),
         )
         .and_where(Expr::col(Meals::Id).eq(meal.id.0))
+        .and_where(Expr::col(Meals::UpdatedAt).eq(DbTimestamp::from_datetime(replacing.updated_at)))
         .to_owned()
 }
 
@@ -394,13 +395,16 @@ impl MealRepo for SqliteMealRepo {
             .collect()
     }
 
-    async fn update(&self, meal: &Meal) -> Result<(), JournalError> {
+    async fn update(&self, meal: &Meal, replacing: &Meal) -> Result<(), JournalError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
-        let (sql, values) = meal_update_statement(meal).build_sqlx(QB);
-        sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+        let (sql, values) = meal_update_statement(meal, replacing).build_sqlx(QB);
+        let updated = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
+        if updated.rows_affected() != 1 {
+            return Err(JournalError::changed("meal"));
+        }
 
         let (sql, values) = meal_component_delete_by_meal_id_statement(meal.id.0).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -610,7 +614,11 @@ mod tests {
         let updated = found
             .update(None, None, None, None, Some(reversed), update_at)
             .unwrap();
-        repository.update(&updated).await.unwrap();
+        repository.update(&updated, &found).await.unwrap();
+        assert!(matches!(
+            repository.update(&updated, &found).await,
+            Err(JournalError::Conflict(_))
+        ));
 
         let found = repository.find_by_id(meal.id).await.unwrap().unwrap();
         assert_eq!(found.created_at, created_at, "created_at must be preserved");

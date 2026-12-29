@@ -386,7 +386,9 @@ pub trait MealRepo: Send + Sync {
     /// Full meals (with components) for the given ids. Missing ids are omitted;
     /// order is unspecified.
     async fn list_by_ids(&self, ids: &[MealId]) -> Result<Vec<Meal>, JournalError>;
-    async fn update(&self, meal: &Meal) -> Result<(), JournalError>;
+    /// Fails with `Conflict` and writes nothing if the stored meal is no longer the
+    /// version `replacing` was read from.
+    async fn update(&self, meal: &Meal, replacing: &Meal) -> Result<(), JournalError>;
     async fn delete(&self, id: MealId) -> Result<(), JournalError>;
 }
 

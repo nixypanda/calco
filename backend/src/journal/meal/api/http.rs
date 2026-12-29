@@ -125,6 +125,9 @@ pub struct UpdateMealRequest {
     #[serde(default, deserialize_with = "deserialize_present")]
     pub total_quantity: Option<Option<QuantityDto>>,
     pub components: Option<Vec<CreateMealComponentRequest>>,
+    /// The meal's `updated_at` when it was read. If it has changed since, nothing is
+    /// written and the edit fails with `conflict`.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 async fn create_meal_handler(
@@ -272,6 +275,7 @@ fn meal_update_request_to_input(req: UpdateMealRequest) -> Result<UpdateMealInpu
         total_quantity_amount,
         total_quantity_unit,
         components,
+        expected_updated_at: req.expected_updated_at,
     })
 }
 

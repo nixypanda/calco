@@ -9,7 +9,9 @@ pub use nutrient_order::{NUTRIENT_DISPLAY_ORDER, compare_nutrient_codes, nutrien
 
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, SubsecRound, Utc};
+use chrono::{DateTime, Utc};
+
+use crate::shared::clock::stored_now;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use url::Url;
@@ -741,12 +743,6 @@ impl ValidatedCustomFood {
     }
 }
 
-/// The database keeps microseconds. Without this, `updated_at` from a write's own
-/// response would not match the stored one, and the next edit would conflict.
-fn stored_now() -> DateTime<Utc> {
-    Utc::now().trunc_subsecs(6)
-}
-
 impl Product {
     pub fn new_external(
         source: ExternalSource,
@@ -796,7 +792,7 @@ impl Product {
         let validated = validate_custom_food(input, nutrient_catalog)?;
         validated.check_amounts(None)?;
 
-        let now = Utc::now();
+        let now = stored_now();
         Ok(Self {
             id: ProductId::new(),
             origin: ProductOrigin::Custom {

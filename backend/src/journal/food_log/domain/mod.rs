@@ -1,6 +1,8 @@
 use crate::shared::amount::{Amount, InvalidAmount};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+
+use crate::shared::clock::stored_now;
 use std::ops::Bound;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -336,7 +338,7 @@ impl FoodLogBuilder {
     }
 
     pub fn build(self) -> FoodLog {
-        let now = Utc::now();
+        let now = stored_now();
         let (quantity_amount, quantity_unit) = self.quantity.into_parts();
 
         FoodLog {
@@ -493,7 +495,7 @@ impl FoodLog {
             meal_slot,
             device_timezone,
             notes,
-            updated_at: Utc::now(),
+            updated_at: stored_now(),
             ..self.clone()
         }
     }
@@ -591,7 +593,7 @@ impl FoodLog {
             idempotency_key: self.idempotency_key.clone(),
             request_fingerprint: self.request_fingerprint.clone(),
             created_at: self.created_at,
-            updated_at: Utc::now(),
+            updated_at: stored_now(),
         })
     }
 
@@ -660,7 +662,7 @@ impl FoodLog {
             idempotency_key: self.idempotency_key.clone(),
             request_fingerprint: self.request_fingerprint.clone(),
             created_at: self.created_at,
-            updated_at: Utc::now(),
+            updated_at: stored_now(),
         }
     }
 }
@@ -798,7 +800,9 @@ pub trait FoodLogRepo: Send + Sync {
         user_id: Uuid,
         items: &[FoodLogItemRef],
     ) -> Result<Vec<FoodLog>, JournalError>;
-    async fn update(&self, log: &FoodLog) -> Result<(), JournalError>;
+    /// Fails with `Conflict` and writes nothing if the stored log is no longer the
+    /// version `replacing` was read from.
+    async fn update(&self, log: &FoodLog, replacing: &FoodLog) -> Result<(), JournalError>;
     async fn delete(&self, id: FoodLogId) -> Result<(), JournalError>;
 }
 

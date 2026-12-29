@@ -1,5 +1,5 @@
 use crate::shared::amount::Amount;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -8,6 +8,7 @@ use crate::catalog::domain::calculation::{NutritionError, Quantity};
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
 use crate::journal::meal::domain::*;
+use crate::shared::clock::stored_now;
 
 pub struct CreateMealInput {
     pub name: String,
@@ -28,6 +29,7 @@ pub struct UpdateMealInput {
     pub total_quantity_amount: Option<Option<Amount>>,
     pub total_quantity_unit: Option<Option<UnitCode>>,
     pub components: Option<Vec<CreateMealComponentInput>>,
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 pub struct MealNutritionOutput {
@@ -150,7 +152,7 @@ impl MealService {
     ) -> Result<Meal, JournalError> {
         let components = self.build_components(actor_id, input.components).await?;
 
-        let now = Utc::now();
+        let now = stored_now();
         let meal = Meal::create(
             actor_id,
             input.name,
@@ -179,6 +181,12 @@ impl MealService {
     ) -> Result<Meal, JournalError> {
         let existing = self.load_meal(id).await?;
         self.policy.authorize_mutation(user_id, &existing)?;
+        if input
+            .expected_updated_at
+            .is_some_and(|expected| expected != existing.updated_at)
+        {
+            return Err(JournalError::changed("meal"));
+        }
 
         let components = match input.components {
             Some(components) => Some(self.build_components(user_id, components).await?),
@@ -191,7 +199,7 @@ impl MealService {
             input.total_quantity_amount,
             input.total_quantity_unit,
             components,
-            Utc::now(),
+            stored_now(),
         )?;
         // The clients send a stored total back unchanged, whatever its unit.
         if let Some(unit) = &updated.total_quantity_unit
@@ -206,7 +214,7 @@ impl MealService {
             return Err(NutritionError::OutOfRange.into());
         }
 
-        self.meal_repo.update(&updated).await?;
+        self.meal_repo.update(&updated, &existing).await?;
         Ok(updated)
     }
 
@@ -365,7 +373,7 @@ mod tests {
                 .collect())
         }
 
-        async fn update(&self, meal: &Meal) -> Result<(), JournalError> {
+        async fn update(&self, meal: &Meal, _replacing: &Meal) -> Result<(), JournalError> {
             let mut meals = self.meals.lock().unwrap();
             if let Some(existing) = meals.iter_mut().find(|m| m.id == meal.id) {
                 *existing = meal.clone();
@@ -559,6 +567,7 @@ mod tests {
                 created.id,
                 user_id,
                 UpdateMealInput {
+                    expected_updated_at: None,
                     name: None,
                     notes: Some(None),
                     total_quantity_amount: Some(None),
@@ -609,6 +618,7 @@ mod tests {
                     created.id,
                     other,
                     UpdateMealInput {
+                        expected_updated_at: None,
                         name: None,
                         notes: None,
                         total_quantity_amount: None,

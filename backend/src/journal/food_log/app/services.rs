@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -39,6 +39,7 @@ pub struct UpdateFoodInput {
     pub item: Option<FoodLogItemRef>,
     pub quantity: Option<Quantity>,
     pub notes: Option<Option<String>>,
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 pub struct FoodLogCreateOutcome {
@@ -252,6 +253,12 @@ impl FoodLogService {
         input: UpdateFoodInput,
     ) -> Result<FoodLog, JournalError> {
         let existing = self.get_food_log(id, actor_id).await?;
+        if input
+            .expected_updated_at
+            .is_some_and(|expected| expected != existing.updated_at())
+        {
+            return Err(JournalError::changed("food log"));
+        }
 
         // Clients resend the stored quantity when only the notes changed, and it
         // may predate the limits.
@@ -280,7 +287,7 @@ impl FoodLogService {
 
         if new_item.is_none() && new_quantity.is_none() {
             let updated = existing.update_details(log_date, meal_slot, device_timezone, notes);
-            self.food_log_repo.update(&updated).await?;
+            self.food_log_repo.update(&updated, &existing).await?;
             return Ok(updated);
         }
         let quantity = new_quantity.unwrap_or_else(|| {
@@ -333,7 +340,7 @@ impl FoodLogService {
             },
         };
 
-        self.food_log_repo.update(&updated).await?;
+        self.food_log_repo.update(&updated, &existing).await?;
         Ok(updated)
     }
 
@@ -744,6 +751,7 @@ mod tests {
                 created.id(),
                 user_id,
                 UpdateFoodInput {
+                    expected_updated_at: None,
                     log_date: None,
                     device_timezone: Some(None),
                     meal_slot: Some(None),
@@ -846,6 +854,7 @@ mod tests {
                 created.id(),
                 user_id,
                 UpdateFoodInput {
+                    expected_updated_at: None,
                     log_date: None,
                     device_timezone: None,
                     meal_slot: None,

@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Json},
     routing::{get, post},
 };
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -145,6 +145,9 @@ pub struct UpdateLogRequest {
     pub quantity: Option<QuantityDto>,
     #[serde(default, deserialize_with = "deserialize_present")]
     pub notes: Option<Value>,
+    /// The log's `updated_at` when it was read. If it has changed since, nothing is
+    /// written and the edit fails with `conflict`.
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 use crate::journal::api::http::{ErrorResponse, error_response, internal_error};
@@ -553,6 +556,7 @@ fn food_log_update_request_to_input(
         item,
         quantity,
         notes,
+        expected_updated_at: req.expected_updated_at,
     })
 }
 

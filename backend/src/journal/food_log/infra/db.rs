@@ -164,7 +164,7 @@ fn food_log_list_by_user_and_date_statement(user_id: Uuid, log_date: NaiveDate) 
         .to_owned()
 }
 
-fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
+fn food_log_update_statement(log: &FoodLog, replacing: &FoodLog) -> UpdateStatement {
     let (product_id, meal_id, item_name, item_brand) = item_to_columns(log.item());
 
     Query::update()
@@ -187,6 +187,9 @@ fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
             DbTimestamp::from_datetime(log.updated_at()),
         )
         .and_where(Expr::col(FoodLogs::Id).eq(log.id().0))
+        .and_where(
+            Expr::col(FoodLogs::UpdatedAt).eq(DbTimestamp::from_datetime(replacing.updated_at())),
+        )
         .to_owned()
 }
 
@@ -752,15 +755,15 @@ impl FoodLogRepo for SqliteFoodLogRepo {
         Ok(logs)
     }
 
-    async fn update(&self, log: &FoodLog) -> Result<(), JournalError> {
+    async fn update(&self, log: &FoodLog, replacing: &FoodLog) -> Result<(), JournalError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
-        let (sql, values) = food_log_update_statement(log).build_sqlx(QB);
+        let (sql, values) = food_log_update_statement(log, replacing).build_sqlx(QB);
         let updated = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
         if updated.rows_affected() != 1 {
-            return Err(JournalError::NotFound("food log not found".into()));
+            return Err(JournalError::changed("food log"));
         }
 
         let (sql, values) =
@@ -1381,7 +1384,11 @@ mod tests {
             found.created_at(),
             later,
         );
-        repository.update(&updated_log).await.unwrap();
+        repository.update(&updated_log, &found).await.unwrap();
+        assert!(matches!(
+            repository.update(&updated_log, &found).await,
+            Err(JournalError::Conflict(_))
+        ));
 
         let found = repository
             .find_by_id(FoodLogId(log_id))
