@@ -1366,14 +1366,9 @@ caloriesBlock env calories target status =
             else
                 []
 
-        hero : Element Msg
-        hero =
-            Element.row
-                [ Element.spacing DesignTokens.space8
-                , Element.centerY
-                , UiCommon.minWidthZero
-                ]
-                (Typography.heroNumeral theme (formatWhole calories) :: targetLine)
+        numeral : Element Msg
+        numeral =
+            Typography.heroNumeral theme (formatWhole calories)
 
         statusLine : Element Msg
         statusLine =
@@ -1386,19 +1381,28 @@ caloriesBlock env calories target status =
         summaryRow : Element Msg
         summaryRow =
             if summaryWide env then
-                Element.row
-                    [ Element.width Element.fill
-                    , Element.spacing DesignTokens.space12
-                    , Element.centerY
-                    ]
-                    [ Element.el [ Element.width Element.fill, UiCommon.minWidthZero ] hero
-                    , statusLine
+                Element.column
+                    [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+                    [ numeral
+                    , Element.wrappedRow
+                        [ Element.width Element.fill
+                        , Element.spacingXY DesignTokens.space12 DesignTokens.space4
+                        , UiCommon.testId "calorie-target-status"
+                        ]
+                        (targetLine ++ [ statusLine ])
                     ]
 
             else
                 Element.column
                     [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-                    [ hero, Element.el [ Element.alignRight ] statusLine ]
+                    [ Element.row
+                        [ Element.spacing DesignTokens.space8
+                        , Element.centerY
+                        , UiCommon.minWidthZero
+                        ]
+                        (numeral :: targetLine)
+                    , Element.el [ Element.alignRight ] statusLine
+                    ]
     in
     Element.column
         [ Element.width Element.fill
