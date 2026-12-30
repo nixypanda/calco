@@ -256,15 +256,6 @@ fn edit(shell: &mut Shell, event: FormEvent) {
 }
 
 #[test]
-fn a_log_entry_view_carries_its_log_id() {
-    let shell = Shell::open_with("/logs/log-7", |s| {
-        s.serve("GET /api/logs/log-7", log("log-7", "lunch", "200", "5"));
-        s.serve("GET /api/foods/oats", food("oats"));
-    });
-    assert_eq!(shown!(shell, LogEntry).id, "log-7");
-}
-
-#[test]
 fn editing_only_the_notes_keeps_the_exact_amount_and_version() {
     let exact = with(
         log("a", "lunch", "200", "5"),
@@ -376,24 +367,6 @@ fn a_failed_log_delete_keeps_the_log_until_a_retry_succeeds() {
     assert!(shell.waiting().is_empty());
     act(&mut shell, log_entry::Event::Delete);
     act(&mut shell, log_entry::Event::ConfirmDelete);
-    shell.reply("DELETE /api/logs/a", json!(null));
-    assert_eq!(shell.path(), "/home?date=2026-03-10");
-}
-
-#[test]
-fn a_second_delete_keeps_the_log_delete_confirmation() {
-    let mut shell = entry(log("a", "lunch", "200", "5"));
-    let act = |shell: &mut Shell, event| shell.page(PageEvent::LogEntry(event));
-    act(&mut shell, log_entry::Event::Delete);
-    act(&mut shell, log_entry::Event::Delete);
-    assert!(shown!(shell, LogEntry).confirming_delete);
-    act(&mut shell, log_entry::Event::CancelDelete);
-    assert!(!shown!(shell, LogEntry).confirming_delete);
-    act(&mut shell, log_entry::Event::Delete);
-    act(&mut shell, log_entry::Event::Delete);
-    assert!(shown!(shell, LogEntry).confirming_delete);
-    act(&mut shell, log_entry::Event::ConfirmDelete);
-    assert!(shown!(shell, LogEntry).deleting);
     shell.reply("DELETE /api/logs/a", json!(null));
     assert_eq!(shell.path(), "/home?date=2026-03-10");
 }

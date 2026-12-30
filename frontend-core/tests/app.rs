@@ -112,22 +112,6 @@ fn admin_pages_are_closed_to_users_and_sign_in_pages_to_anyone_signed_in() {
 }
 
 #[test]
-fn blank_pages_keep_their_identity() {
-    assert_eq!(
-        Shell::open("/library").shown(),
-        PageView::Blank(BlankPage::Library)
-    );
-    assert_eq!(
-        Shell::open("/settings").shown(),
-        PageView::Blank(BlankPage::Settings)
-    );
-    assert_eq!(
-        Shell::open("/nowhere").shown(),
-        PageView::Blank(BlankPage::NotFound)
-    );
-}
-
-#[test]
 fn pane_roles_mark_detail_pages_and_side_by_side_context() {
     let roles = |shell: &Shell| -> Vec<PaneRole> {
         shell

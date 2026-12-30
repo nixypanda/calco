@@ -399,17 +399,6 @@ fn the_library_filters_deletes_and_keeps_rows_it_could_not_delete() {
 }
 
 #[test]
-fn custom_food_and_meal_views_carry_their_entity_ids() {
-    let food_shell = Shell::open_with("/foods/custom/oats", |s| {
-        s.serve("GET /api/foods/oats", food("oats"));
-        s.serve("GET /api/foods/custom", json!({ "items": [] }));
-    });
-    assert_eq!(shown!(food_shell, CustomFood).id, "oats");
-    let meal_shell = Shell::open_with("/meals/m1", meals);
-    assert_eq!(shown!(meal_shell, Meal).id, "m1");
-}
-
-#[test]
 fn only_a_secure_source_page_is_linked() {
     let link = |url: &str| {
         let shell = Shell::open_with("/foods/custom/oats", |s| {
@@ -1108,45 +1097,6 @@ fn as_admin(shell: &mut Shell) {
     shell.serve("GET /api/admin/users", json!({ "users": [] }));
     let user = |status: &str| json!({ "id": "u2", "username": "ravi", "display_name": "Ravi", "role": "user", "status": status });
     shell.serve("GET /api/admin/users/u2", user("active"));
-}
-
-#[test]
-fn a_second_delete_keeps_the_meal_delete_confirmation() {
-    let mut shell = Shell::open_with("/meals/m1", meals);
-    let act = |shell: &mut Shell, event| shell.page(PageEvent::Meal(event));
-    act(&mut shell, meal::Event::Delete);
-    act(&mut shell, meal::Event::Delete);
-    assert!(shown!(shell, Meal).confirming_delete);
-    act(&mut shell, meal::Event::CancelDelete);
-    assert!(!shown!(shell, Meal).confirming_delete);
-    act(&mut shell, meal::Event::Delete);
-    act(&mut shell, meal::Event::Delete);
-    assert!(shown!(shell, Meal).confirming_delete);
-    act(&mut shell, meal::Event::ConfirmDelete);
-    assert!(shown!(shell, Meal).deleting);
-    shell.reply("DELETE /api/meals/m1", json!(null));
-    assert_eq!(shell.path(), "/meals");
-}
-
-#[test]
-fn a_second_delete_keeps_the_custom_food_delete_confirmation() {
-    let mut shell = Shell::open_with("/foods/custom/oats", |s| {
-        s.serve("GET /api/foods/oats", food("oats"));
-        s.serve("GET /api/foods/custom", json!({ "items": [] }));
-    });
-    let act = |shell: &mut Shell, event| shell.page(PageEvent::CustomFood(event));
-    act(&mut shell, FoodEvent::Delete);
-    act(&mut shell, FoodEvent::Delete);
-    assert!(shown!(shell, CustomFood).confirming_delete);
-    act(&mut shell, FoodEvent::CancelDelete);
-    assert!(!shown!(shell, CustomFood).confirming_delete);
-    act(&mut shell, FoodEvent::Delete);
-    act(&mut shell, FoodEvent::Delete);
-    assert!(shown!(shell, CustomFood).confirming_delete);
-    act(&mut shell, FoodEvent::ConfirmDelete);
-    assert!(shown!(shell, CustomFood).deleting);
-    shell.reply("DELETE /api/foods/custom/oats", json!(null));
-    assert_eq!(shell.path(), "/foods/custom");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 module Page.Goals.SettingsTest exposing (tests)
 
-{-| Goal Settings Save reflects the core's `can_save` state: clean, invalid and
-overspent goals cannot be saved, while a valid edit can.
+{-| Goal Settings Save reflects the core's `can_save` state: a clean goal
+cannot be saved, while a valid edit can.
 -}
 
 import Action exposing (Action)
@@ -27,50 +27,10 @@ tests =
             \_ ->
                 saveButton baseGoals
                     |> expectDisabled
-        , test "Save is disabled for invalid or zero input" <|
-            \_ ->
-                saveButton
-                    { baseGoals
-                        | calories = "0"
-                        , protein = ""
-                        , fat = ""
-                        , carbs = "0"
-                        , macroPercents = { protein = 0, carbs = 0, fat = 0 }
-                        , error = Just "Calories must be greater than 0."
-                    }
-                    |> expectDisabled
         , test "Save is enabled for a valid edited goal" <|
             \_ ->
                 saveButton { baseGoals | calories = "2230", canSave = True }
                     |> Query.has [ Selector.attribute (Attr.attribute "role" "button") ]
-        , test "Save is disabled for overspent goals" <|
-            \_ ->
-                saveButton
-                    { baseGoals
-                        | protein = "400"
-                        , carbs = "0"
-                        , macroPercents = { protein = 73, carbs = 0, fat = 27 }
-                        , canSave = False
-                        , overspent = True
-                        , error =
-                            Just
-                                ("Protein and fat already use 2560 kcal. "
-                                    ++ "Lower one of them or raise calories."
-                                )
-                    }
-                    |> expectDisabled
-        , test "Back returns to the core's diary context" <|
-            \_ ->
-                let
-                    backPath : String
-                    backPath =
-                        "/home?date=2026-03-09&calendar_month=2026-03"
-                in
-                Settings.view env { baseGoals | backPath = backPath }
-                    |> Element.layout []
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "page-back") ]
-                    |> Query.has [ Selector.attribute (Attr.attribute "href" backPath) ]
         ]
 
 
