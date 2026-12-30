@@ -119,12 +119,59 @@ fn row(shell: &Shell, id: &RowId) -> RowView {
         .expect("the row")
 }
 
+fn failure(row: &RowView) -> (&str, bool) {
+    match &row.state {
+        RowState::Failed { message, uncertain } => (message, *uncertain),
+        other => panic!("the row is not failed: {other:?}"),
+    }
+}
+
 fn food_id() -> RowId {
     RowId::Food("f1".into())
 }
 
 fn log_id(id: &str) -> RowId {
     RowId::Log(id.into())
+}
+
+#[test]
+fn the_view_owns_row_state_and_card_capabilities() {
+    let mut shell = with_card(json!([new_food()]), json!([card_log("l1", of_new_food())]));
+    let before = view(&shell);
+    assert!(!before.sending && !before.saving && before.can_change_card && before.can_new_chat);
+    let card = before.card.expect("a card");
+    assert!(card.can_save && card.show_save && !card.saved_any);
+    let food = row(&shell, &food_id());
+    assert_eq!(food.state, RowState::Unsaved);
+    assert!(food.editable && food.can_edit);
+
+    say(&mut shell, "one more");
+    let sending = view(&shell);
+    assert!(sending.sending && !sending.can_change_card && sending.can_new_chat);
+    let card = sending.card.expect("a card");
+    assert!(!card.can_save && card.show_save);
+    let food = row(&shell, &food_id());
+    assert_eq!(food.state, RowState::Unsaved);
+    assert!(food.editable && !food.can_edit);
+    hear(&mut shell, "No", json!(null));
+
+    act(&mut shell, Event::SaveAll);
+    let saving = view(&shell);
+    assert!(saving.saving && !saving.can_change_card && !saving.can_new_chat);
+    let card = saving.card.expect("a card");
+    assert!(!card.can_save && card.show_save);
+    let food = row(&shell, &food_id());
+    assert_eq!(food.state, RowState::Saving);
+    assert!(!food.editable && !food.can_edit);
+    shell.reply("POST /api/foods/custom", json!({ "id": "curd" }));
+    shell.reply("POST /api/logs", log("a", "lunch", "120", "6"));
+    let saved = view(&shell);
+    assert!(!saved.saving && saved.can_change_card && saved.can_new_chat);
+    let card = saved.card.expect("a card");
+    assert!(!card.can_save && !card.show_save && card.saved_any);
+    let saved_food = row(&shell, &food_id());
+    assert_eq!(saved_food.state, RowState::Saved);
+    assert!(!saved_food.editable && !saved_food.can_edit);
 }
 
 #[test]
@@ -279,12 +326,12 @@ fn a_food_that_fails_holds_back_its_log_and_the_rest_still_save() {
     shell.fail("POST /api/foods/custom", 422, "invalid");
     assert_eq!(shell.waiting(), ["POST /api/logs/ad-hoc"]);
     shell.reply("POST /api/logs/ad-hoc", log("b", "lunch", "120", "6"));
-    assert!(
-        row(&shell, &log_id("l1"))
-            .message
-            .expect("why")
-            .contains("Save the new food first")
-    );
+    let l1 = row(&shell, &log_id("l1"));
+    let (message, uncertain) = failure(&l1);
+    assert!(message.contains("Save the new food first") && !uncertain);
+    assert!(l1.editable && l1.can_edit);
+    let card = view(&shell).card.expect("a card");
+    assert!(card.saved_any && card.show_save && card.can_save);
     act(&mut shell, Event::SaveRow(log_id("l1")));
     assert_eq!(shell.waiting(), ["POST /api/foods/custom"]);
 }
@@ -294,12 +341,12 @@ fn a_log_that_may_be_saved_is_sent_again_only_by_its_own_retry() {
     let mut shell = with_card(json!([]), json!([card_log("l1", one_off())]));
     act(&mut shell, Event::SaveAll);
     shell.drop_connection("POST /api/logs/ad-hoc");
-    assert!(
-        row(&shell, &log_id("l1"))
-            .message
-            .expect("why")
-            .contains("may have been saved")
-    );
+    let l1 = row(&shell, &log_id("l1"));
+    let (message, uncertain) = failure(&l1);
+    assert!(message.contains("may have been saved") && uncertain);
+    assert!(l1.editable && l1.can_edit);
+    let card = view(&shell).card.expect("a card");
+    assert!(!card.show_save && !card.can_save && !card.saved_any);
     act(&mut shell, Event::SaveAll);
     say(&mut shell, "anything else?");
     act(&mut shell, Event::SaveRow(log_id("l1")));
@@ -344,12 +391,9 @@ fn an_edit_saves_over_the_version_the_chat_read_and_never_over_a_newer_one() {
     );
     shell.fail("PUT /api/foods/custom/curd", 409, "conflict");
     assert!(shell.waiting().is_empty());
-    assert!(
-        row(&shell, &food_id())
-            .message
-            .expect("why")
-            .contains("changed since")
-    );
+    let food = row(&shell, &food_id());
+    let (message, uncertain) = failure(&food);
+    assert!(message.contains("changed since") && !uncertain);
 }
 
 #[test]

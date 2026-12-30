@@ -165,6 +165,9 @@ pub struct ChatView {
     pub composer_error: Option<String>,
     pub can_send: bool,
     pub sending: bool,
+    pub saving: bool,
+    pub can_change_card: bool,
+    pub can_new_chat: bool,
     pub error: Option<String>,
     pub can_retry: bool,
     pub attachments: attachments::View,
@@ -190,7 +193,9 @@ pub struct CardView {
     pub groups: Vec<GroupView>,
     pub total_kcal: Option<String>,
     pub saved_count: String,
+    pub saved_any: bool,
     pub can_save: bool,
+    pub show_save: bool,
     pub save_label: String,
 }
 
@@ -220,10 +225,11 @@ pub struct ChatRowView {
     pub details: Vec<ChangeView>,
     pub nutrients: Vec<NutrientView>,
     pub expanded: bool,
-    pub state: SaveState,
-    /// The server may have it after all.
-    pub uncertain: bool,
-    pub message: Option<String>,
+    /// Whether the row's contents may be edited.
+    pub editable: bool,
+    /// Whether editing or removing the row is possible right now.
+    pub can_edit: bool,
+    pub state: RowState,
 }
 pub type RowView = ChatRowView;
 
@@ -234,13 +240,17 @@ pub struct ChangeView {
     pub after: Option<String>,
 }
 
-#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub enum SaveState {
+pub enum RowState {
     Unsaved,
     Saving,
     Saved,
-    Failed,
+    Failed {
+        message: String,
+        /// The server may have it after all.
+        uncertain: bool,
+    },
 }
 
 /// The server turned the message itself down, so sending it again can't help.
@@ -305,8 +315,12 @@ impl Model {
         matches!(self.request, Request::Sending { .. })
     }
 
+    fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
     fn can_change_card(&self) -> bool {
-        !self.is_sending() && self.saving.is_none()
+        !self.is_sending() && !self.is_saving()
     }
 
     fn can_send(&self) -> bool {
@@ -373,7 +387,7 @@ impl Model {
             }
             Event::ClockRead(ticket, reply) => return self.send(ticket, reply, ctx),
             Event::Replied(ticket, reply) => return self.replied(ticket, reply, ctx),
-            Event::NewChat if self.saving.is_some() => {}
+            Event::NewChat if self.is_saving() => {}
             Event::NewChat if self.card.iter().any(|r| r.save != Save::Saved) => {
                 self.confirming_new = true
             }
@@ -616,7 +630,7 @@ impl Model {
 
     fn start_over(&mut self) -> Cmd<Event> {
         self.confirming_new = false;
-        if self.saving.is_some() {
+        if self.is_saving() {
             return Cmd::done();
         }
         let mut photos = self.sent_photos();
@@ -809,6 +823,8 @@ impl Model {
             (false, false)
         };
         let sent = self.sent_photos().len();
+        let saving = self.is_saving();
+        let can_change_card = self.can_change_card();
         View {
             status: ctx.status(&load),
             available,
@@ -833,15 +849,16 @@ impl Model {
                 .then(|| ctx.t("AssistantConversationMessageTooLong")),
             can_send: available && self.can_send(),
             sending: self.is_sending(),
+            saving,
+            can_change_card,
+            can_new_chat: !saving,
             error: if let Request::Failed(e) = &self.request {
                 Some(request_error(ctx, e))
             } else {
                 None
             },
             can_retry: matches!(&self.request, Request::Failed(e) if can_retry(e)),
-            attachments: self
-                .attachments
-                .view(ctx, images && self.can_change_card(), sent),
+            attachments: self.attachments.view(ctx, images && can_change_card, sent),
             supports_images: images,
             offers_photo: images && self.offers_photo(sent),
             card: (!self.card.is_empty()).then(|| self.card_view(ctx)),
@@ -909,6 +926,10 @@ impl Model {
         }
         groups.retain(|g| !g.rows.is_empty());
         let saved = self.card.iter().filter(|r| r.save == Save::Saved).count();
+        let has_savable = self
+            .card
+            .iter()
+            .any(|r| matches!(r.save, Save::Unsaved | Save::Failed(_)));
         let total = Totals::of(logs.iter().map(|(_, l)| l.nutrients.as_slice()));
         CardView {
             groups,
@@ -917,12 +938,9 @@ impl Model {
                 "ChatSavedCount",
                 &[&saved.to_string(), &self.card.len().to_string()],
             ),
-            can_save: self.can_change_card()
-                && self.editor.is_none()
-                && self
-                    .card
-                    .iter()
-                    .any(|r| matches!(r.save, Save::Unsaved | Save::Failed(_))),
+            saved_any: saved > 0,
+            can_save: self.can_change_card() && self.editor.is_none() && has_savable,
+            show_save: has_savable || self.is_saving(),
             save_label: ctx.t(if saved > 0 {
                 "ChatSaveRest"
             } else {
@@ -946,19 +964,21 @@ impl Model {
 
     fn row_view(&self, ctx: &Ctx, row: &Row) -> RowView {
         let id = row.id();
-        let (state, message) = match &row.save {
-            Save::Unsaved => (SaveState::Unsaved, None),
-            Save::Saving => (SaveState::Saving, None),
-            Save::Saved => (SaveState::Saved, None),
-            Save::Failed(problem) => (
-                SaveState::Failed,
-                Some(ctx.tf("ChatNotSaved", &[&problem_text(ctx, problem)])),
-            ),
-            Save::Uncertain(error) => (
-                SaveState::Failed,
-                Some(ctx.tf("ChatMaybeSaved", &[&error.text(ctx.lang)])),
-            ),
+        let state = match &row.save {
+            Save::Unsaved => RowState::Unsaved,
+            Save::Saving => RowState::Saving,
+            Save::Saved => RowState::Saved,
+            Save::Failed(problem) => RowState::Failed {
+                message: ctx.tf("ChatNotSaved", &[&problem_text(ctx, problem)]),
+                uncertain: false,
+            },
+            Save::Uncertain(error) => RowState::Failed {
+                message: ctx.tf("ChatMaybeSaved", &[&error.text(ctx.lang)]),
+                uncertain: true,
+            },
         };
+        let editable = row.is_editable();
+        let can_edit = editable && self.can_change_card();
         let shown = |nutrients: &[Nutrient]| {
             let mut sorted: Vec<&Nutrient> = nutrients.iter().collect();
             sorted.sort_by_key(|n| nutrition::rank(&n.code));
@@ -990,9 +1010,9 @@ impl Model {
             changes: Vec::new(),
             details: Vec::new(),
             nutrients: Vec::new(),
+            editable,
+            can_edit,
             state,
-            uncertain: matches!(row.save, Save::Uncertain(_)),
-            message,
         };
         match &row.item {
             Item::Log(log) => RowView {

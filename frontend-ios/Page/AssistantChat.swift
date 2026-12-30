@@ -9,14 +9,6 @@ struct AssistantChat: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var isComposerFocused: Bool
 
-    private var isSaving: Bool {
-        rows.contains { $0.state == .saving }
-    }
-
-    private var canChangeCard: Bool {
-        !view.sending && !isSaving
-    }
-
     private var rows: [ChatRowView] {
         view.card?.groups.flatMap(\.rows) ?? []
     }
@@ -29,7 +21,7 @@ struct AssistantChat: View {
                 if !view.messages.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
                         Button(String(localized: "chat.new")) { send(.newChat) }
-                            .disabled(isSaving)
+                            .disabled(!view.canNewChat)
                             .accessibilityIdentifier("chat.new")
                     }
                 }
@@ -287,8 +279,7 @@ struct AssistantChat: View {
     }
 
     private func rowButton(_ row: ChatRowView) -> some View {
-        let isEditable = row.state == .unsaved || row.state == .failed
-        return Button {
+        Button {
             send(.editRow(row.id))
         } label: {
             HStack(alignment: .top, spacing: Spacing.m) {
@@ -315,16 +306,16 @@ struct AssistantChat: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!isEditable || !canChangeCard)
+        .disabled(!row.canEdit)
         .contextMenu {
-            if isEditable, canChangeCard {
+            if row.canEdit {
                 Button(String(localized: "chat.editor.remove"), systemImage: "trash", role: .destructive) {
                     send(.removeRow(row.id))
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint(isEditable ? String(localized: "chat.card.editHint") : "")
+        .accessibilityHint(row.editable ? String(localized: "chat.card.editHint") : "")
         .accessibilityIdentifier(row.identifier)
     }
 
@@ -434,14 +425,14 @@ struct AssistantChat: View {
                 .font(.footnote)
         case .saved:
             Notice(message: String(localized: "chat.save.saved"), tone: .success)
-        case .failed:
+        case let .failed(message, _):
             Notice(
-                message: row.message ?? String(localized: "chat.save.notSaved"),
+                message: message,
                 tone: .error,
                 action: UiAction(
                     String(localized: "assistant.retry"),
                     identifier: row.identifier + ".retry",
-                    isDisabled: !canChangeCard,
+                    isDisabled: !view.canChangeCard,
                 ) { send(.saveRow(row.id)) },
             )
         }
@@ -457,7 +448,7 @@ struct AssistantChat: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("chat.card.total")
             }
-            if rows.contains(where: { $0.state == .saved }) {
+            if card.savedAny {
                 Text(card.savedCount)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -467,13 +458,13 @@ struct AssistantChat: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if card.canSave || isSaving || rows.contains(where: { $0.state == .unsaved }) {
+            if card.showSave {
                 Button {
                     send(.saveAll)
                 } label: {
                     PinnedActionLabel(
                         title: rows.count == 1 ? String(localized: "chat.card.save") : card.saveLabel,
-                        isBusy: isSaving,
+                        isBusy: view.saving,
                     )
                 }
                 .buttonStyle(.borderedProminent)
@@ -509,7 +500,7 @@ struct AssistantChat: View {
             ChatAddMenu(
                 view: view.attachments,
                 supportsImages: view.supportsImages,
-                isDisabled: !canChangeCard,
+                isDisabled: !view.canChangeCard,
             ) { send(.attachments($0)) }
             Divider()
                 .frame(height: 24)

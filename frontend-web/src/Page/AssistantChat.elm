@@ -16,7 +16,7 @@ import Core.ChatView exposing (ChatView)
 import Core.MessageKind as MessageKind
 import Core.MessageView exposing (MessageView)
 import Core.RowId as RowId exposing (RowId)
-import Core.SaveState as SaveState
+import Core.RowState as RowState
 import Core.Status as Status
 import Element exposing (Element)
 import Element.Background as Background
@@ -86,19 +86,9 @@ chatWidth =
     720
 
 
-isSaving : ChatView -> Bool
-isSaving page =
-    cardRows page |> List.any (\row -> row.state == SaveState.Saving)
-
-
 cardRows : ChatView -> List ChatRowView
 cardRows page =
     page.card |> Maybe.map (.groups >> List.concatMap .rows) |> Maybe.withDefault []
-
-
-canChangeCard : ChatView -> Bool
-canChangeCard page =
-    not page.sending && not (isSaving page)
 
 
 headerView : Env -> ChatView -> Element (Action ChatEvent)
@@ -113,7 +103,7 @@ headerView env page =
                 [ button env
                     Button.Ghost
                     { label = I18n.t env.language TidChatNew, onPress = ChatEvent.NewChat }
-                    (not (isSaving page))
+                    page.canNewChat
                 ]
     in
     if UiCommon.isSmall env.device then
@@ -349,7 +339,7 @@ requestView env page =
                     button env
                         Button.Ghost
                         { label = I18n.t env.language TidUiRetry, onPress = ChatEvent.Retry }
-                        (canChangeCard page)
+                        page.canChangeCard
 
                   else
                     Element.none
@@ -464,10 +454,7 @@ rowView env page row =
         , Element.spacing DesignTokens.space8
         , UiCommon.testId (rowTestId row.id)
         ]
-        ((if
-            canChangeCard page
-                && not (List.member row.state [ SaveState.Saving, SaveState.Saved ])
-          then
+        ((if row.canEdit then
             Input.button
                 [ Element.width Element.fill
                 , UiCommon.uiClass "ui-motion ui-pressable"
@@ -715,13 +702,13 @@ rowTestId row =
 rowSaveView : Env -> ChatView -> ChatRowView -> List (Element (Action ChatEvent))
 rowSaveView env page row =
     case row.state of
-        SaveState.Unsaved ->
+        RowState.Unsaved ->
             []
 
-        SaveState.Saving ->
+        RowState.Saving ->
             [ Typography.mutedCaption env.theme (I18n.t env.language TidCommonSaving) ]
 
-        SaveState.Saved ->
+        RowState.Saved ->
             [ Element.row [ Element.spacing DesignTokens.space4 ]
                 [ Icon.view { icon = Icon.Check, size = 16, color = env.theme.successFg }
                 , Element.el [ Typography.caption, Font.color env.theme.successFg ]
@@ -729,19 +716,19 @@ rowSaveView env page row =
                 ]
             ]
 
-        SaveState.Failed ->
-            [ (if row.uncertain then
+        RowState.Failed { message, uncertain } ->
+            [ (if uncertain then
                 Feedback.warningBanner
 
                else
                 Feedback.errorBanner
               )
                 env.theme
-                (Maybe.withDefault "" row.message)
+                message
             , button env
                 Button.Ghost
                 { label = I18n.t env.language TidUiRetry, onPress = ChatEvent.SaveRow row.id }
-                (canChangeCard page)
+                page.canChangeCard
             ]
 
 
@@ -751,14 +738,6 @@ cardFooter env page card =
         rows : List ChatRowView
         rows =
             cardRows page
-
-        savedAny : Bool
-        savedAny =
-            List.any (\row -> row.state == SaveState.Saved) rows
-
-        isSavable : ChatRowView -> Bool
-        isSavable row =
-            row.state == SaveState.Unsaved || (row.state == SaveState.Failed && not row.uncertain)
     in
     Element.wrappedRow [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
@@ -773,14 +752,14 @@ cardFooter env page card =
                 Nothing ->
                     Element.none
             , Typography.mutedCaptionParagraph env.theme
-                (if savedAny then
+                (if card.savedAny then
                     card.savedCount
 
                  else
                     I18n.t env.language TidChatEditHint
                 )
             ]
-        , if not (List.any isSavable rows || isSaving page) then
+        , if not card.showSave then
             Element.none
 
           else
@@ -798,10 +777,10 @@ cardFooter env page card =
                 , onPress = Send ChatEvent.SaveAll
                 , submitState =
                     Just
-                        (if isSaving page then
+                        (if page.saving then
                             Button.Submitting
 
-                         else if canChangeCard page then
+                         else if card.canSave then
                             Button.Idle
 
                          else
@@ -817,7 +796,7 @@ attachmentLimits : ChatView -> Attachments.Limits
 attachmentLimits page =
     { supportsImages = page.supportsImages
     , canAddPhotos = page.attachments.canAddPhotos
-    , enabled = canChangeCard page
+    , enabled = page.canChangeCard
     }
 
 
@@ -857,7 +836,7 @@ composerView env menu page =
         ]
         (Feedback.maybeErrorBanner env.theme page.composerError
             :: List.map (Element.map (Action.map ChatEvent.Attachments))
-                (Attachments.trayView env { enabled = canChangeCard page } page.attachments
+                (Attachments.trayView env { enabled = page.canChangeCard } page.attachments
                     ++ [ add.choices ]
                 )
             ++ [ Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
