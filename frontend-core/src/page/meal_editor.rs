@@ -315,14 +315,18 @@ impl Model {
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
         if let Event::Previewed(ticket, reply) = event {
-            if ticket == self.preview_ticket
+            let current = ticket == self.preview_ticket
                 && matches!(self.preview, Preview::Loading)
-                && !self.dirty
-            {
-                self.preview = match reply {
-                    Ok(found) => Preview::Ready(found.nutrients),
-                    Err(error) => Preview::Failed(ctx.failed(error)),
-                };
+                && !self.dirty;
+            match reply {
+                Ok(found) if current => self.preview = Preview::Ready(found.nutrients),
+                Ok(_) => {}
+                Err(error) => {
+                    let message = ctx.failed(error);
+                    if current {
+                        self.preview = Preview::Failed(message);
+                    }
+                }
             }
             return Cmd::done();
         }

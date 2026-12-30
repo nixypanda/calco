@@ -192,6 +192,7 @@ impl Model {
                     Err(error) => Preview::Failed(ctx.failed(error)),
                 }
             }
+            Event::Previewed(_, Err(error)) => drop(ctx.failed(error)),
             Event::Elapsed(_) | Event::Previewed(..) => {}
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::LastUsed(Ok(found)) => {

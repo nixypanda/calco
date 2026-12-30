@@ -768,6 +768,37 @@ fn an_older_meal_editor_preview_does_not_replace_a_reloaded_one() {
 }
 
 #[test]
+fn a_stale_meal_editor_preview_failure_still_ends_an_expired_session() {
+    let mut shell = Shell::open_with("/meals/m1/edit", |s| {
+        meals(s);
+        s.hold("GET /api/meals/m1/nutrients");
+    });
+    on_meal(
+        &mut shell,
+        meal_editor::MealEditorEvent::Name("Changed".into()),
+    );
+    shell.fail("GET /api/meals/m1/nutrients", 401, "unauthorized");
+    assert_eq!(shell.path(), "/login");
+    assert!(shown!(shell, SignIn).expired);
+}
+
+#[test]
+fn a_stale_meal_preview_failure_still_ends_an_expired_session() {
+    let mut shell = Shell::open_native("/meals/m1?date=2026-03-09", |s| {
+        meals(s);
+        s.hold("GET /api/meals/m1/nutrients");
+    });
+    shell.page(PageEvent::Meal(meal::Event::Form(FormEvent::Amount(
+        "150".into(),
+    ))));
+    shell.wait();
+    assert_eq!(shell.waiting().len(), 2);
+    shell.fail("GET /api/meals/m1/nutrients", 401, "unauthorized");
+    assert_eq!(shell.path(), "/login");
+    assert!(shown!(shell, SignIn).expired);
+}
+
+#[test]
 fn renaming_a_meal_keeps_amounts_too_small_to_show_and_its_version() {
     use meal_editor::MealEditorEvent::*;
     let mut shell = Shell::open_with("/meals/m1/edit", meals);
