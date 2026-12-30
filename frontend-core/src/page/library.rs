@@ -29,11 +29,54 @@ pub type Kind = LibraryKind;
 pub struct List {
     kind: Kind,
     query: String,
-    confirming: Option<String>,
-    deleting: Option<String>,
-    logging: Option<String>,
-    logged: Option<String>,
-    error: Option<String>,
+    delete: ListDelete,
+    action: Action,
+    notice: Notice,
+}
+
+#[derive(Debug, Default)]
+enum ListDelete {
+    #[default]
+    Idle,
+    Confirming(String),
+    Deleting(String),
+}
+
+#[derive(Debug, Default)]
+enum Action {
+    #[default]
+    Idle,
+    Logging(String),
+}
+
+#[derive(Debug, Default, PartialEq)]
+enum Notice {
+    #[default]
+    None,
+    Logged(String),
+    Error {
+        message: String,
+        logged: Option<String>,
+    },
+}
+
+impl Notice {
+    fn logged(&self) -> Option<&str> {
+        match self {
+            Self::Logged(id) => Some(id),
+            Self::Error {
+                logged: Some(id), ..
+            } => Some(id),
+            Self::None | Self::Error { logged: None, .. } => None,
+        }
+    }
+
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Error { message, .. } => Some(message),
+            Self::None | Self::Logged(_) => None,
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -91,16 +134,23 @@ impl List {
         Self {
             kind,
             query: String::new(),
-            confirming: None,
-            deleting: None,
-            logging: None,
-            logged: None,
-            error: None,
+            delete: ListDelete::Idle,
+            action: Action::Idle,
+            notice: Notice::None,
         }
     }
 
     fn is_free(&self) -> bool {
-        self.deleting.is_none() && self.logging.is_none()
+        matches!(self.delete, ListDelete::Idle | ListDelete::Confirming(_))
+            && matches!(self.action, Action::Idle)
+    }
+
+    fn clear_error(&mut self) {
+        let notice = std::mem::replace(&mut self.notice, Notice::None);
+        self.notice = match notice {
+            Notice::Error { logged, .. } => logged.map_or(Notice::None, Notice::Logged),
+            other => other,
+        };
     }
 
     pub fn sync(&mut self, ctx: &mut Ctx) {
@@ -124,17 +174,23 @@ impl List {
             (LibraryListEvent::Create, Kind::Foods) => ctx.go(Route::CustomFoodCreate),
             (LibraryListEvent::Create, Kind::Meals) => ctx.go(Route::MealCreate),
             (LibraryListEvent::Delete(id), _) if self.is_free() => {
-                (self.confirming, self.error) = (Some(id), None);
+                self.delete = ListDelete::Confirming(id);
+                self.clear_error();
             }
             (LibraryListEvent::Edit(id), Kind::Foods) => {
                 ctx.go(Route::CustomFoodEdit(ProductId::from(id)))
             }
             (LibraryListEvent::Edit(id), Kind::Meals) => ctx.go(Route::MealEdit(MealId::from(id))),
-            (LibraryListEvent::DismissMessage, _) => (self.logged, self.error) = (None, None),
-            (LibraryListEvent::CancelDelete, _) => self.confirming = None,
+            (LibraryListEvent::DismissMessage, _) => self.notice = Notice::None,
+            (LibraryListEvent::CancelDelete, _) => {
+                if matches!(self.delete, ListDelete::Confirming(_)) {
+                    self.delete = ListDelete::Idle;
+                }
+            }
             (LibraryListEvent::ConfirmDelete, kind) => {
-                if let Some(id) = self.confirming.take() {
-                    self.deleting = Some(id.clone());
+                if let ListDelete::Confirming(id) = &self.delete {
+                    let id = id.clone();
+                    self.delete = ListDelete::Deleting(id.clone());
                     let target = id.clone();
                     let done = |r| LibraryListEvent::Deleted(id, r);
                     return match kind {
@@ -154,29 +210,39 @@ impl List {
                         ItemRef::Meal(meal_id),
                         form.quantity.clone(),
                     );
-                    (self.logging, self.logged, self.error) = (Some(id.clone()), None, None);
+                    self.action = Action::Logging(id.clone());
+                    self.notice = Notice::None;
                     return ctx
                         .api
                         .create_log(&log, |r| LibraryListEvent::Logged(id, r));
                 }
             }
             (LibraryListEvent::Logged(id, reply), _) => {
-                self.logging = None;
+                self.action = Action::Idle;
                 match reply {
                     Ok(log) => {
                         let native = ctx.is_native();
                         ctx.store.log_saved(&log, native);
-                        self.logged = Some(id);
+                        self.notice = Notice::Logged(id);
                     }
-                    Err(error) => self.error = Some(ctx.failed_create(error)),
+                    Err(error) => {
+                        self.notice = Notice::Error {
+                            message: ctx.failed_create(error),
+                            logged: None,
+                        };
+                    }
                 }
             }
             (LibraryListEvent::Delete(_) | LibraryListEvent::QuickAdd(_), _) => {}
             (LibraryListEvent::Deleted(id, reply), kind) => {
-                self.deleting = None;
+                self.delete = ListDelete::Idle;
                 match (reply, kind) {
                     (Err(error), _) if error.status() != Some(404) => {
-                        self.error = Some(ctx.failed(error));
+                        let logged = self.notice.logged().map(str::to_owned);
+                        self.notice = Notice::Error {
+                            message: ctx.failed(error),
+                            logged,
+                        };
                     }
                     (_, Kind::Foods) => ctx.store.food_deleted(&ProductId::from(id)),
                     (_, Kind::Meals) => ctx.store.meal_deleted(&MealId::from(id)),
@@ -223,11 +289,20 @@ impl List {
             query: self.query.clone(),
             rows,
             empty: empty.map(|k| ctx.t(k)),
-            confirming: self.confirming.clone(),
-            deleting: self.deleting.clone(),
-            logging: self.logging.clone(),
-            logged: self.logged.clone(),
-            error: self.error.clone(),
+            confirming: match &self.delete {
+                ListDelete::Confirming(id) => Some(id.clone()),
+                ListDelete::Idle | ListDelete::Deleting(_) => None,
+            },
+            deleting: match &self.delete {
+                ListDelete::Deleting(id) => Some(id.clone()),
+                ListDelete::Idle | ListDelete::Confirming(_) => None,
+            },
+            logging: match &self.action {
+                Action::Logging(id) => Some(id.clone()),
+                Action::Idle => None,
+            },
+            logged: self.notice.logged().map(str::to_owned),
+            error: self.notice.error().map(str::to_owned),
         }
     }
 }
@@ -287,9 +362,16 @@ fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
 #[derive(Debug)]
 pub struct Food {
     id: ProductId,
-    confirming: bool,
-    deleting: bool,
-    error: Option<String>,
+    delete: FoodDelete,
+}
+
+#[derive(Debug, Default)]
+enum FoodDelete {
+    #[default]
+    Idle,
+    Confirm,
+    Deleting,
+    Failed(String),
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -334,9 +416,7 @@ impl Food {
     pub fn new(id: ProductId) -> Self {
         Self {
             id,
-            confirming: false,
-            deleting: false,
-            error: None,
+            delete: FoodDelete::Idle,
         }
     }
 
@@ -353,18 +433,30 @@ impl Food {
                 slot: None,
                 note: None,
             }),
-            FoodEvent::Delete => (self.confirming, self.error) = (!self.deleting, None),
-            FoodEvent::CancelDelete => self.confirming = false,
+            FoodEvent::Delete => {
+                self.delete = match std::mem::replace(&mut self.delete, FoodDelete::Idle) {
+                    FoodDelete::Deleting => FoodDelete::Deleting,
+                    FoodDelete::Confirm | FoodDelete::Idle | FoodDelete::Failed(_) => {
+                        FoodDelete::Confirm
+                    }
+                };
+            }
+            FoodEvent::CancelDelete => {
+                if matches!(self.delete, FoodDelete::Confirm) {
+                    self.delete = FoodDelete::Idle;
+                }
+            }
             FoodEvent::ConfirmDelete => {
-                if std::mem::take(&mut self.confirming) {
-                    self.deleting = true;
+                if matches!(self.delete, FoodDelete::Confirm) {
+                    self.delete = FoodDelete::Deleting;
                     return ctx.api.delete_food(self.id.clone(), FoodEvent::Deleted);
                 }
             }
             FoodEvent::Deleted(Err(error)) if error.status() != Some(404) => {
-                (self.deleting, self.error) = (false, Some(ctx.failed(error)));
+                self.delete = FoodDelete::Failed(ctx.failed(error));
             }
             FoodEvent::Deleted(_) => {
+                self.delete = FoodDelete::Idle;
                 ctx.store.food_deleted(&self.id);
                 ctx.replace(Route::CustomFoods);
             }
@@ -416,9 +508,12 @@ impl Food {
             source_url,
             source_label,
             editable: food.is_some_and(|f| f.source == "USER"),
-            confirming_delete: self.confirming,
-            deleting: self.deleting,
-            error: self.error.clone(),
+            confirming_delete: matches!(self.delete, FoodDelete::Confirm),
+            deleting: matches!(self.delete, FoodDelete::Deleting),
+            error: match &self.delete {
+                FoodDelete::Failed(message) => Some(message.clone()),
+                FoodDelete::Idle | FoodDelete::Confirm | FoodDelete::Deleting => None,
+            },
         }
     }
 }

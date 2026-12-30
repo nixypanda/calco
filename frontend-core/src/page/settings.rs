@@ -17,9 +17,16 @@ const MAX_ACTIVE_KEYS: usize = 10;
 pub struct Slots {
     /// `None` until the user changes something.
     enabled: Option<Vec<MealSlot>>,
-    busy: bool,
-    saved: bool,
-    error: Option<String>,
+    save: SaveStatus,
+}
+
+#[derive(Debug, Default)]
+enum SaveStatus {
+    #[default]
+    Idle,
+    Saving,
+    Saved,
+    Failed(String),
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -72,7 +79,10 @@ impl Slots {
 
     pub fn update(&mut self, event: SlotsEvent, ctx: &mut Ctx) -> Cmd<SlotsEvent> {
         match event {
-            SlotsEvent::Toggle(slot) if !self.busy && ctx.store.prefs.get(&()).is_some() => {
+            SlotsEvent::Toggle(slot)
+                if !matches!(self.save, SaveStatus::Saving)
+                    && ctx.store.prefs.get(&()).is_some() =>
+            {
                 let now = self.enabled(ctx);
                 self.enabled = Some(
                     MealSlot::ALL
@@ -80,37 +90,36 @@ impl Slots {
                         .filter(|s| now.contains(s) != (*s == slot))
                         .collect(),
                 );
-                (self.saved, self.error) = (false, None);
+                self.save = SaveStatus::Idle;
             }
-            SlotsEvent::Submit if !self.busy => {
+            SlotsEvent::Submit if !matches!(self.save, SaveStatus::Saving) => {
                 let Some(enabled_meal_slots) = MealSlotSet::new(self.enabled(ctx)) else {
-                    self.error = Some(ctx.t("DiarySettingsSelectAtLeastOne"));
+                    self.save = SaveStatus::Failed(ctx.t("DiarySettingsSelectAtLeastOne"));
                     return Cmd::done();
                 };
-                (self.busy, self.saved, self.error) = (true, false, None);
+                self.save = SaveStatus::Saving;
                 return ctx
                     .api
                     .save_diary_prefs(&DiaryPrefs { enabled_meal_slots }, SlotsEvent::Saved);
             }
             SlotsEvent::Toggle(_) | SlotsEvent::Submit => {}
-            SlotsEvent::Saved(reply) => {
-                self.busy = false;
-                match reply {
-                    Ok(prefs) => {
-                        ctx.store.prefs.put(&(), prefs);
-                        (self.enabled, self.saved) = (None, true);
-                        ctx.notice = Some(ctx.t("DiarySettingsSaved"));
-                        ctx.close();
-                    }
-                    Err(error) => self.error = Some(ctx.failed(error)),
+            SlotsEvent::Saved(reply) => match reply {
+                Ok(prefs) => {
+                    ctx.store.prefs.put(&(), prefs);
+                    self.enabled = None;
+                    self.save = SaveStatus::Saved;
+                    ctx.notice = Some(ctx.t("DiarySettingsSaved"));
+                    ctx.close();
                 }
-            }
+                Err(error) => self.save = SaveStatus::Failed(ctx.failed(error)),
+            },
         }
         Cmd::done()
     }
 
     pub fn view(&self, ctx: &Ctx) -> SlotsView {
         let enabled = self.enabled(ctx);
+        let busy = matches!(self.save, SaveStatus::Saving);
         SlotsView {
             status: ctx.status(&ctx.store.prefs.load(&())),
             slots: MealSlot::ALL
@@ -120,10 +129,14 @@ impl Slots {
                     enabled: enabled.contains(&slot),
                 })
                 .into(),
-            can_save: self.is_dirty() && !self.busy && !enabled.is_empty(),
-            busy: self.busy,
-            saved: self.saved,
-            error: self.error.clone().or_else(|| {
+            can_save: self.is_dirty() && !busy && !enabled.is_empty(),
+            busy,
+            saved: matches!(self.save, SaveStatus::Saved),
+            error: match &self.save {
+                SaveStatus::Failed(message) => Some(message.clone()),
+                SaveStatus::Idle | SaveStatus::Saving | SaveStatus::Saved => None,
+            }
+            .or_else(|| {
                 (self.is_dirty() && enabled.is_empty())
                     .then(|| ctx.t("DiarySettingsSelectAtLeastOne"))
             }),
@@ -133,9 +146,48 @@ impl Slots {
 
 #[derive(Debug, Default)]
 pub struct Keys {
-    confirming: Option<ApiKeyId>,
-    revoking: bool,
-    error: Option<String>,
+    action: KeysAction,
+}
+
+#[derive(Debug, Default)]
+enum KeysAction {
+    #[default]
+    Idle,
+    Confirming(ApiKeyId),
+    Revoking {
+        target: ApiKeyId,
+        error: Option<String>,
+    },
+    Failed {
+        target: Option<ApiKeyId>,
+        message: String,
+    },
+}
+
+impl KeysAction {
+    fn is_revoking(&self) -> bool {
+        matches!(self, Self::Revoking { .. })
+    }
+
+    fn target(&self) -> Option<&ApiKeyId> {
+        match self {
+            Self::Confirming(target) => Some(target),
+            Self::Revoking { target, .. } => Some(target),
+            Self::Failed {
+                target: Some(target),
+                ..
+            } => Some(target),
+            Self::Idle | Self::Failed { target: None, .. } => None,
+        }
+    }
+
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Failed { message, .. } => Some(message),
+            Self::Revoking { error, .. } => error.as_deref(),
+            Self::Idle | Self::Confirming(_) => None,
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -218,32 +270,62 @@ impl Keys {
     pub fn update(&mut self, event: KeysEvent, ctx: &mut Ctx) -> Cmd<KeysEvent> {
         match event {
             KeysEvent::Create => ctx.go(Route::ApiKeyCreate),
-            KeysEvent::Revoke(id) if !self.revoking => {
-                (self.confirming, self.error) = (Some(ApiKeyId::from(id)), None)
+            KeysEvent::Revoke(id) if !self.action.is_revoking() => {
+                self.action = KeysAction::Confirming(ApiKeyId::from(id));
             }
-            KeysEvent::CancelRevoke if !self.revoking => self.confirming = None,
-            KeysEvent::ConfirmRevoke if !self.revoking => {
-                if let Some(id) = self.confirming.clone() {
-                    self.revoking = true;
-                    let key = id.to_string();
+            KeysEvent::CancelRevoke if !self.action.is_revoking() => {
+                self.action = match std::mem::replace(&mut self.action, KeysAction::Idle) {
+                    KeysAction::Confirming(_) => KeysAction::Idle,
+                    KeysAction::Failed { message, .. } => KeysAction::Failed {
+                        target: None,
+                        message,
+                    },
+                    other => other,
+                };
+            }
+            KeysEvent::ConfirmRevoke if !self.action.is_revoking() => {
+                let target = self.action.target().cloned();
+                if let Some(target) = target {
+                    let error = self.action.error().map(str::to_owned);
+                    self.action = KeysAction::Revoking {
+                        target: target.clone(),
+                        error,
+                    };
+                    let key = target.to_string();
                     return ctx
                         .api
-                        .revoke_api_key(id, move |r| KeysEvent::Revoked(key, r));
+                        .revoke_api_key(target, move |r| KeysEvent::Revoked(key, r));
                 }
             }
             KeysEvent::Revoke(_) | KeysEvent::CancelRevoke | KeysEvent::ConfirmRevoke => {}
             KeysEvent::Revoked(id, reply) => {
-                self.revoking = false;
+                let target = match &self.action {
+                    KeysAction::Revoking { target, .. } => Some(target.clone()),
+                    _ => None,
+                };
                 match reply {
                     Err(error) if error.status() != Some(404) => {
-                        self.error = Some(ctx.failed(error))
+                        self.action = KeysAction::Failed {
+                            target: target.or_else(|| Some(ApiKeyId::from(id))),
+                            message: ctx.failed(error),
+                        };
                     }
                     _ => {
-                        self.confirming = None;
+                        let stale_error =
+                            match std::mem::replace(&mut self.action, KeysAction::Idle) {
+                                KeysAction::Revoking { error, .. } => error,
+                                _ => None,
+                            };
                         let id = ApiKeyId::from(id);
                         ctx.store
                             .api_keys
                             .patch(&(), |keys| keys.retain(|k| k.id != id));
+                        if let Some(message) = stale_error {
+                            self.action = KeysAction::Failed {
+                                target: None,
+                                message,
+                            };
+                        }
                     }
                 }
             }
@@ -259,9 +341,7 @@ impl Keys {
         } else {
             &[]
         };
-        let target = keys
-            .iter()
-            .find(|k| self.confirming.as_ref() == Some(&k.id));
+        let target = keys.iter().find(|k| self.action.target() == Some(&k.id));
         KeysView {
             status,
             keys: keys.iter().map(|k| key_view(ctx, k)).collect(),
@@ -269,8 +349,8 @@ impl Keys {
             confirming: target.map(|k| k.id.to_string()),
             confirm_text: target
                 .map(|k| ctx.tf("ApiKeysRevokeDescription", &[&k.name, &k.token_hint])),
-            revoking: self.revoking,
-            error: self.error.clone(),
+            revoking: self.action.is_revoking(),
+            error: self.action.error().map(str::to_owned),
         }
     }
 }
@@ -280,11 +360,15 @@ pub struct NewKey {
     name: String,
     scope: KeyScope,
     expires_in_days: Option<u32>,
-    busy: bool,
-    error: Option<String>,
-    uncertain: bool,
-    created: Option<CreatedApiKey>,
-    copy: CopyState,
+    phase: Phase,
+}
+
+#[derive(Debug)]
+enum Phase {
+    Editing { uncertain: bool },
+    Submitting,
+    Failed { message: String, uncertain: bool },
+    Created { key: CreatedApiKey, copy: CopyState },
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,11 +424,7 @@ impl Default for NewKey {
             name: String::new(),
             scope: KeyScope::Read,
             expires_in_days: Some(90),
-            busy: false,
-            error: None,
-            uncertain: false,
-            created: None,
-            copy: CopyState::Idle,
+            phase: Phase::Editing { uncertain: false },
         }
     }
 }
@@ -379,50 +459,69 @@ fn check_name(name: &str) -> Result<(), &'static str> {
 impl NewKey {
     pub fn update(&mut self, event: NewKeyEvent, ctx: &mut Ctx) -> Cmd<NewKeyEvent> {
         match event {
-            NewKeyEvent::Created(reply) => {
-                self.busy = false;
-                match reply {
-                    Ok(created) => {
-                        ctx.store.api_keys.invalidate(|_| true);
-                        self.created = Some(created);
-                    }
-                    Err(error) => {
-                        self.uncertain = error.may_have_saved();
-                        ctx.store.api_keys.invalidate(|_| self.uncertain);
-                        self.error = Some(ctx.failed(error));
-                    }
+            NewKeyEvent::Created(reply) => match reply {
+                Ok(created) => {
+                    ctx.store.api_keys.invalidate(|_| true);
+                    self.phase = Phase::Created {
+                        key: created,
+                        copy: CopyState::Idle,
+                    };
                 }
-            }
+                Err(error) => {
+                    let uncertain = error.may_have_saved();
+                    ctx.store.api_keys.invalidate(|_| uncertain);
+                    self.phase = Phase::Failed {
+                        message: ctx.failed(error),
+                        uncertain,
+                    };
+                }
+            },
             NewKeyEvent::Copied(ok) => {
-                self.copy = if ok {
-                    CopyState::Copied
-                } else {
-                    CopyState::Failed
+                if let Phase::Created { copy, .. } = &mut self.phase {
+                    *copy = if ok {
+                        CopyState::Copied
+                    } else {
+                        CopyState::Failed
+                    };
                 }
             }
             NewKeyEvent::Copy => {
-                if let Some(created) = self
-                    .created
-                    .as_ref()
-                    .filter(|_| self.copy != CopyState::Copying)
+                if let Phase::Created { key, copy } = &mut self.phase
+                    && *copy != CopyState::Copying
                 {
-                    self.copy = CopyState::Copying;
-                    return ask(ShellOp::CopyText(created.token.clone()), |r| {
+                    *copy = CopyState::Copying;
+                    let token = key.token.clone();
+                    return ask(ShellOp::CopyText(token), |r| {
                         NewKeyEvent::Copied(r == ShellReply::Done)
                     });
                 }
             }
             NewKeyEvent::Done => ctx.replace(Route::ApiKeys),
-            _ if self.busy || self.created.is_some() => {}
-            NewKeyEvent::Name(v) => (self.name, self.error) = (v, None),
-            NewKeyEvent::Scope(v) => (self.scope, self.error) = (v, None),
-            NewKeyEvent::ExpiresInDays(v) => (self.expires_in_days, self.error) = (v, None),
+            _ if matches!(self.phase, Phase::Submitting | Phase::Created { .. }) => {}
+            NewKeyEvent::Name(v) => {
+                self.name = v;
+                self.edit();
+            }
+            NewKeyEvent::Scope(v) => {
+                self.scope = v;
+                self.edit();
+            }
+            NewKeyEvent::ExpiresInDays(v) => {
+                self.expires_in_days = v;
+                self.edit();
+            }
             NewKeyEvent::Submit => {
                 self.name = self.name.trim().to_owned();
                 match check_name(&self.name) {
-                    Err(key) => self.error = Some(ctx.t(key)),
+                    Err(key) => {
+                        let uncertain = self.uncertain();
+                        self.phase = Phase::Failed {
+                            message: ctx.t(key),
+                            uncertain,
+                        };
+                    }
                     Ok(()) => {
-                        (self.busy, self.uncertain, self.error) = (true, false, None);
+                        self.phase = Phase::Submitting;
                         let body = NewApiKey {
                             name: self.name.clone(),
                             scope: self.scope,
@@ -434,6 +533,20 @@ impl NewKey {
             }
         }
         Cmd::done()
+    }
+
+    fn edit(&mut self) {
+        if !matches!(self.phase, Phase::Created { .. } | Phase::Submitting) {
+            let uncertain = self.uncertain();
+            self.phase = Phase::Editing { uncertain };
+        }
+    }
+
+    fn uncertain(&self) -> bool {
+        match &self.phase {
+            Phase::Editing { uncertain } | Phase::Failed { uncertain, .. } => *uncertain,
+            Phase::Submitting | Phase::Created { .. } => false,
+        }
     }
 
     pub fn view(&self, ctx: &Ctx) -> NewKeyView {
@@ -458,11 +571,20 @@ impl NewKey {
                     label: ctx.t(key),
                 })
                 .into(),
-            busy: self.busy,
-            uncertain: self.uncertain,
-            error: self.error.clone(),
-            token: self.created.as_ref().map(|c| c.token.clone()),
-            copy: self.copy,
+            busy: matches!(self.phase, Phase::Submitting),
+            uncertain: self.uncertain(),
+            error: match &self.phase {
+                Phase::Failed { message, .. } => Some(message.clone()),
+                Phase::Editing { .. } | Phase::Submitting | Phase::Created { .. } => None,
+            },
+            token: match &self.phase {
+                Phase::Created { key, .. } => Some(key.token.clone()),
+                Phase::Editing { .. } | Phase::Submitting | Phase::Failed { .. } => None,
+            },
+            copy: match &self.phase {
+                Phase::Created { copy, .. } => *copy,
+                Phase::Editing { .. } | Phase::Submitting | Phase::Failed { .. } => CopyState::Idle,
+            },
         }
     }
 }

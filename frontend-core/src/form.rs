@@ -11,14 +11,28 @@ use crate::{
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum QuantitySource {
+    #[default]
+    Suggested,
+    Edited,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum SubmitStatus {
+    #[default]
+    Idle,
+    Submitting,
+    Failed(String),
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LogForm {
     pub quantity: Quantity,
     pub slot: Option<MealSlot>,
     pub notes: String,
-    pub edited: bool,
-    pub busy: bool,
-    pub error: Option<String>,
+    source: QuantitySource,
+    submit: SubmitStatus,
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -75,11 +89,15 @@ impl LogForm {
     }
 
     pub fn update(&mut self, event: FormEvent) {
-        self.error = None;
-        self.edited |= matches!(
+        if matches!(self.submit, SubmitStatus::Failed(_)) {
+            self.submit = SubmitStatus::Idle;
+        }
+        if matches!(
             event,
             FormEvent::Amount(_) | FormEvent::Unit(_) | FormEvent::Quantity(_)
-        );
+        ) {
+            self.source = QuantitySource::Edited;
+        }
         match event {
             FormEvent::Amount(value) => self.quantity.amount = value,
             FormEvent::Unit(value) => self.quantity.unit = value,
@@ -91,9 +109,13 @@ impl LogForm {
 
     /// Fills in the last used amount unless the user already typed one.
     pub fn suggest(&mut self, quantity: Quantity) {
-        if !self.edited {
+        if self.source == QuantitySource::Suggested {
             self.quantity = quantity;
         }
+    }
+
+    pub fn is_submitting(&self) -> bool {
+        matches!(self.submit, SubmitStatus::Submitting)
     }
 
     pub fn checked_quantity(&self) -> Result<Quantity, &'static str> {
@@ -104,23 +126,27 @@ impl LogForm {
 
     /// Validates and marks the form busy, or shows what is wrong.
     pub fn submit(&mut self, ctx: &Ctx) -> Option<Quantity> {
-        if self.busy {
+        if self.is_submitting() {
             return None;
         }
         match self.checked_quantity() {
             Ok(quantity) => {
-                (self.busy, self.error) = (true, None);
+                self.submit = SubmitStatus::Submitting;
                 Some(quantity)
             }
             Err(key) => {
-                self.error = Some(ctx.t(key));
+                self.submit = SubmitStatus::Failed(ctx.t(key));
                 None
             }
         }
     }
 
     pub fn fail(&mut self, message: String) {
-        (self.busy, self.error) = (false, Some(message));
+        self.submit = SubmitStatus::Failed(message);
+    }
+
+    pub fn succeeded(&mut self) {
+        self.submit = SubmitStatus::Idle;
     }
 
     pub fn new_log(&self, ctx: &Ctx, date: LocalDate, item: ItemRef, quantity: Quantity) -> NewLog {
@@ -151,8 +177,11 @@ impl LogForm {
                 })
                 .collect(),
             amount_error: self.checked_quantity().err().map(|key| ctx.t(key)),
-            error: self.error.clone(),
-            busy: self.busy,
+            error: match &self.submit {
+                SubmitStatus::Failed(message) => Some(message.clone()),
+                SubmitStatus::Idle | SubmitStatus::Submitting => None,
+            },
+            busy: self.is_submitting(),
         }
     }
 }

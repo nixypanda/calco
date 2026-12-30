@@ -479,6 +479,30 @@ fn a_meal_with_a_deleted_food_can_be_repaired_but_not_logged() {
 }
 
 #[test]
+fn a_failed_meal_delete_reports_it_and_can_be_confirmed_again() {
+    let mut shell = Shell::open_with("/meals/m1", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Meal(event));
+    act(&mut shell, meal::Event::Delete);
+    assert!(shown!(shell, Meal).confirming_delete);
+    act(&mut shell, meal::Event::CancelDelete);
+    assert!(!shown!(shell, Meal).confirming_delete);
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::ConfirmDelete);
+    assert!(shown!(shell, Meal).deleting);
+    shell.fail("DELETE /api/meals/m1", 500, "internal");
+    let view = shown!(shell, Meal);
+    assert!(!view.deleting && !view.confirming_delete);
+    assert_eq!(view.delete_error.as_deref(), Some("server says internal"));
+    assert_eq!(shell.path(), "/meals/m1");
+    act(&mut shell, meal::Event::Delete);
+    let view = shown!(shell, Meal);
+    assert!(view.confirming_delete && view.delete_error.is_none());
+    act(&mut shell, meal::Event::ConfirmDelete);
+    shell.reply("DELETE /api/meals/m1", json!(null));
+    assert_eq!(shell.path(), "/meals");
+}
+
+#[test]
 fn a_meal_quick_adds_its_whole_portion_and_a_deletion_waits_for_it() {
     let mut shell = Shell::open_with("/meals", meals);
     shell.page(PageEvent::Library(LibraryListEvent::QuickAdd("m1".into())));
@@ -848,6 +872,27 @@ fn an_api_key_is_shown_once_and_can_be_copied() {
 }
 
 #[test]
+fn a_key_that_may_exist_can_be_edited_before_retrying() {
+    let mut shell = Shell::open("/settings/api-keys/new");
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::NewApiKey(event));
+    assert_eq!(shown!(shell, NewApiKey).copy, CopyState::Idle);
+    act(&mut shell, NewKeyEvent::Copy);
+    assert!(shell.question().is_none());
+    act(&mut shell, NewKeyEvent::Name("Script".into()));
+    act(&mut shell, NewKeyEvent::Submit);
+    shell.drop_connection("POST /api/auth/api-keys");
+    let view = shown!(shell, NewApiKey);
+    assert!(view.uncertain && view.error.is_some() && view.token.is_none());
+    act(&mut shell, NewKeyEvent::Name("Script 2".into()));
+    let view = shown!(shell, NewApiKey);
+    assert!(view.uncertain && view.error.is_none());
+    act(&mut shell, NewKeyEvent::Submit);
+    let view = shown!(shell, NewApiKey);
+    assert!(view.busy && !view.uncertain && view.error.is_none());
+    assert_eq!(shell.waiting(), ["POST /api/auth/api-keys"]);
+}
+
+#[test]
 fn a_key_is_revoked_after_confirming_and_stays_if_that_fails() {
     let mut shell = Shell::open_with("/settings/api-keys", |s| {
         s.serve(
@@ -873,6 +918,153 @@ fn as_admin(shell: &mut Shell) {
     shell.serve("GET /api/admin/users", json!({ "users": [] }));
     let user = |status: &str| json!({ "id": "u2", "username": "ravi", "display_name": "Ravi", "role": "user", "status": status });
     shell.serve("GET /api/admin/users/u2", user("active"));
+}
+
+#[test]
+fn a_second_delete_keeps_the_meal_delete_confirmation() {
+    let mut shell = Shell::open_with("/meals/m1", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Meal(event));
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::Delete);
+    assert!(shown!(shell, Meal).confirming_delete);
+    act(&mut shell, meal::Event::CancelDelete);
+    assert!(!shown!(shell, Meal).confirming_delete);
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::Delete);
+    assert!(shown!(shell, Meal).confirming_delete);
+    act(&mut shell, meal::Event::ConfirmDelete);
+    assert!(shown!(shell, Meal).deleting);
+    shell.reply("DELETE /api/meals/m1", json!(null));
+    assert_eq!(shell.path(), "/meals");
+}
+
+#[test]
+fn a_second_delete_keeps_the_custom_food_delete_confirmation() {
+    let mut shell = Shell::open_with("/foods/custom/oats", |s| {
+        s.serve("GET /api/foods/oats", food("oats"));
+        s.serve("GET /api/foods/custom", json!({ "items": [] }));
+    });
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::CustomFood(event));
+    act(&mut shell, FoodEvent::Delete);
+    act(&mut shell, FoodEvent::Delete);
+    assert!(shown!(shell, CustomFood).confirming_delete);
+    act(&mut shell, FoodEvent::CancelDelete);
+    assert!(!shown!(shell, CustomFood).confirming_delete);
+    act(&mut shell, FoodEvent::Delete);
+    act(&mut shell, FoodEvent::Delete);
+    assert!(shown!(shell, CustomFood).confirming_delete);
+    act(&mut shell, FoodEvent::ConfirmDelete);
+    assert!(shown!(shell, CustomFood).deleting);
+    shell.reply("DELETE /api/foods/custom/oats", json!(null));
+    assert_eq!(shell.path(), "/foods/custom");
+}
+
+#[test]
+fn confirming_a_list_delete_twice_keeps_it_and_confirms_once() {
+    let mut shell = Shell::open_with("/meals", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Library(event));
+    for _ in 0..2 {
+        act(&mut shell, LibraryListEvent::Delete("m1".into()));
+        assert_eq!(shown!(shell, Library).confirming.as_deref(), Some("m1"));
+    }
+    act(&mut shell, LibraryListEvent::ConfirmDelete);
+    let view = shown!(shell, Library);
+    assert_eq!(view.deleting.as_deref(), Some("m1"));
+    act(&mut shell, LibraryListEvent::ConfirmDelete);
+    let deletes = shell
+        .waiting()
+        .into_iter()
+        .filter(|line| line.starts_with("DELETE /api/meals/m1"))
+        .count();
+    assert_eq!(deletes, 1);
+    assert_eq!(shown!(shell, Library).deleting.as_deref(), Some("m1"));
+    shell.reply("DELETE /api/meals/m1", json!(null));
+}
+
+#[test]
+fn logging_a_meal_preserves_delete_confirmation_progress_and_error() {
+    let mut shell = Shell::open_native("/meals/m1", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Meal(event));
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::Submit);
+    assert!(shell.is_waiting("POST /api/logs"));
+    let view = shown!(shell, Meal);
+    assert!(view.confirming_delete && view.form.expect("a form").busy);
+    shell.reply("POST /api/logs", log("a", "lunch", "300", "5"));
+    let view = shown!(shell, Meal);
+    assert!(view.logged && view.confirming_delete && !view.form.expect("a form").busy);
+    act(&mut shell, meal::Event::CancelDelete);
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::ConfirmDelete);
+    shell.fail("DELETE /api/meals/m1", 500, "internal");
+    let view = shown!(shell, Meal);
+    assert!(view.delete_error.is_some() && !view.confirming_delete);
+    act(&mut shell, meal::Event::Submit);
+    assert!(shell.is_waiting("POST /api/logs"));
+    let view = shown!(shell, Meal);
+    assert!(view.delete_error.is_some() && view.form.expect("a form").busy);
+    shell.reply("POST /api/logs", log("b", "lunch", "300", "5"));
+    let view = shown!(shell, Meal);
+    assert!(view.logged && view.delete_error.is_some());
+}
+
+#[test]
+fn logging_a_meal_does_not_drop_a_delete_in_progress() {
+    let mut shell = Shell::open_native("/meals/m1", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Meal(event));
+    act(&mut shell, meal::Event::Delete);
+    act(&mut shell, meal::Event::ConfirmDelete);
+    assert!(shown!(shell, Meal).deleting);
+    act(&mut shell, meal::Event::Submit);
+    assert!(shell.is_waiting("POST /api/logs"));
+    let view = shown!(shell, Meal);
+    assert!(view.deleting && view.form.expect("a form").busy);
+    shell.reply("POST /api/logs", log("a", "lunch", "300", "5"));
+    let view = shown!(shell, Meal);
+    assert!(view.logged && view.deleting && !view.form.expect("a form").busy);
+}
+
+#[test]
+fn clearing_a_list_error_keeps_the_logged_notice() {
+    let mut shell = Shell::open_with("/meals", meals);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::Library(event));
+    act(&mut shell, LibraryListEvent::QuickAdd("m1".into()));
+    shell.reply("POST /api/logs", log("a", "lunch", "300", "5"));
+    assert!(shown!(shell, Library).logged.is_some());
+    act(&mut shell, LibraryListEvent::Delete("m1".into()));
+    let view = shown!(shell, Library);
+    assert!(view.confirming.is_some() && view.logged.is_some());
+    act(&mut shell, LibraryListEvent::CancelDelete);
+    act(&mut shell, LibraryListEvent::Delete("m1".into()));
+    act(&mut shell, LibraryListEvent::ConfirmDelete);
+    shell.fail("DELETE /api/meals/m1", 500, "internal");
+    let view = shown!(shell, Library);
+    assert!(view.error.is_some() && view.logged.is_some());
+    act(&mut shell, LibraryListEvent::Delete("m1".into()));
+    let view = shown!(shell, Library);
+    assert!(
+        view.error.is_none() && view.logged.is_some() && view.confirming.as_deref() == Some("m1")
+    );
+}
+
+#[test]
+fn a_user_error_survives_opening_and_cancelling_disable() {
+    let mut shell = Shell::open_native("/admin/users/u2/edit", as_admin);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::EditUser(event));
+    act(&mut shell, EditUserEvent::ResetPassword);
+    assert!(shown!(shell, EditUser).error.is_some());
+    act(&mut shell, EditUserEvent::Disable);
+    let view = shown!(shell, EditUser);
+    assert!(view.confirming_disable && view.error.is_some());
+    act(&mut shell, EditUserEvent::CancelDisable);
+    let view = shown!(shell, EditUser);
+    assert!(!view.confirming_disable && view.error.is_some());
+    act(&mut shell, EditUserEvent::Disable);
+    let view = shown!(shell, EditUser);
+    assert!(view.confirming_disable && view.error.is_some());
+    act(&mut shell, EditUserEvent::Password("newpass".into()));
+    let view = shown!(shell, EditUser);
+    assert!(view.confirming_disable && view.error.is_none());
 }
 
 #[test]
@@ -905,10 +1097,32 @@ fn disabling_a_user_asks_first_and_reloads_them() {
     act(&mut shell, EditUserEvent::ConfirmDisable);
     assert!(shell.waiting().is_empty());
     act(&mut shell, EditUserEvent::Disable);
+    act(&mut shell, EditUserEvent::CancelDisable);
+    assert!(!shown!(shell, EditUser).confirming_disable);
+    act(&mut shell, EditUserEvent::Disable);
     act(&mut shell, EditUserEvent::ConfirmDisable);
     act(&mut shell, EditUserEvent::Enable);
     assert_eq!(shell.waiting(), ["POST /api/admin/users/u2/disable"]);
     shell.hold("GET /api/admin/users/u2");
     shell.reply("POST /api/admin/users/u2/disable", json!(null));
     assert!(shell.is_waiting("GET /api/admin/users/u2"));
+}
+
+#[test]
+fn a_failed_user_action_can_be_fixed_and_retried() {
+    let mut shell = Shell::open_native("/admin/users/u2/edit", as_admin);
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::EditUser(event));
+    act(&mut shell, EditUserEvent::Disable);
+    act(&mut shell, EditUserEvent::ConfirmDisable);
+    shell.fail("POST /api/admin/users/u2/disable", 500, "internal");
+    let view = shown!(shell, EditUser);
+    assert!(view.error.is_some() && view.busy.is_none() && !view.confirming_disable);
+    act(&mut shell, EditUserEvent::Password("".into()));
+    assert!(shown!(shell, EditUser).error.is_none());
+    act(&mut shell, EditUserEvent::ResetPassword);
+    assert_eq!(
+        shown!(shell, EditUser).error.as_deref(),
+        Some("New password is required")
+    );
+    assert!(shell.waiting().is_empty());
 }

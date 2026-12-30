@@ -16,13 +16,53 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug)]
 pub struct Model {
     id: LogId,
-    /// The log as the form was filled from it. Its `updated_at` guards the save.
-    opened: Option<FoodLog>,
-    form: LogForm,
+    load: LoadState,
     history: Vec<Quantity>,
-    conflict: bool,
-    confirming: bool,
-    deleting: bool,
+    action: Action,
+}
+
+#[derive(Debug)]
+enum LoadState {
+    Loading,
+    Ready(LoadedLog),
+}
+
+#[derive(Debug)]
+struct LoadedLog {
+    /// The log as the form was filled from it. Its `updated_at` guards the save.
+    log: FoodLog,
+    form: LogForm,
+}
+
+#[derive(Debug)]
+enum Action {
+    Editing { conflict: bool },
+    ConfirmDelete { conflict: bool },
+    Deleting { conflict: bool },
+}
+
+impl Default for Action {
+    fn default() -> Self {
+        Self::Editing { conflict: false }
+    }
+}
+
+impl Action {
+    fn conflict(&self) -> bool {
+        match self {
+            Self::Editing { conflict }
+            | Self::ConfirmDelete { conflict }
+            | Self::Deleting { conflict } => *conflict,
+        }
+    }
+
+    fn with_conflict(&self, conflict: bool) -> Self {
+        match self {
+            Self::Editing { .. } => Self::Editing { conflict },
+            Self::ConfirmDelete { .. } => Self::ConfirmDelete { conflict },
+            Self::Deleting { .. } => Self::Deleting { conflict },
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -65,27 +105,30 @@ pub struct LogEntryView {
 pub type View = LogEntryView;
 
 fn form_of(log: &FoodLog) -> LogForm {
-    LogForm {
-        notes: log.notes.clone().unwrap_or_default(),
-        ..LogForm::new(log.quantity.clone(), log.meal_slot)
-    }
+    let mut form = LogForm::new(log.quantity.clone(), log.meal_slot);
+    form.notes = log.notes.clone().unwrap_or_default();
+    form
 }
 
 impl Model {
     pub fn new(id: LogId) -> Self {
         Self {
             id,
-            opened: None,
-            form: LogForm::default(),
+            load: LoadState::Loading,
             history: Vec::new(),
-            conflict: false,
-            confirming: false,
-            deleting: false,
+            action: Action::default(),
+        }
+    }
+
+    fn loaded(&self) -> Option<&LoadedLog> {
+        match &self.load {
+            LoadState::Loading => None,
+            LoadState::Ready(loaded) => Some(loaded),
         }
     }
 
     fn product<'a>(&self, ctx: &'a Ctx) -> Option<&'a Product> {
-        match self.opened.as_ref()?.item.item_ref()? {
+        match self.loaded()?.log.item.item_ref()? {
             ItemRef::Product(id) => ctx.store.foods.get(&id),
             ItemRef::Meal(_) => None,
         }
@@ -94,25 +137,27 @@ impl Model {
     pub fn sync(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
         ctx.need_log(self.id.clone());
         ctx.need_units(());
-        if let Some(LogItem::Product { id, .. }) = self.opened.as_ref().map(|l| &l.item) {
+        if let Some(LogItem::Product { id, .. }) = self.loaded().map(|l| &l.log.item) {
             ctx.need_food(id.clone());
         }
         let Some(log) = ctx
             .store
             .logs
             .get(&self.id)
-            .filter(|_| self.opened.is_none())
+            .filter(|_| matches!(self.load, LoadState::Loading))
             .cloned()
         else {
             return Cmd::done();
         };
-        self.form = form_of(&log);
         let slot = log.meal_slot.filter(|_| !ctx.is_native());
         let request = log
             .item
             .item_ref()
             .map(|item| last_used(ctx, item, log.log_date, slot, Event::LastUsed));
-        self.opened = Some(log);
+        self.load = LoadState::Ready(LoadedLog {
+            form: form_of(&log),
+            log,
+        });
         request.unwrap_or_else(Cmd::done)
     }
 
@@ -120,29 +165,53 @@ impl Model {
         if let Event::Reload = event {
             ctx.store.logs.remove(&self.id);
             *self = Self::new(self.id.clone());
+            return Cmd::done();
         }
-        let Some(log) = &self.opened else {
+        let LoadState::Ready(loaded) = &mut self.load else {
             return Cmd::done();
         };
         match event {
-            Event::Form(event) => self.form.update(event),
+            Event::Form(event) => loaded.form.update(event),
             Event::Submit => {
-                if let Some(quantity) = self.form.submit(ctx) {
+                if matches!(self.action, Action::Deleting { .. }) {
+                    return Cmd::done();
+                }
+                if let Some(quantity) = loaded.form.submit(ctx) {
                     let edit = LogEdit {
+                        meal_slot: loaded.form.slot,
+                        notes: non_blank(&loaded.form.notes),
+                        expected_updated_at: loaded.log.updated_at.clone(),
                         quantity,
-                        meal_slot: self.form.slot,
-                        notes: non_blank(&self.form.notes),
-                        expected_updated_at: log.updated_at.clone(),
                     };
                     return ctx.api.update_log(self.id.clone(), &edit, Event::Saved);
                 }
             }
-            Event::Delete => self.confirming = !self.form.busy,
-            Event::CancelDelete => self.confirming = false,
+            Event::Delete => {
+                let conflict = self.action.conflict();
+                self.action = if matches!(self.action, Action::Deleting { .. }) {
+                    Action::Deleting { conflict }
+                } else if loaded.form.is_submitting() {
+                    Action::Editing { conflict }
+                } else {
+                    Action::ConfirmDelete { conflict }
+                };
+            }
+            Event::CancelDelete => {
+                if matches!(self.action, Action::ConfirmDelete { .. }) {
+                    self.action = Action::Editing {
+                        conflict: self.action.conflict(),
+                    };
+                }
+            }
             Event::ConfirmDelete => {
-                if std::mem::take(&mut self.confirming) && !self.form.busy {
-                    (self.form.busy, self.deleting) = (true, true);
-                    return ctx.api.delete_log(self.id.clone(), Event::Deleted);
+                if matches!(self.action, Action::ConfirmDelete { .. }) {
+                    let conflict = self.action.conflict();
+                    if loaded.form.is_submitting() {
+                        self.action = Action::Editing { conflict };
+                    } else {
+                        self.action = Action::Deleting { conflict };
+                        return ctx.api.delete_log(self.id.clone(), Event::Deleted);
+                    }
                 }
             }
             Event::LastUsed(Ok(found)) => {
@@ -155,21 +224,28 @@ impl Model {
                 if native {
                     self.finish(ctx, log.log_date);
                 } else {
-                    self.form = form_of(&log);
-                    self.conflict = false;
-                    self.opened = Some(log);
+                    self.load = LoadState::Ready(LoadedLog {
+                        form: form_of(&log),
+                        log,
+                    });
+                    self.action = self.action.with_conflict(false);
                 }
             }
             Event::Deleted(reply) if !matches!(&reply, Err(e) if e.status() != Some(404)) => {
-                let date = log.log_date;
+                let date = loaded.log.log_date;
                 let native = ctx.is_native();
                 ctx.store.log_deleted(&self.id, date, native);
                 self.finish(ctx, date);
             }
             Event::Saved(Err(error)) | Event::Deleted(Err(error)) => {
-                self.deleting = false;
-                self.conflict = ApiError::is_conflict(&error);
-                self.form.fail(ctx.failed(error));
+                let conflict = ApiError::is_conflict(&error);
+                self.action = match self.action {
+                    Action::Deleting { .. } | Action::Editing { .. } => {
+                        Action::Editing { conflict }
+                    }
+                    Action::ConfirmDelete { .. } => Action::ConfirmDelete { conflict },
+                };
+                loaded.form.fail(ctx.failed(error));
             }
             Event::Reload | Event::Deleted(Ok(())) => {}
         }
@@ -177,17 +253,22 @@ impl Model {
     }
 
     pub fn is_dirty(&self) -> bool {
-        let differs = |saved: LogForm| {
-            (&saved.quantity, saved.slot, &saved.notes)
-                != (&self.form.quantity, self.form.slot, &self.form.notes)
+        let Some(loaded) = self.loaded() else {
+            return false;
         };
-        self.opened.as_ref().map(form_of).is_some_and(differs)
+        let saved = form_of(&loaded.log);
+        (&saved.quantity, saved.slot, &saved.notes)
+            != (&loaded.form.quantity, loaded.form.slot, &loaded.form.notes)
     }
 
     fn same_amount(&self, log: &FoodLog) -> bool {
         let amount = |q: &Quantity| crate::amount::parse(&q.amount);
-        self.form.quantity.unit == log.quantity.unit
-            && amount(&self.form.quantity) == amount(&log.quantity)
+        let loaded = self.loaded();
+        let Some(loaded) = loaded else {
+            return false;
+        };
+        loaded.form.quantity.unit == log.quantity.unit
+            && amount(&loaded.form.quantity) == amount(&log.quantity)
     }
 
     fn finish(&mut self, ctx: &mut Ctx, date: LocalDate) {
@@ -199,10 +280,12 @@ impl Model {
 
     pub fn view(&self, ctx: &Ctx) -> View {
         let product = self.product(ctx);
-        let log = self.opened.as_ref();
+        let loaded = self.loaded();
+        let log = loaded.map(|l| &l.log);
         let nutrients = log.and_then(|log| {
-            let scaled = || nutrition::rescale(&log.quantity, &self.form.quantity, &log.nutrients);
-            let current = || food_nutrients(product?, &self.form.quantity);
+            let form = &loaded.expect("a loaded log has a form").form;
+            let scaled = || nutrition::rescale(&log.quantity, &form.quantity, &log.nutrients);
+            let current = || food_nutrients(product?, &form.quantity);
             if ctx.is_native() {
                 // The snapshot is what was eaten, so a new amount scales it. Only a unit it can't
                 // convert needs the food's current nutrients.
@@ -220,7 +303,7 @@ impl Model {
                 .into_iter()
                 .filter(|u| {
                     nutrition::is_mass_unit(&u.code)
-                        == nutrition::is_mass_unit(&self.form.quantity.unit)
+                        == nutrition::is_mass_unit(&loaded.expect("loaded").form.quantity.unit)
                         && nutrition::is_mass_unit(&u.code)
                 })
                 .collect(),
@@ -234,9 +317,9 @@ impl Model {
                 .unwrap_or_else(|| ctx.units()),
         };
         View {
-            status: match log {
-                Some(_) => Status::Ready,
-                None => match ctx.store.logs.load(&self.id) {
+            status: match &self.load {
+                LoadState::Ready(_) => Status::Ready,
+                LoadState::Loading => match ctx.store.logs.load(&self.id) {
                     Load::Failed(error) => Status::Failed(ctx.problem(error)),
                     _ => Status::Loading,
                 },
@@ -252,14 +335,19 @@ impl Model {
             dominant: log.and_then(|l| Totals::of([l.nutrients.as_slice()]).dominant()),
             changed: self.is_dirty(),
             date: log.map(|l| l.log_date.to_string()).unwrap_or_default(),
-            deleting: self.deleting,
-            form: log.map(|_| {
-                self.form
-                    .view(ctx, &units, quick_amounts(product, &self.history))
+            deleting: matches!(self.action, Action::Deleting { .. }),
+            form: loaded.map(|loaded| {
+                let mut view = loaded
+                    .form
+                    .view(ctx, &units, quick_amounts(product, &self.history));
+                if matches!(self.action, Action::Deleting { .. }) {
+                    view.busy = true;
+                }
+                view
             }),
             nutrition: nutrients.map(|n| nutrition_view(ctx, &n)),
-            conflict: self.conflict,
-            confirming_delete: self.confirming,
+            conflict: self.action.conflict(),
+            confirming_delete: matches!(self.action, Action::ConfirmDelete { .. }),
         }
     }
 }

@@ -21,13 +21,34 @@ pub struct Model {
     date: Option<LocalDate>,
     form: LogForm,
     history: Vec<Quantity>,
-    started: bool,
+    init: Init,
     preview: Preview,
     ticket: u32,
-    confirming: bool,
-    deleting: bool,
-    logged: bool,
-    delete_error: Option<String>,
+    delete: DeleteState,
+    outcome: Outcome,
+}
+
+#[derive(Debug, Default)]
+enum Init {
+    #[default]
+    Pending,
+    Done,
+}
+
+#[derive(Debug, Default)]
+enum DeleteState {
+    #[default]
+    Idle,
+    Confirming,
+    Deleting,
+    Failed(String),
+}
+
+#[derive(Debug, Default)]
+enum Outcome {
+    #[default]
+    None,
+    Logged,
 }
 
 #[derive(Debug)]
@@ -106,13 +127,11 @@ impl Model {
             date,
             form: LogForm::new(Quantity::new("100", "g"), slot),
             history: Vec::new(),
-            started: false,
+            init: Init::Pending,
             preview: Preview::None,
             ticket: 0,
-            confirming: false,
-            deleting: false,
-            logged: false,
-            delete_error: None,
+            delete: DeleteState::Idle,
+            outcome: Outcome::None,
         }
     }
 
@@ -123,10 +142,10 @@ impl Model {
         let Load::Ready(meal) = load else {
             return Cmd::done();
         };
-        if self.started || degraded {
+        if matches!(self.init, Init::Done) || degraded {
             return Cmd::done();
         }
-        self.started = true;
+        self.init = Init::Done;
         // The web page only previews the recipe, per 100 g until the user asks for another amount.
         if !ctx.is_native() {
             return self.request_preview(ctx);
@@ -164,7 +183,7 @@ impl Model {
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
         match event {
             Event::Form(event) => {
-                self.logged = false;
+                self.outcome = Outcome::None;
                 let before = self.form.quantity.clone();
                 self.form.update(event);
                 if self.form.quantity != before {
@@ -194,7 +213,7 @@ impl Model {
                 }
             }
             Event::Submit if !find(ctx, &self.id).1 => {
-                self.logged = false;
+                self.outcome = Outcome::None;
                 if let Some(quantity) = self.form.submit(ctx) {
                     if !is_mass_unit(&quantity.unit) {
                         self.form.fail(ctx.t("MealPortionUnit"));
@@ -213,7 +232,8 @@ impl Model {
                 ctx.store.log_saved(&log, native);
                 // The library's page is about the recipe, not only the form over it.
                 if native && self.date.is_none() {
-                    (self.form.busy, self.logged) = (false, true);
+                    self.form.succeeded();
+                    self.outcome = Outcome::Logged;
                     self.form.notes.clear();
                     return Cmd::done();
                 }
@@ -227,26 +247,35 @@ impl Model {
                 self.form.fail(message);
             }
             Event::Edit => ctx.go(Route::MealEdit(self.id.clone())),
-            Event::Delete => (self.confirming, self.delete_error) = (!self.deleting, None),
-            Event::CancelDelete => self.confirming = false,
+            Event::Delete => {
+                self.delete = match self.delete {
+                    DeleteState::Deleting => DeleteState::Deleting,
+                    DeleteState::Idle | DeleteState::Confirming | DeleteState::Failed(_) => {
+                        DeleteState::Confirming
+                    }
+                };
+            }
+            Event::CancelDelete => {
+                if matches!(self.delete, DeleteState::Confirming) {
+                    self.delete = DeleteState::Idle;
+                }
+            }
             Event::ConfirmDelete => {
-                if std::mem::take(&mut self.confirming) {
-                    self.deleting = true;
+                if matches!(self.delete, DeleteState::Confirming) {
+                    self.delete = DeleteState::Deleting;
                     return ctx.api.delete_meal(self.id.clone(), Event::Deleted);
                 }
             }
-            Event::Deleted(reply) => {
-                self.deleting = false;
-                match reply {
-                    Err(error) if ApiError::status(&error) != Some(404) => {
-                        self.delete_error = Some(ctx.failed(error));
-                    }
-                    _ => {
-                        ctx.store.meal_deleted(&self.id);
-                        ctx.replace(Route::Meals);
-                    }
+            Event::Deleted(reply) => match reply {
+                Err(error) if ApiError::status(&error) != Some(404) => {
+                    self.delete = DeleteState::Failed(ctx.failed(error));
                 }
-            }
+                _ => {
+                    self.delete = DeleteState::Idle;
+                    ctx.store.meal_deleted(&self.id);
+                    ctx.replace(Route::Meals);
+                }
+            },
         }
         Cmd::done()
     }
@@ -296,8 +325,11 @@ impl Model {
             recipe: meal
                 .and_then(|m| m.nutrition_summary.as_ref())
                 .map(|s| summary_view(ctx, s)),
-            logged: self.logged,
-            delete_error: self.delete_error.clone(),
+            logged: matches!(self.outcome, Outcome::Logged),
+            delete_error: match &self.delete {
+                DeleteState::Failed(message) => Some(message.clone()),
+                _ => None,
+            },
             form: meal.filter(|_| !degraded).map(|_| {
                 self.form
                     .view(ctx, &units, quick_amounts(None, &self.history))
@@ -313,8 +345,8 @@ impl Model {
             } else {
                 None
             },
-            confirming_delete: self.confirming,
-            deleting: self.deleting,
+            confirming_delete: matches!(self.delete, DeleteState::Confirming),
+            deleting: matches!(self.delete, DeleteState::Deleting),
         }
     }
 }

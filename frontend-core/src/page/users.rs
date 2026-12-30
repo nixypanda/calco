@@ -15,12 +15,38 @@ const MIN_ADMIN_PASSWORD: usize = 8;
 
 #[derive(Debug)]
 pub struct SignIn {
-    setup: bool,
+    mode: SignInMode,
     username: String,
     password: String,
-    busy: bool,
-    error: Option<String>,
-    expired: bool,
+    submit: SubmitStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInMode {
+    Setup,
+    Login,
+    Expired,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum SubmitStatus {
+    #[default]
+    Idle,
+    Submitting,
+    Failed(String),
+}
+
+impl SubmitStatus {
+    fn is_submitting(&self) -> bool {
+        matches!(self, Self::Submitting)
+    }
+
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Failed(message) => Some(message),
+            Self::Idle | Self::Submitting => None,
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -52,79 +78,105 @@ pub struct SignInView {
 impl SignIn {
     pub fn expired() -> Self {
         Self {
-            expired: true,
-            ..Self::new(false)
+            mode: SignInMode::Expired,
+            username: String::new(),
+            password: String::new(),
+            submit: SubmitStatus::Idle,
         }
     }
 
     pub fn new(setup: bool) -> Self {
         Self {
-            setup,
+            mode: if setup {
+                SignInMode::Setup
+            } else {
+                SignInMode::Login
+            },
             username: String::new(),
             password: String::new(),
-            busy: false,
-            error: None,
-            expired: false,
+            submit: SubmitStatus::Idle,
         }
     }
 
     pub fn update(&mut self, event: SignInEvent, ctx: &mut Ctx) -> Cmd<SignInEvent> {
         match event {
-            SignInEvent::Finished(Ok(login)) => ctx.signed_in = Some(login),
+            SignInEvent::Finished(Ok(login)) => {
+                self.submit = SubmitStatus::Idle;
+                ctx.signed_in = Some(login);
+            }
             // A wrong password is a 401 too, but there is no session to end.
             SignInEvent::Finished(Err(error)) => {
-                (self.busy, self.error) = (false, Some(error.text(ctx.lang)))
+                self.submit = SubmitStatus::Failed(error.text(ctx.lang));
             }
-            _ if self.busy => {}
+            _ if self.submit.is_submitting() => {}
             SignInEvent::Server(base) => match Api::new(&base) {
                 Some(api) => ctx.api = api,
-                None => self.error = Some(ctx.t("ApiErrorBadUrl")),
+                None => self.submit = SubmitStatus::Failed(ctx.t("ApiErrorBadUrl")),
             },
-            SignInEvent::Username(v) => (self.username, self.error) = (v, None),
-            SignInEvent::Password(v) => (self.password, self.error) = (v, None),
+            SignInEvent::Username(v) => {
+                self.username = v;
+                self.clear_error();
+            }
+            SignInEvent::Password(v) => {
+                self.password = v;
+                self.clear_error();
+            }
             SignInEvent::Submit => {
                 let username = non_blank(&self.username);
+                let setup = self.mode == SignInMode::Setup;
                 let problem = match &username {
                     None => Some("CommonUsernameRequired"),
-                    _ if self.setup && self.password.chars().count() < MIN_ADMIN_PASSWORD => {
+                    _ if setup && self.password.chars().count() < MIN_ADMIN_PASSWORD => {
                         Some("SetupPasswordMinLength")
                     }
                     _ if self.password.is_empty() => Some("LoginPasswordRequired"),
                     _ => None,
                 };
-                self.error = problem.map(|key| ctx.t(key));
-                if let (Some(username), None) = (username, problem) {
-                    self.busy = true;
-                    let body = Credentials {
-                        username,
-                        password: self.password.clone(),
-                    };
-                    return if self.setup {
-                        ctx.api.bootstrap_admin(&body, SignInEvent::Finished)
-                    } else {
-                        ctx.api.login(&body, SignInEvent::Finished)
-                    };
+                match problem {
+                    Some(key) => self.submit = SubmitStatus::Failed(ctx.t(key)),
+                    None => {
+                        let username = username.expect("a valid username");
+                        self.submit = SubmitStatus::Submitting;
+                        let body = Credentials {
+                            username,
+                            password: self.password.clone(),
+                        };
+                        return if setup {
+                            ctx.api.bootstrap_admin(&body, SignInEvent::Finished)
+                        } else {
+                            ctx.api.login(&body, SignInEvent::Finished)
+                        };
+                    }
                 }
             }
         }
         Cmd::done()
     }
 
+    fn clear_error(&mut self) {
+        if matches!(self.submit, SubmitStatus::Failed(_)) {
+            self.submit = SubmitStatus::Idle;
+        }
+    }
+
     pub fn view(&self, ctx: &Ctx) -> SignInView {
-        let keys = if self.setup {
+        let setup = self.mode == SignInMode::Setup;
+        let keys = if setup {
             ["SetupTitle", "SetupSubmit", "SetupSubmitting"]
         } else {
             ["LoginTitle", "LoginSubmit", "LoginSubmitting"]
         };
+        let busy = self.submit.is_submitting();
+        let error = self.submit.error().map(str::to_owned);
         SignInView {
             title: ctx.t(keys[0]),
-            description: self.setup.then(|| ctx.t("SetupDescription")),
+            description: setup.then(|| ctx.t("SetupDescription")),
             username: self.username.clone(),
             password: self.password.clone(),
-            submit: ctx.t(if self.busy { keys[2] } else { keys[1] }),
-            busy: self.busy,
-            error: self.error.clone(),
-            expired: self.expired && (self.error.is_none() || !ctx.is_native()),
+            submit: ctx.t(if busy { keys[2] } else { keys[1] }),
+            busy,
+            expired: self.mode == SignInMode::Expired && (error.is_none() || !ctx.is_native()),
+            error,
         }
     }
 }
@@ -187,8 +239,7 @@ pub struct CreateUser {
     username: String,
     display_name: String,
     password: String,
-    busy: bool,
-    error: Option<String>,
+    submit: SubmitStatus,
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -216,16 +267,26 @@ impl CreateUser {
     pub fn update(&mut self, event: CreateUserEvent, ctx: &mut Ctx) -> Cmd<CreateUserEvent> {
         match event {
             CreateUserEvent::Created(Ok(_)) => {
+                self.submit = SubmitStatus::Idle;
                 ctx.store.users.invalidate(|_| true);
                 ctx.replace(Route::Admin);
             }
             CreateUserEvent::Created(Err(error)) => {
-                (self.busy, self.error) = (false, Some(ctx.failed(error)))
+                self.submit = SubmitStatus::Failed(ctx.failed(error));
             }
-            _ if self.busy => {}
-            CreateUserEvent::Username(v) => (self.username, self.error) = (v, None),
-            CreateUserEvent::DisplayName(v) => (self.display_name, self.error) = (v, None),
-            CreateUserEvent::Password(v) => (self.password, self.error) = (v, None),
+            _ if self.submit.is_submitting() => {}
+            CreateUserEvent::Username(v) => {
+                self.username = v;
+                self.clear_error();
+            }
+            CreateUserEvent::DisplayName(v) => {
+                self.display_name = v;
+                self.clear_error();
+            }
+            CreateUserEvent::Password(v) => {
+                self.password = v;
+                self.clear_error();
+            }
             CreateUserEvent::Submit => {
                 let request = non_blank(&self.username)
                     .ok_or("CommonUsernameRequired")
@@ -243,14 +304,20 @@ impl CreateUser {
                     });
                 match request {
                     Ok(body) => {
-                        (self.busy, self.error) = (true, None);
+                        self.submit = SubmitStatus::Submitting;
                         return ctx.api.create_user(&body, CreateUserEvent::Created);
                     }
-                    Err(key) => self.error = Some(ctx.t(key)),
+                    Err(key) => self.submit = SubmitStatus::Failed(ctx.t(key)),
                 }
             }
         }
         Cmd::done()
+    }
+
+    fn clear_error(&mut self) {
+        if matches!(self.submit, SubmitStatus::Failed(_)) {
+            self.submit = SubmitStatus::Idle;
+        }
     }
 
     pub fn view(&self) -> CreateUserView {
@@ -258,8 +325,8 @@ impl CreateUser {
             username: self.username.clone(),
             display_name: self.display_name.clone(),
             password: self.password.clone(),
-            busy: self.busy,
-            error: self.error.clone(),
+            busy: self.submit.is_submitting(),
+            error: self.submit.error().map(str::to_owned),
         }
     }
 }
@@ -268,9 +335,30 @@ impl CreateUser {
 pub struct EditUser {
     id: UserId,
     password: String,
-    busy: Option<UserAction>,
-    confirming: bool,
-    error: Option<String>,
+    action: EditAction,
+}
+
+#[derive(Debug, Default)]
+enum EditAction {
+    #[default]
+    Idle,
+    ConfirmDisable {
+        error: Option<String>,
+    },
+    Busy(UserAction),
+    Failed(String),
+}
+
+impl EditAction {
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::ConfirmDisable {
+                error: Some(message),
+            }
+            | Self::Failed(message) => Some(message),
+            Self::ConfirmDisable { error: None } | Self::Idle | Self::Busy(_) => None,
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,9 +398,7 @@ impl EditUser {
         Self {
             id,
             password: String::new(),
-            busy: None,
-            confirming: false,
-            error: None,
+            action: EditAction::Idle,
         }
     }
 
@@ -320,14 +406,35 @@ impl EditUser {
         ctx.need_user(self.id.clone());
     }
 
+    fn is_busy(&self) -> bool {
+        matches!(self.action, EditAction::Busy(_))
+    }
+
     fn start(&mut self, action: UserAction) {
-        (self.busy, self.confirming, self.error) = (Some(action), false, None);
+        self.action = EditAction::Busy(action);
+    }
+
+    fn set_error(&mut self, message: String) {
+        self.action = if matches!(self.action, EditAction::ConfirmDisable { .. }) {
+            EditAction::ConfirmDisable {
+                error: Some(message),
+            }
+        } else {
+            EditAction::Failed(message)
+        };
     }
 
     pub fn update(&mut self, event: EditUserEvent, ctx: &mut Ctx) -> Cmd<EditUserEvent> {
         match event {
             EditUserEvent::Finished(reply) => {
-                let action = self.busy.take();
+                let action = match &self.action {
+                    EditAction::Busy(action) => {
+                        let action = *action;
+                        self.action = EditAction::Idle;
+                        Some(action)
+                    }
+                    _ => None,
+                };
                 match reply {
                     Ok(()) => {
                         ctx.store.users.invalidate(|_| true);
@@ -339,13 +446,20 @@ impl EditUser {
                             ctx.go(Route::Admin);
                         }
                     }
-                    Err(error) => self.error = Some(ctx.failed(error)),
+                    Err(error) => self.set_error(ctx.failed(error)),
                 }
             }
-            _ if self.busy.is_some() => {}
-            EditUserEvent::Password(v) => (self.password, self.error) = (v, None),
+            _ if self.is_busy() => {}
+            EditUserEvent::Password(v) => {
+                self.password = v;
+                self.action = match std::mem::replace(&mut self.action, EditAction::Idle) {
+                    EditAction::Failed(_) => EditAction::Idle,
+                    EditAction::ConfirmDisable { .. } => EditAction::ConfirmDisable { error: None },
+                    other => other,
+                };
+            }
             EditUserEvent::ResetPassword if self.password.is_empty() => {
-                self.error = Some(ctx.t("UsersNewPasswordRequired"))
+                self.set_error(ctx.t("UsersNewPasswordRequired"));
             }
             EditUserEvent::ResetPassword => {
                 self.start(UserAction::ResetPassword);
@@ -355,9 +469,29 @@ impl EditUser {
                         EditUserEvent::Finished(r.map(|_| ()))
                     });
             }
-            EditUserEvent::Disable => self.confirming = true,
-            EditUserEvent::CancelDisable => self.confirming = false,
-            EditUserEvent::ConfirmDisable if self.confirming => {
+            EditUserEvent::Disable => {
+                self.action = match std::mem::replace(&mut self.action, EditAction::Idle) {
+                    EditAction::ConfirmDisable { error } => EditAction::ConfirmDisable { error },
+                    EditAction::Failed(message) => EditAction::ConfirmDisable {
+                        error: Some(message),
+                    },
+                    _ => EditAction::ConfirmDisable { error: None },
+                };
+            }
+            EditUserEvent::CancelDisable => {
+                self.action = match std::mem::replace(&mut self.action, EditAction::Idle) {
+                    EditAction::ConfirmDisable {
+                        error: Some(message),
+                    } => EditAction::Failed(message),
+                    EditAction::ConfirmDisable { error: None } | EditAction::Idle => {
+                        EditAction::Idle
+                    }
+                    other => other,
+                };
+            }
+            EditUserEvent::ConfirmDisable
+                if matches!(self.action, EditAction::ConfirmDisable { .. }) =>
+            {
                 self.start(UserAction::Disable);
                 return ctx
                     .api
@@ -384,9 +518,12 @@ impl EditUser {
                 None
             },
             password: self.password.clone(),
-            busy: self.busy,
-            confirming_disable: self.confirming,
-            error: self.error.clone(),
+            busy: match self.action {
+                EditAction::Busy(action) => Some(action),
+                _ => None,
+            },
+            confirming_disable: matches!(self.action, EditAction::ConfirmDisable { .. }),
+            error: self.action.error().map(str::to_owned),
         }
     }
 }

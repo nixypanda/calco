@@ -74,6 +74,17 @@ fn the_last_used_amount_replaces_the_portion_unless_the_user_typed() {
 }
 
 #[test]
+fn changing_notes_does_not_count_as_editing_the_amount() {
+    let mut shell = food_page(food("oats"), |s| s.hold("POST /api/logs/last-used"));
+    on_food(&mut shell, FormEvent::Notes("with milk".into()));
+    shell.reply("POST /api/logs/last-used", used("62.5", "g"));
+    assert_eq!(
+        (form(&shell).amount.as_str(), form(&shell).notes.as_str()),
+        ("62.5", "with milk")
+    );
+}
+
+#[test]
 fn a_food_is_logged_once_with_the_amount_as_typed() {
     let mut shell = food_page(food("oats"), |_| {});
     for wrong in ["", "0", "1.1234567", "1000001"] {
@@ -339,6 +350,69 @@ fn a_log_is_deleted_only_after_confirming() {
     shell.page(PageEvent::LogEntry(log_entry::Event::ConfirmDelete));
     shell.fail("DELETE /api/logs/a", 404, "not_found");
     assert_eq!(shell.path(), "/home?date=2026-03-10");
+}
+
+#[test]
+fn a_failed_log_delete_keeps_the_log_until_a_retry_succeeds() {
+    let mut shell = entry(log("a", "lunch", "200", "5"));
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::LogEntry(event));
+    act(&mut shell, log_entry::Event::Delete);
+    assert!(shown!(shell, LogEntry).confirming_delete);
+    act(&mut shell, log_entry::Event::CancelDelete);
+    assert!(!shown!(shell, LogEntry).confirming_delete);
+    act(&mut shell, log_entry::Event::Delete);
+    act(&mut shell, log_entry::Event::ConfirmDelete);
+    assert!(shown!(shell, LogEntry).deleting);
+    shell.fail("DELETE /api/logs/a", 500, "internal");
+    let view = shown!(shell, LogEntry);
+    assert!(!view.deleting && !view.confirming_delete && !view.conflict);
+    assert_eq!(
+        view.form.expect("a form").error.as_deref(),
+        Some("server says internal")
+    );
+    assert_eq!(shell.path(), "/logs/a");
+    act(&mut shell, log_entry::Event::ConfirmDelete);
+    assert!(shell.waiting().is_empty());
+    act(&mut shell, log_entry::Event::Delete);
+    act(&mut shell, log_entry::Event::ConfirmDelete);
+    shell.reply("DELETE /api/logs/a", json!(null));
+    assert_eq!(shell.path(), "/home?date=2026-03-10");
+}
+
+#[test]
+fn a_second_delete_keeps_the_log_delete_confirmation() {
+    let mut shell = entry(log("a", "lunch", "200", "5"));
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::LogEntry(event));
+    act(&mut shell, log_entry::Event::Delete);
+    act(&mut shell, log_entry::Event::Delete);
+    assert!(shown!(shell, LogEntry).confirming_delete);
+    act(&mut shell, log_entry::Event::CancelDelete);
+    assert!(!shown!(shell, LogEntry).confirming_delete);
+    act(&mut shell, log_entry::Event::Delete);
+    act(&mut shell, log_entry::Event::Delete);
+    assert!(shown!(shell, LogEntry).confirming_delete);
+    act(&mut shell, log_entry::Event::ConfirmDelete);
+    assert!(shown!(shell, LogEntry).deleting);
+    shell.reply("DELETE /api/logs/a", json!(null));
+    assert_eq!(shell.path(), "/home?date=2026-03-10");
+}
+
+#[test]
+fn saving_a_log_keeps_its_delete_confirmation_and_conflict() {
+    let mut shell = entry(log("a", "lunch", "200", "5"));
+    let act = |shell: &mut Shell, event| shell.page(PageEvent::LogEntry(event));
+    edit(&mut shell, FormEvent::Amount("75".into()));
+    act(&mut shell, log_entry::Event::Delete);
+    act(&mut shell, log_entry::Event::Submit);
+    assert!(shell.is_waiting("PUT /api/logs/a"));
+    let view = shown!(shell, LogEntry);
+    assert!(view.confirming_delete && view.form.expect("a form").busy);
+    shell.fail("PUT /api/logs/a", 409, "conflict");
+    let view = shown!(shell, LogEntry);
+    assert!(view.confirming_delete && view.conflict);
+    assert!(view.form.expect("a form").error.is_some());
+    act(&mut shell, log_entry::Event::Delete);
+    assert!(shown!(shell, LogEntry).confirming_delete);
 }
 
 fn act(shell: &mut Shell, event: Event) {
