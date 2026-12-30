@@ -219,6 +219,8 @@ fn a_food_changed_elsewhere_keeps_the_draft_until_reloaded() {
         (editor(&shell).conflict, editor(&shell).name.as_str()),
         (true, "Mine")
     );
+    edit(&mut shell, Event::Brand("Edited".into()));
+    assert!(editor(&shell).conflict && editor(&shell).error.is_none());
     shell.serve(
         "GET /api/foods/oats",
         with(
@@ -291,10 +293,55 @@ fn keeping_the_food_stores_it_per_100_g_and_a_failed_log_does_not_save_it_twice(
     shell.fail("POST /api/logs", 422, "invalid");
     let view = editor(&shell);
     assert!(view.food_locked && view.error.expect("an error").contains("saved"));
+    assert!(view.log.expect("log fields").keep_food);
+    edit(&mut shell, Event::KeepFood(false));
+    edit(&mut shell, Event::PortionWeight("999".into()));
+    assert_eq!(
+        editor(&shell).log.expect("log fields").portion_weight,
+        "400"
+    );
     edit(&mut shell, Event::Name("Other".into()));
     assert_eq!(editor(&shell).name, "Thali");
     edit(&mut shell, Event::Submit);
     assert_eq!(shell.waiting(), ["POST /api/logs"]);
+    shell.reply("POST /api/logs", log("a", "lunch", "600", "20"));
+    assert_eq!(shell.path(), "/home?date=2026-03-10");
+}
+
+#[test]
+fn turning_off_keeping_logs_by_hand_without_saving_a_food() {
+    let mut shell = Shell::open("/logs/new/ad-hoc?barcode=8901");
+    assert!(editor(&shell).log.expect("log fields").keep_food);
+    edit(&mut shell, Event::KeepFood(false));
+    assert!(!editor(&shell).log.expect("log fields").keep_food);
+    edit(&mut shell, Event::Name("Thali".into()));
+    amounts(&mut shell, ["600", "20", "80", "15"]);
+    edit(&mut shell, Event::Submit);
+    assert_eq!(shell.waiting(), ["POST /api/logs/ad-hoc"]);
+    assert_eq!(shell.body("POST /api/logs/ad-hoc")["name"], "Thali");
+    shell.reply("POST /api/logs/ad-hoc", log("a", "lunch", "600", "20"));
+    assert_eq!(shell.path(), "/home?date=2026-03-10");
+}
+
+#[test]
+fn keeping_a_food_without_a_barcode_saves_it_before_logging() {
+    let mut shell = by_hand("/logs/new/ad-hoc?date=2026-03-09");
+    assert!(!editor(&shell).log.expect("log fields").keep_food);
+    edit(&mut shell, Event::KeepFood(true));
+    assert!(editor(&shell).log.expect("log fields").keep_food);
+    edit(&mut shell, Event::PortionWeight("400".into()));
+    edit(&mut shell, Event::Submit);
+    assert_eq!(shell.waiting().len(), 1);
+    let body = shell.body("POST /api/foods/custom");
+    assert_eq!(
+        (&body["name"], &body["barcode"]),
+        (&json!("Thali"), &json!(null))
+    );
+    shell.reply("POST /api/foods/custom", json!({ "id": "thali" }));
+    assert_eq!(
+        shell.body("POST /api/logs")["item"],
+        json!({ "type": "product", "id": "thali" })
+    );
     shell.reply("POST /api/logs", log("a", "lunch", "600", "20"));
     assert_eq!(shell.path(), "/home?date=2026-03-10");
 }
@@ -605,6 +652,84 @@ fn a_meal_is_built_by_searching_for_its_foods() {
         shell.body("POST /api/meals"),
         json!({ "name": "Porridge", "notes": null, "total_quantity": { "amount": "250.5", "unit": "g" },
             "components": [{ "item": { "type": "product", "id": "oats" }, "quantity": { "amount": "40", "unit": "g" } }] })
+    );
+}
+
+#[test]
+fn an_older_food_search_answer_does_not_replace_a_newer_one() {
+    use meal_editor::MealEditorEvent::*;
+    let mut shell = Shell::open("/meals/new");
+    let key = shown!(shell, MealEditor).rows[0].key;
+    on_meal(
+        &mut shell,
+        Query {
+            key,
+            query: "oa".into(),
+        },
+    );
+    shell.wait();
+    on_meal(
+        &mut shell,
+        Query {
+            key,
+            query: "oats".into(),
+        },
+    );
+    shell.wait();
+    let hit = |id: &str, name: &str| {
+        json!({ "type": "product", "product": { "id": id, "name": name, "brand": null,
+            "nutrition_summary": { "per_100g": {} } } })
+    };
+    shell.reply(
+        "GET /api/log-items/search?q=oa&",
+        json!({ "items": [hit("old", "Old")] }),
+    );
+    let row = &shown!(shell, MealEditor).rows[0];
+    assert!(row.searching && row.results.is_empty(), "{row:?}");
+    shell.reply(
+        "GET /api/log-items/search?q=oats",
+        json!({ "items": [hit("oats", "Oats")] }),
+    );
+    let row = &shown!(shell, MealEditor).rows[0];
+    assert!(!row.searching);
+    assert_eq!(
+        row.results
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>(),
+        ["oats"]
+    );
+}
+
+#[test]
+fn editing_a_meal_clears_its_stale_preview_until_reloaded() {
+    let mut shell = Shell::open_with("/meals/m1/edit", |s| {
+        meals(s);
+        s.hold("GET /api/meals/m1/nutrients");
+    });
+    let view = shown!(shell, MealEditor);
+    assert!(view.nutrition_loading && view.nutrition.is_none());
+    on_meal(
+        &mut shell,
+        meal_editor::MealEditorEvent::Name("Changed".into()),
+    );
+    let view = shown!(shell, MealEditor);
+    assert!(!view.nutrition_loading && view.nutrition.is_none());
+    assert!(view.nutrition_error.is_none());
+    shell.reply(
+        "GET /api/meals/m1/nutrients",
+        json!({ "nutrients": nutrients("420", "14", "62", "9") }),
+    );
+    let view = shown!(shell, MealEditor);
+    assert!(!view.nutrition_loading && view.nutrition.is_none());
+    shell.serve(
+        "GET /api/meals/m1/nutrients",
+        json!({ "nutrients": nutrients("420", "14", "62", "9") }),
+    );
+    on_meal(&mut shell, meal_editor::MealEditorEvent::Reload);
+    assert_eq!(
+        shown!(shell, MealEditor).nutrition.expect("preview").kcal,
+        "420 kcal"
     );
 }
 

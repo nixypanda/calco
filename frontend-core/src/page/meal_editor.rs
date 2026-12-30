@@ -7,8 +7,8 @@ use crate::{
     item_view::{ResultView, result_view},
     meal_support::{component_name, find, need},
     model::*,
-    nutrition::{self, Nutrient, Quantity},
-    nutrition_view::{NutritionView, nutrition_view, summary_view},
+    nutrition::{self, Quantity},
+    nutrition_view::{NutritionView, Preview, nutrition_view, summary_view},
     query::{Completion, DEBOUNCE_MS, SearchBox},
     route::Route,
     text::non_blank,
@@ -20,21 +20,38 @@ const MIN_QUERY: usize = 2;
 
 #[derive(Debug)]
 pub struct Model {
-    id: Option<MealId>,
-    updated_at: Option<String>,
-    loaded: bool,
+    mode: Mode,
     name: String,
     notes: String,
     total: Quantity,
     rows: Vec<Row>,
     next_key: u32,
-    ticket: u32,
     dirty: bool,
     busy: bool,
     error: Option<String>,
     conflict: bool,
     /// The saved recipe per 100 g, which only the web shows.
-    preview: Option<Result<Vec<Nutrient>, String>>,
+    preview: Preview,
+}
+
+#[derive(Debug)]
+enum Mode {
+    Create,
+    Loading(MealId),
+    Edit { id: MealId, updated_at: String },
+}
+
+impl Mode {
+    fn id(&self) -> Option<&MealId> {
+        match self {
+            Self::Create => None,
+            Self::Loading(id) | Self::Edit { id, .. } => Some(id),
+        }
+    }
+
+    fn loaded(&self) -> bool {
+        !matches!(self, Self::Loading(_))
+    }
 }
 
 #[derive(Debug)]
@@ -43,9 +60,69 @@ struct Row {
     item: Option<(ItemRef, String)>,
     quantity: Quantity,
     search: SearchBox,
-    results: Option<Result<Vec<SearchItem>, String>>,
-    searching: bool,
-    ticket: u32,
+    search_state: SearchState,
+}
+
+#[derive(Debug)]
+enum SearchState {
+    Idle { ticket: u32 },
+    Debouncing { ticket: u32 },
+    Searching { ticket: u32 },
+    Results { ticket: u32, items: Vec<SearchItem> },
+    Failed { ticket: u32, message: String },
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        Self::Idle { ticket: 0 }
+    }
+}
+
+impl SearchState {
+    fn ticket(&self) -> u32 {
+        match self {
+            Self::Idle { ticket }
+            | Self::Debouncing { ticket }
+            | Self::Searching { ticket }
+            | Self::Results { ticket, .. }
+            | Self::Failed { ticket, .. } => *ticket,
+        }
+    }
+
+    fn begin(&mut self, wanted: bool) -> u32 {
+        let ticket = self.ticket() + 1;
+        *self = if wanted {
+            Self::Debouncing { ticket }
+        } else {
+            Self::Idle { ticket }
+        };
+        ticket
+    }
+
+    fn reset(&mut self) {
+        let ticket = self.ticket() + 1;
+        *self = Self::Idle { ticket };
+    }
+
+    fn start(&mut self, ticket: u32) -> bool {
+        if matches!(self, Self::Debouncing { ticket: current } if *current == ticket) {
+            *self = Self::Searching { ticket };
+            true
+        } else {
+            false
+        }
+    }
+
+    fn is_searching(&self) -> bool {
+        matches!(self, Self::Debouncing { .. } | Self::Searching { .. })
+    }
+
+    fn results(&self) -> &[SearchItem] {
+        match self {
+            Self::Results { items, .. } => items,
+            _ => &[],
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -154,20 +231,17 @@ pub type RowView = MealEditorRowView;
 impl Model {
     pub fn new(id: Option<MealId>) -> Self {
         let mut model = Self {
-            loaded: id.is_none(),
-            id,
-            updated_at: None,
+            mode: id.map_or(Mode::Create, Mode::Loading),
             name: String::new(),
             notes: String::new(),
             total: Quantity::new("", "g"),
             rows: Vec::new(),
             next_key: 0,
-            ticket: 0,
             dirty: false,
             busy: false,
             error: None,
             conflict: false,
-            preview: None,
+            preview: Preview::None,
         };
         model.add_row(None, Quantity::new("100", "g"));
         model
@@ -180,9 +254,7 @@ impl Model {
             item,
             quantity,
             search: SearchBox::default(),
-            results: None,
-            searching: false,
-            ticket: 0,
+            search_state: SearchState::default(),
         });
     }
 
@@ -193,24 +265,29 @@ impl Model {
                 ctx.need_food(id.clone());
             }
         }
-        if let (Some(id), false) = (&self.id, self.loaded) {
-            need(ctx, id);
-            if let (Load::Ready(meal), _) = find(ctx, id) {
+        let loading = match &self.mode {
+            Mode::Loading(id) => Some(id.clone()),
+            Mode::Create | Mode::Edit { .. } => None,
+        };
+        if let Some(id) = loading {
+            need(ctx, &id);
+            if let (Load::Ready(meal), _) = find(ctx, &id) {
                 let meal = meal.clone();
-                let preview = (!ctx.is_native()).then(|| {
-                    ctx.api
-                        .meal_nutrients(id.clone(), "100", "g", Event::Previewed)
-                });
-                self.fill(meal);
-                return preview.unwrap_or_else(Cmd::done);
+                self.fill(id.clone(), meal);
+                if !ctx.is_native() {
+                    self.preview = Preview::Loading;
+                    return ctx.api.meal_nutrients(id, "100", "g", Event::Previewed);
+                }
             }
         }
         Cmd::done()
     }
 
-    fn fill(&mut self, meal: Meal) {
-        self.loaded = true;
-        self.updated_at = Some(meal.updated_at);
+    fn fill(&mut self, id: MealId, meal: Meal) {
+        self.mode = Mode::Edit {
+            id,
+            updated_at: meal.updated_at,
+        };
         self.name = meal.name;
         self.notes = meal.notes.unwrap_or_default();
         self.total = meal
@@ -232,10 +309,12 @@ impl Model {
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
         if let Event::Previewed(reply) = event {
-            self.preview = Some(match reply {
-                Ok(found) => Ok(found.nutrients),
-                Err(error) => Err(ctx.failed(error)),
-            });
+            if matches!(self.preview, Preview::Loading) && !self.dirty {
+                self.preview = match reply {
+                    Ok(found) => Preview::Ready(found.nutrients),
+                    Err(error) => Preview::Failed(ctx.failed(error)),
+                };
+            }
             return Cmd::done();
         }
         if self.busy && !matches!(event, Event::Saved(_)) {
@@ -247,9 +326,8 @@ impl Model {
         ) {
             self.error = None;
             self.dirty = true;
+            self.preview = Preview::None;
         }
-        self.ticket += 1;
-        let next_ticket = self.ticket;
         match event {
             Event::Name(v) => self.name = v,
             Event::Notes(v) => self.notes = v,
@@ -280,61 +358,70 @@ impl Model {
                 }
                 let wanted = query.trim().chars().count() >= MIN_QUERY;
                 row.search.set(query);
-                (row.results, row.searching, row.ticket) = (None, wanted, next_ticket);
+                let ticket = row.search_state.begin(wanted);
                 if wanted {
-                    return after(DEBOUNCE_MS, move || Event::Elapsed {
-                        key,
-                        ticket: next_ticket,
-                    });
+                    return after(DEBOUNCE_MS, move || Event::Elapsed { key, ticket });
                 }
             }
             Event::Elapsed { key, ticket } => {
-                if let Some(row) = self.row(key).filter(|r| r.ticket == ticket) {
-                    let search = ctx
-                        .api
-                        .search(row.search.text.trim(), "all", 0, move |reply| {
-                            Event::Found { key, ticket, reply }
-                        });
-                    let suggest = row
-                        .search
-                        .suggest(ctx, move |ticket, reply| Event::Suggested {
-                            key,
-                            ticket,
-                            reply,
-                        });
-                    return search.and(suggest);
+                if let Some(row) = self.row(key) {
+                    if row.search_state.start(ticket) {
+                        let search =
+                            ctx.api
+                                .search(row.search.text.trim(), "all", 0, move |reply| {
+                                    Event::Found { key, ticket, reply }
+                                });
+                        let suggest =
+                            row.search
+                                .suggest(ctx, move |ticket, reply| Event::Suggested {
+                                    key,
+                                    ticket,
+                                    reply,
+                                });
+                        return search.and(suggest);
+                    }
                 }
             }
             Event::Found { key, ticket, reply } => {
-                if let Some(row) = self.row(key).filter(|r| r.ticket == ticket) {
-                    row.searching = false;
-                    row.results = Some(match reply {
-                        Ok(page) => Ok(page
-                            .items
-                            .into_iter()
-                            .filter(|i| matches!(i, SearchItem::Product { .. }))
-                            .collect()),
-                        Err(error) => Err(ctx.failed(error)),
-                    });
+                if let Some(row) = self.row(key) {
+                    if matches!(
+                        row.search_state,
+                        SearchState::Searching { ticket: current } if current == ticket
+                    ) {
+                        row.search_state = match reply {
+                            Ok(page) => SearchState::Results {
+                                ticket,
+                                items: page
+                                    .items
+                                    .into_iter()
+                                    .filter(|i| matches!(i, SearchItem::Product { .. }))
+                                    .collect(),
+                            },
+                            Err(error) => SearchState::Failed {
+                                ticket,
+                                message: ctx.failed(error),
+                            },
+                        };
+                    }
                 }
             }
             Event::Pick { key, id } => {
                 let id = ProductId::from(id);
                 if let Some(row) = self.row(key) {
                     let found = row
-                        .results
+                        .search_state
+                        .results()
                         .iter()
-                        .flatten()
-                        .flatten()
                         .find(|i| i.item_ref() == ItemRef::Product(id.clone()));
                     if let Some(SearchItem::Product { product, last_used }) = found {
+                        let name = product.name.clone();
                         let quantity = last_used
                             .as_ref()
                             .map_or_else(|| Quantity::new("100", "g"), |l| l.quantity.clone());
-                        (row.item, row.quantity) =
-                            (Some((ItemRef::Product(id), product.name.clone())), quantity);
-                        (row.search, row.results, row.ticket) =
-                            (SearchBox::default(), None, next_ticket);
+                        row.item = Some((ItemRef::Product(id), name));
+                        row.quantity = quantity;
+                        row.search = SearchBox::default();
+                        row.search_state.reset();
                     }
                 }
             }
@@ -351,12 +438,13 @@ impl Model {
             Event::Previewed(_) => {}
             Event::ClearPick(key) => {
                 if let Some(row) = self.row(key) {
-                    (row.item, row.search, row.results, row.ticket) =
-                        (None, SearchBox::default(), None, next_ticket);
+                    row.item = None;
+                    row.search = SearchBox::default();
+                    row.search_state.reset();
                 }
             }
             Event::Reload => {
-                if let Some(id) = self.id.clone() {
+                if let Some(id) = self.mode.id().cloned() {
                     ctx.store.meal.remove(&id);
                     *self = Self::new(Some(id));
                 }
@@ -411,22 +499,28 @@ impl Model {
             notes: non_blank(&self.notes),
             total_quantity,
             components,
-            expected_updated_at: self.updated_at.clone(),
+            expected_updated_at: match &self.mode {
+                Mode::Edit { updated_at, .. } => Some(updated_at.clone()),
+                Mode::Create | Mode::Loading(_) => None,
+            },
         })
     }
 
     fn submit(&mut self, ctx: &Ctx) -> Cmd<Event> {
+        if !self.mode.loaded() {
+            return Cmd::done();
+        }
         match self.checked() {
-            _ if !self.loaded => Cmd::done(),
             Err(key) => {
                 self.error = Some(ctx.t(key));
                 Cmd::done()
             }
             Ok(meal) => {
                 self.busy = true;
-                match &self.id {
-                    Some(id) => ctx.api.update_meal(id.clone(), &meal, Event::Saved),
-                    None => ctx.api.create_meal(&meal, Event::Saved),
+                match &self.mode {
+                    Mode::Create => ctx.api.create_meal(&meal, Event::Saved),
+                    Mode::Edit { id, .. } => ctx.api.update_meal(id.clone(), &meal, Event::Saved),
+                    Mode::Loading(_) => Cmd::done(),
                 }
             }
         }
@@ -439,13 +533,27 @@ impl Model {
             .filter(|u| nutrition::is_mass_unit(&u.code))
             .cloned()
             .collect();
-        let status = match &self.id {
-            Some(id) if !self.loaded => ctx.status(&find(ctx, id).0),
-            _ => Status::Ready,
+        let status = match &self.mode {
+            Mode::Loading(id) => ctx.status(&find(ctx, id).0),
+            Mode::Create | Mode::Edit { .. } => Status::Ready,
+        };
+        let saved = match &self.mode {
+            Mode::Edit { id, .. } if ctx.is_native() && !self.dirty => match find(ctx, id).0 {
+                Load::Ready(meal) => meal
+                    .nutrition_summary
+                    .as_ref()
+                    .map(|summary| summary_view(ctx, summary)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let preview = match &self.preview {
+            Preview::Ready(nutrients) if !self.dirty => Some(nutrition_view(ctx, nutrients)),
+            _ => None,
         };
         View {
             status,
-            id: self.id.as_ref().map(ToString::to_string),
+            id: self.mode.id().map(ToString::to_string),
             name: self.name.clone(),
             notes: self.notes.clone(),
             total_amount: self.total.amount.clone(),
@@ -456,24 +564,12 @@ impl Model {
                 .iter()
                 .map(|row| self.row_view(ctx, row, &units))
                 .collect(),
-            nutrition_loading: !ctx.is_native() && self.id.is_some() && self.preview.is_none(),
+            nutrition_loading: matches!(self.preview, Preview::Loading),
             nutrition_error: match &self.preview {
-                Some(Err(message)) => Some(message.clone()),
-                _ => None,
+                Preview::Failed(message) => Some(message.clone()),
+                Preview::None | Preview::Loading | Preview::Ready(_) => None,
             },
-            nutrition: self
-                .id
-                .as_ref()
-                .filter(|_| ctx.is_native() && self.loaded && !self.dirty)
-                .and_then(|id| match find(ctx, id).0 {
-                    Load::Ready(meal) => meal.nutrition_summary.as_ref(),
-                    _ => None,
-                })
-                .map(|s| summary_view(ctx, s))
-                .or_else(|| match &self.preview {
-                    Some(Ok(nutrients)) => Some(nutrition_view(ctx, nutrients)),
-                    _ => None,
-                }),
+            nutrition: saved.or(preview),
             total_error: non_blank(&self.total.amount)
                 .and_then(|a| amount::parse_positive(&a, MAX_QUANTITY).err())
                 .map(|e| ctx.t(amount_error(e))),
@@ -492,11 +588,15 @@ impl Model {
             .map(|f| f.allowed_units.as_slice())
             .filter(|u| !u.is_empty())
             .unwrap_or(units);
-        let message = match &row.results {
-            Some(Err(message)) => Some(message.clone()),
-            Some(Ok(items)) if items.is_empty() => Some(ctx.t("FoodSearchNoFoods")),
-            _ if row.searching => Some(ctx.t("MealSearchingFoods")),
-            _ => None,
+        let message = match &row.search_state {
+            SearchState::Failed { message, .. } => Some(message.clone()),
+            SearchState::Results { items, .. } if items.is_empty() => {
+                Some(ctx.t("FoodSearchNoFoods"))
+            }
+            SearchState::Debouncing { .. } | SearchState::Searching { .. } => {
+                Some(ctx.t("MealSearchingFoods"))
+            }
+            SearchState::Idle { .. } | SearchState::Results { .. } => None,
         };
         RowView {
             key: row.key,
@@ -512,16 +612,15 @@ impl Model {
             units: unit_choices(allowed, &row.quantity.unit),
             query: row.search.text.clone(),
             completions: row.search.completions(),
-            searching: row.searching,
+            searching: row.search_state.is_searching(),
             results: row
-                .results
+                .search_state
+                .results()
                 .iter()
-                .flatten()
-                .flatten()
                 .map(|i| result_view(ctx, i))
                 .collect(),
             message,
-            failed: matches!(row.results, Some(Err(_))),
+            failed: matches!(row.search_state, SearchState::Failed { .. }),
             can_remove: self.rows.len() > 1,
         }
     }

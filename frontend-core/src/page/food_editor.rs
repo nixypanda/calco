@@ -21,18 +21,114 @@ use serde::{Deserialize, Serialize};
 pub struct Model {
     mode: Mode,
     form: Form,
-    loaded: bool,
-    dirty: bool,
-    busy: bool,
-    error: Option<String>,
-    conflict: bool,
+    save: SaveState,
 }
 
 #[derive(Debug)]
 enum Mode {
     Create,
+    LoadingEdit(ProductId),
     Edit { id: ProductId, updated_at: String },
     Log(LogFields),
+}
+
+impl Mode {
+    fn loaded(&self) -> bool {
+        !matches!(self, Self::LoadingEdit(_))
+    }
+}
+
+#[derive(Debug)]
+enum SaveState {
+    Ready {
+        dirty: bool,
+        conflict: bool,
+    },
+    Saving {
+        dirty: bool,
+        conflict: bool,
+    },
+    Failed {
+        message: String,
+        dirty: bool,
+        conflict: bool,
+    },
+}
+
+impl Default for SaveState {
+    fn default() -> Self {
+        Self::Ready {
+            dirty: false,
+            conflict: false,
+        }
+    }
+}
+
+impl SaveState {
+    fn is_saving(&self) -> bool {
+        matches!(self, Self::Saving { .. })
+    }
+
+    fn is_dirty(&self) -> bool {
+        match self {
+            Self::Ready { dirty, .. } | Self::Saving { dirty, .. } | Self::Failed { dirty, .. } => {
+                *dirty
+            }
+        }
+    }
+
+    fn conflict(&self) -> bool {
+        match self {
+            Self::Ready { conflict, .. }
+            | Self::Saving { conflict, .. }
+            | Self::Failed { conflict, .. } => *conflict,
+        }
+    }
+
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Failed { message, .. } => Some(message),
+            Self::Ready { .. } | Self::Saving { .. } => None,
+        }
+    }
+
+    fn edit(&mut self) {
+        if !self.is_saving() {
+            let conflict = self.conflict();
+            *self = Self::Ready {
+                dirty: true,
+                conflict,
+            };
+        }
+    }
+
+    fn begin(&mut self) {
+        let (dirty, conflict) = (self.is_dirty(), self.conflict());
+        *self = Self::Saving { dirty, conflict };
+    }
+
+    fn settle(&mut self) {
+        let (dirty, conflict) = (self.is_dirty(), self.conflict());
+        *self = Self::Ready { dirty, conflict };
+    }
+
+    fn fail(&mut self, message: String) {
+        let (dirty, conflict) = (self.is_dirty(), self.conflict());
+        *self = Self::Failed {
+            message,
+            dirty,
+            conflict,
+        };
+    }
+
+    fn fail_conflict(&mut self, message: String, conflict: bool) {
+        let dirty = self.is_dirty();
+        *self = Self::Failed {
+            message,
+            dirty,
+            conflict,
+        };
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -41,11 +137,32 @@ struct LogFields {
     slot: Option<MealSlot>,
     quantity: Quantity,
     notes: String,
-    /// Keeps the food in the user's library before logging it.
-    keep: bool,
+    keep: KeepFood,
     portion_weight: String,
-    /// Set once the food is saved, so a failed log doesn't save the food again.
-    saved_food: Option<ProductId>,
+}
+
+#[derive(Clone, Debug)]
+enum KeepFood {
+    AdHoc,
+    SaveFood,
+    FoodSaved(ProductId),
+}
+
+impl KeepFood {
+    fn keeps(&self) -> bool {
+        matches!(self, Self::SaveFood | Self::FoodSaved(_))
+    }
+
+    fn locked(&self) -> bool {
+        matches!(self, Self::FoodSaved(_))
+    }
+
+    fn set(&mut self, keep: bool) {
+        if self.locked() {
+            return;
+        }
+        *self = if keep { Self::SaveFood } else { Self::AdHoc };
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -512,31 +629,20 @@ impl LogFields {
 }
 
 impl Model {
-    fn with(mode: Mode, form: Form, loaded: bool) -> Self {
+    fn with(mode: Mode, form: Form) -> Self {
         Self {
             mode,
             form,
-            loaded,
-            dirty: false,
-            busy: false,
-            error: None,
-            conflict: false,
+            save: SaveState::default(),
         }
     }
 
     pub fn create(shell: Shell) -> Self {
-        Self::with(Mode::Create, Form::new_food(shell), true)
+        Self::with(Mode::Create, Form::new_food(shell))
     }
 
     pub fn edit(id: ProductId) -> Self {
-        Self::with(
-            Mode::Edit {
-                id,
-                updated_at: String::new(),
-            },
-            Form::default(),
-            false,
-        )
+        Self::with(Mode::LoadingEdit(id), Form::default())
     }
 
     pub fn log(
@@ -550,9 +656,12 @@ impl Model {
             slot,
             quantity,
             notes: String::new(),
-            keep: barcode.is_some(),
+            keep: if barcode.is_some() {
+                KeepFood::SaveFood
+            } else {
+                KeepFood::AdHoc
+            },
             portion_weight: String::new(),
-            saved_food: None,
         };
         Self::with(
             Mode::Log(fields),
@@ -560,38 +669,45 @@ impl Model {
                 barcode,
                 ..Form::blank()
             },
-            true,
         )
     }
 
     pub fn sync(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
         ctx.need_units(());
         ctx.need_nutrients(());
-        if let (Mode::Edit { id, updated_at }, false) = (&mut self.mode, self.loaded) {
+        if let Mode::LoadingEdit(id) = &self.mode {
+            let id = id.clone();
             ctx.need_food(id.clone());
-            if let Some(food) = ctx.store.foods.get(id) {
-                *updated_at = food.updated_at.clone();
-                self.form = Form::of(food, ctx.shell);
-                self.loaded = true;
+            let filled = ctx
+                .store
+                .foods
+                .get(&id)
+                .map(|food| (Form::of(food, ctx.shell), food.updated_at.clone()));
+            if let Some((form, updated_at)) = filled {
+                self.form = form;
+                self.mode = Mode::Edit { id, updated_at };
             }
         }
         Cmd::done()
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.save.is_dirty()
     }
 
     fn food_locked(&self) -> bool {
-        matches!(&self.mode, Mode::Log(fields) if fields.saved_food.is_some())
+        matches!(&self.mode, Mode::Log(fields) if fields.keep.locked())
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
         match event {
             Event::Submit => return self.submit(ctx),
             Event::Reload => {
-                if let Mode::Edit { id, .. } = &self.mode {
-                    let id = id.clone();
+                let id = match &self.mode {
+                    Mode::LoadingEdit(id) | Mode::Edit { id, .. } => Some(id.clone()),
+                    Mode::Create | Mode::Log(_) => None,
+                };
+                if let Some(id) = id {
                     ctx.store.foods.remove(&id);
                     *self = Self::edit(id);
                 }
@@ -627,25 +743,21 @@ impl Model {
                 Err(error) => {
                     let uncertain = error.may_have_saved();
                     let message = ctx.failed_create(error);
-                    self.fail(if self.food_locked() && !uncertain {
+                    self.save.fail(if self.food_locked() && !uncertain {
                         ctx.t("FoodLogSavedNotLogged")
                     } else {
                         message
                     });
                 }
             },
-            _ if self.busy => {}
+            _ if self.save.is_saving() => {}
             edit => return self.apply(edit),
         }
         Cmd::done()
     }
 
-    fn fail(&mut self, message: String) {
-        (self.busy, self.error) = (false, Some(message));
-    }
-
     fn apply(&mut self, event: Event) -> Cmd<Event> {
-        (self.error, self.dirty) = (None, true);
+        self.save.edit();
         let locked = self.food_locked();
         if let Mode::Log(log) = &mut self.mode {
             match event {
@@ -654,7 +766,7 @@ impl Model {
                 Event::LogAmount(v) => log.quantity.amount = v,
                 Event::LogUnit(v) => log.quantity.unit = v,
                 Event::LogNotes(v) => log.notes = v,
-                Event::KeepFood(v) if !locked => log.keep = v,
+                Event::KeepFood(v) if !locked => log.keep.set(v),
                 Event::PortionWeight(v) if !locked => log.portion_weight = v,
                 event if !locked => return self.apply_food(event),
                 _ => {}
@@ -739,15 +851,17 @@ impl Model {
 
     fn is_complete(&self, ctx: &Ctx) -> bool {
         match &self.mode {
-            Mode::Log(log) if log.saved_food.is_some() => log.checked(ctx).is_ok(),
-            Mode::Log(log) if log.keep => log.kept_food(ctx, &self.form).is_ok(),
+            Mode::Log(log) if log.keep.locked() => log.checked(ctx).is_ok(),
+            Mode::Log(log) if log.keep.keeps() => log.kept_food(ctx, &self.form).is_ok(),
             Mode::Log(log) => log.ad_hoc(ctx, &self.form).is_ok(),
-            Mode::Create | Mode::Edit { .. } => self.form.food(ctx, None).is_ok(),
+            Mode::Create | Mode::LoadingEdit(_) | Mode::Edit { .. } => {
+                self.form.food(ctx, None).is_ok()
+            }
         }
     }
 
     fn submit(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
-        if self.busy || !self.loaded {
+        if self.save.is_saving() || !self.mode.loaded() {
             return Cmd::done();
         }
         let request = match &self.mode {
@@ -759,25 +873,26 @@ impl Model {
                 .form
                 .food(ctx, Some(updated_at.clone()))
                 .map(|food| ctx.api.update_food(id.clone(), &food, Event::Saved)),
-            Mode::Log(log) => match (&log.saved_food, log.keep) {
-                (Some(id), _) => log
+            Mode::LoadingEdit(_) => return Cmd::done(),
+            Mode::Log(log) => match &log.keep {
+                KeepFood::FoodSaved(id) => log
                     .product_log(ctx, id.clone())
                     .map(|log| ctx.api.create_log(&log, Event::Logged)),
-                (None, true) => log
+                KeepFood::SaveFood => log
                     .kept_food(ctx, &self.form)
                     .map(|food| ctx.api.create_food(&food, Event::Saved)),
-                (None, false) => log
+                KeepFood::AdHoc => log
                     .ad_hoc(ctx, &self.form)
                     .map(|log| ctx.api.create_ad_hoc_log(&log, Event::Logged)),
             },
         };
         match request {
             Ok(request) => {
-                (self.busy, self.error) = (true, None);
+                self.save.begin();
                 request
             }
             Err(message) => {
-                self.fail(message);
+                self.save.fail(message);
                 Cmd::done()
             }
         }
@@ -787,16 +902,16 @@ impl Model {
         let id = match reply {
             Ok(created) => created.id,
             Err(error) => {
-                self.conflict = error.is_conflict();
+                let conflict = error.is_conflict();
                 let message = ctx.failed(error);
-                self.fail(message);
+                self.save.fail_conflict(message, conflict);
                 return Cmd::done();
             }
         };
         ctx.store.food_changed(&id);
         if let Mode::Log(log) = &mut self.mode {
-            log.saved_food = Some(id);
-            self.busy = false;
+            log.keep = KeepFood::FoodSaved(id);
+            self.save.settle();
             return self.submit(ctx);
         }
         ctx.replace(Route::CustomFood(id));
@@ -807,11 +922,11 @@ impl Model {
         let form = &self.form;
         let units = ctx.units();
         let status = match &self.mode {
-            Mode::Edit { id, .. } if !self.loaded => match ctx.store.foods.load(id) {
+            Mode::LoadingEdit(id) => match ctx.store.foods.load(id) {
                 Load::Failed(error) => Status::Failed(ctx.problem(error)),
                 _ => Status::Loading,
             },
-            _ => Status::Ready,
+            Mode::Create | Mode::Edit { .. } | Mode::Log(_) => Status::Ready,
         };
         let row = |row: &Row, label, unit: String| RowView {
             key: row.key.clone(),
@@ -859,7 +974,9 @@ impl Model {
             status,
             mode: match &self.mode {
                 Mode::Create => FoodEditorMode::Create,
-                Mode::Edit { id, .. } => FoodEditorMode::Edit { id: id.to_string() },
+                Mode::LoadingEdit(id) | Mode::Edit { id, .. } => {
+                    FoodEditorMode::Edit { id: id.to_string() }
+                }
                 Mode::Log(_) => FoodEditorMode::Log,
             },
             name: form.name.clone(),
@@ -914,16 +1031,16 @@ impl Model {
                     amount: log.quantity.amount.clone(),
                     unit: log.quantity.unit.clone(),
                     notes: log.notes.clone(),
-                    keep_food: log.keep,
+                    keep_food: log.keep.keeps(),
                     portion_weight: log.portion_weight.clone(),
                 }),
                 _ => None,
             },
             food_locked: self.food_locked(),
-            complete: self.loaded && self.is_complete(ctx),
-            busy: self.busy,
-            error: self.error.clone(),
-            conflict: self.conflict,
+            complete: self.mode.loaded() && self.is_complete(ctx),
+            busy: self.save.is_saving(),
+            error: self.save.error().map(str::to_owned),
+            conflict: self.save.conflict(),
         }
     }
 }

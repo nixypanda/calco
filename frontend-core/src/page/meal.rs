@@ -7,8 +7,8 @@ use crate::{
     form::{FormEvent, FormView, LogForm, history, last_used, quick_amounts},
     meal_support::{component_name, find, need, usual_portion},
     model::*,
-    nutrition::{Macro, Nutrient, Quantity, Totals, is_mass_unit},
-    nutrition_view::{NutritionView, nutrition_view, summary_view},
+    nutrition::{Macro, Quantity, Totals, is_mass_unit},
+    nutrition_view::{NutritionView, Preview, nutrition_view, summary_view},
     query::DEBOUNCE_MS,
     route::Route,
 };
@@ -49,14 +49,6 @@ enum Outcome {
     #[default]
     None,
     Logged,
-}
-
-#[derive(Debug)]
-enum Preview {
-    None,
-    Loading,
-    Failed(String),
-    Ready(Vec<Nutrient>),
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]

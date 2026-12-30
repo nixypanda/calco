@@ -8,6 +8,16 @@ use facet::Facet;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+/// Nutrients the server works out for a saved recipe, per 100 g or a chosen portion.
+#[derive(Debug, Default)]
+pub(crate) enum Preview {
+    #[default]
+    None,
+    Loading,
+    Failed(String),
+    Ready(Vec<Nutrient>),
+}
+
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NutritionView {
     pub kcal: String,
