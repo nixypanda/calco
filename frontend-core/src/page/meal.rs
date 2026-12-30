@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug)]
 pub struct Model {
-    id: String,
+    id: MealId,
     date: Option<LocalDate>,
     form: LogForm,
     history: Vec<Quantity>,
@@ -100,7 +100,7 @@ pub struct ComponentView {
 }
 
 impl Model {
-    pub fn new(id: String, date: Option<LocalDate>, slot: Option<MealSlot>) -> Self {
+    pub fn new(id: MealId, date: Option<LocalDate>, slot: Option<MealSlot>) -> Self {
         Self {
             id,
             date,
@@ -150,7 +150,7 @@ impl Model {
             Ok(q) => {
                 self.preview = Preview::Loading;
                 ctx.api
-                    .meal_nutrients(&self.id, &q.amount, &q.unit, move |r| {
+                    .meal_nutrients(self.id.clone(), &q.amount, &q.unit, move |r| {
                         Event::Previewed(ticket, r)
                     })
             }
@@ -231,7 +231,7 @@ impl Model {
             Event::ConfirmDelete => {
                 if std::mem::take(&mut self.confirming) {
                     self.deleting = true;
-                    return ctx.api.delete_meal(&self.id, Event::Deleted);
+                    return ctx.api.delete_meal(self.id.clone(), Event::Deleted);
                 }
             }
             Event::Deleted(reply) => {
@@ -265,7 +265,7 @@ impl Model {
             .collect();
         View {
             status,
-            id: self.id.clone(),
+            id: self.id.to_string(),
             name: meal.map(|m| m.name.clone()).unwrap_or_default(),
             notes: meal.and_then(|m| m.notes.clone()),
             total: meal

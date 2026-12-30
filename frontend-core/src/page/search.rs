@@ -433,13 +433,13 @@ impl Model {
                 }
             }
             Event::OpenProduct(id) => ctx.go(Route::Food {
-                id,
+                id: id.into(),
                 date: self.date,
                 slot: self.slot,
                 note: None,
             }),
             Event::OpenMeal(id) => ctx.go(Route::Meal {
-                id,
+                id: id.into(),
                 date: Some(self.date.unwrap_or(ctx.today)),
                 slot: self.slot,
             }),
@@ -691,8 +691,8 @@ impl Model {
             .as_deref()
             .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
         let (product_id, meal_id) = match recent.item.item_ref()? {
-            ItemRef::Product(id) => (Some(id), None),
-            ItemRef::Meal(id) => (None, Some(id)),
+            ItemRef::Product(id) => (Some(id.to_string()), None),
+            ItemRef::Meal(id) => (None, Some(id.to_string())),
         };
         Some(RecentView {
             key,

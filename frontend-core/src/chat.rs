@@ -3,7 +3,8 @@ use crate::{
     amount,
     date::LocalDate,
     model::{
-        FoodNutrientWrite, FoodWrite, MealSlot, Serving, ServingWrite, known_slot, source_page,
+        FoodNutrientWrite, FoodWrite, MealId, MealSlot, ProductId, Serving, ServingWrite,
+        known_slot, source_page,
     },
     nutrition::{Nutrient, Quantity},
 };
@@ -71,7 +72,7 @@ pub struct CardFood {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FoodEdit {
-    pub food_id: String,
+    pub food_id: ProductId,
     pub updated_at: String,
     pub before: Draft,
 }
@@ -111,8 +112,8 @@ pub struct CardLog {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CardItem {
-    Product { id: String },
-    Meal { id: String },
+    Product { id: ProductId },
+    Meal { id: MealId },
     NewFood { food_id: String },
     OneOff,
 }
@@ -286,10 +287,10 @@ impl CardLog {
         }
     }
 
-    pub fn food_saved(&mut self, card_id: &str, product_id: &str) {
+    pub fn food_saved(&mut self, card_id: &str, product_id: &ProductId) {
         if matches!(&self.item, CardItem::NewFood { food_id } if food_id == card_id) {
             self.item = CardItem::Product {
-                id: product_id.to_owned(),
+                id: product_id.clone(),
             };
         }
     }

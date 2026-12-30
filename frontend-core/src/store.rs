@@ -16,7 +16,7 @@ macro_rules! resources {
         pub struct Store {
             $(pub $field: Cache<$key, $value>,)+
             /// For the diary to point out, once.
-            pub just_saved: Option<(String, LocalDate)>,
+            pub just_saved: Option<(LogId, LocalDate)>,
             /// Reads a day again after a change to it, as the iOS app always has.
             pub rereads_days: bool,
         }
@@ -63,7 +63,7 @@ resources! {
     prefs / Prefs: () => DiaryPrefs, |api, _k, done| api.diary_prefs(done);
     calendar / Calendar: Month => Vec<DaySummary>, |api, k, done| api.summaries(k.first(), k.shift(CALENDAR_CHUNK - 1).last(), move |r| done(r.map(|s| s.days)));
     details / Details: LocalDate => Details, |api, k, done| api.details(k, done);
-    logs / Log: String => FoodLog, |api, k, done| api.log(&k, done);
+    logs / Log: LogId => FoodLog, |api, k, done| api.log(k, done);
     recents / Recents: (LocalDate, Option<MealSlot>) => Vec<RecentItem>, |api, k, done| {
         let done = move |r: Reply<Items<RecentItem>>| done(r.map(|i| i.items.into_iter().take(10).collect()));
         match k.1 {
@@ -71,15 +71,15 @@ resources! {
             None => api.recent_items(k.0.add_days(-30), k.0, done),
         }
     };
-    foods / Food: String => Product, |api, k, done| api.food(&k, done);
+    foods / Food: ProductId => Product, |api, k, done| api.food(k, done);
     custom_foods / CustomFoods: () => Vec<Product>, |api, _k, done| api.custom_foods(move |r| done(r.map(|i| i.items)));
     meals / Meals: () => Vec<Meal>, |api, _k, done| api.meals(move |r| done(r.map(|i| i.items)));
-    meal / Meal: String => Meal, |api, k, done| api.meal(&k, done);
+    meal / Meal: MealId => Meal, |api, k, done| api.meal(k, done);
     units / Units: () => Vec<Unit>, |api, _k, done| api.units(move |r| done(r.map(|i| i.items)));
     nutrients / Nutrients: () => Vec<NutrientDef>, |api, _k, done| api.nutrients(move |r| done(r.map(|i| i.items)));
     api_keys / ApiKeys: () => Vec<ApiKey>, |api, _k, done| api.api_keys(move |r| done(r.map(|i| i.items)));
     users / Users: () => Vec<User>, |api, _k, done| api.users(move |r| done(r.map(|u| u.users)));
-    user / User: String => User, |api, k, done| api.user(&k, done);
+    user / User: UserId => User, |api, k, done| api.user(k, done);
     chat / Chat: () => ChatStatus, |api, _k, done| api.chat_status(done);
 }
 
@@ -103,9 +103,9 @@ impl Store {
         self.day_changed(log.log_date);
     }
 
-    pub fn log_deleted(&mut self, id: &str, date: LocalDate) {
-        self.days.patch(&date, |logs| logs.retain(|l| l.id != id));
-        self.logs.remove(&id.to_owned());
+    pub fn log_deleted(&mut self, id: &LogId, date: LocalDate) {
+        self.days.patch(&date, |logs| logs.retain(|l| l.id != *id));
+        self.logs.remove(id);
         self.day_changed(date);
     }
 
@@ -152,7 +152,7 @@ impl Store {
         self.goals.put(&goal.requested_date.clone(), goal);
     }
 
-    pub fn food_changed(&mut self, id: &str) {
+    pub fn food_changed(&mut self, id: &ProductId) {
         self.foods.invalidate(|k| k == id);
         self.custom_foods.invalidate(|_| true);
         self.recents.invalidate(|_| true);
@@ -160,11 +160,11 @@ impl Store {
         self.meal.invalidate(|_| true);
     }
 
-    pub fn food_deleted(&mut self, id: &str) {
+    pub fn food_deleted(&mut self, id: &ProductId) {
         self.food_changed(id);
-        self.foods.remove(&id.to_owned());
+        self.foods.remove(id);
         self.custom_foods
-            .patch(&(), |foods| foods.retain(|f| f.id != id));
+            .patch(&(), |foods| foods.retain(|f| f.id != *id));
     }
 
     pub fn meal_saved(&mut self, meal: &Meal) {
@@ -178,9 +178,9 @@ impl Store {
         self.recents.invalidate(|_| true);
     }
 
-    pub fn meal_deleted(&mut self, id: &str) {
-        self.meals.patch(&(), |meals| meals.retain(|m| m.id != id));
-        self.meal.remove(&id.to_owned());
+    pub fn meal_deleted(&mut self, id: &MealId) {
+        self.meals.patch(&(), |meals| meals.retain(|m| m.id != *id));
+        self.meal.remove(id);
         self.recents.invalidate(|_| true);
     }
 }

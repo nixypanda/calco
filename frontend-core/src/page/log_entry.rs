@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug)]
 pub struct Model {
-    id: String,
+    id: LogId,
     /// The log as the form was filled from it. Its `updated_at` guards the save.
     opened: Option<FoodLog>,
     form: LogForm,
@@ -72,7 +72,7 @@ fn form_of(log: &FoodLog) -> LogForm {
 }
 
 impl Model {
-    pub fn new(id: String) -> Self {
+    pub fn new(id: LogId) -> Self {
         Self {
             id,
             opened: None,
@@ -134,7 +134,7 @@ impl Model {
                         notes: non_blank(&self.form.notes),
                         expected_updated_at: log.updated_at.clone(),
                     };
-                    return ctx.api.update_log(&self.id, &edit, Event::Saved);
+                    return ctx.api.update_log(self.id.clone(), &edit, Event::Saved);
                 }
             }
             Event::Delete => self.confirming = !self.form.busy,
@@ -142,7 +142,7 @@ impl Model {
             Event::ConfirmDelete => {
                 if std::mem::take(&mut self.confirming) && !self.form.busy {
                     (self.form.busy, self.deleting) = (true, true);
-                    return ctx.api.delete_log(&self.id, Event::Deleted);
+                    return ctx.api.delete_log(self.id.clone(), Event::Deleted);
                 }
             }
             Event::LastUsed(Ok(found)) => {
@@ -239,7 +239,7 @@ impl Model {
                     _ => Status::Loading,
                 },
             },
-            id: self.id.clone(),
+            id: self.id.to_string(),
             name: log.map(|l| l.item.name().to_owned()).unwrap_or_default(),
             detail: log
                 .map(|l| {

@@ -113,9 +113,11 @@ impl List {
     pub fn update(&mut self, event: LibraryListEvent, ctx: &mut Ctx) -> Cmd<LibraryListEvent> {
         match (event, self.kind) {
             (LibraryListEvent::Query(query), _) => self.query = query,
-            (LibraryListEvent::Open(id), Kind::Foods) => ctx.go(Route::CustomFood(id)),
+            (LibraryListEvent::Open(id), Kind::Foods) => {
+                ctx.go(Route::CustomFood(ProductId::from(id)))
+            }
             (LibraryListEvent::Open(id), Kind::Meals) => ctx.go(Route::Meal {
-                id,
+                id: MealId::from(id),
                 date: None,
                 slot: None,
             }),
@@ -124,8 +126,10 @@ impl List {
             (LibraryListEvent::Delete(id), _) if self.is_free() => {
                 (self.confirming, self.error) = (Some(id), None);
             }
-            (LibraryListEvent::Edit(id), Kind::Foods) => ctx.go(Route::CustomFoodEdit(id)),
-            (LibraryListEvent::Edit(id), Kind::Meals) => ctx.go(Route::MealEdit(id)),
+            (LibraryListEvent::Edit(id), Kind::Foods) => {
+                ctx.go(Route::CustomFoodEdit(ProductId::from(id)))
+            }
+            (LibraryListEvent::Edit(id), Kind::Meals) => ctx.go(Route::MealEdit(MealId::from(id))),
             (LibraryListEvent::DismissMessage, _) => (self.logged, self.error) = (None, None),
             (LibraryListEvent::CancelDelete, _) => self.confirming = None,
             (LibraryListEvent::ConfirmDelete, kind) => {
@@ -134,19 +138,20 @@ impl List {
                     let target = id.clone();
                     let done = |r| LibraryListEvent::Deleted(id, r);
                     return match kind {
-                        Kind::Foods => ctx.api.delete_food(&target, done),
-                        Kind::Meals => ctx.api.delete_meal(&target, done),
+                        Kind::Foods => ctx.api.delete_food(ProductId::from(target), done),
+                        Kind::Meals => ctx.api.delete_meal(MealId::from(target), done),
                     };
                 }
             }
             (LibraryListEvent::QuickAdd(id), Kind::Meals) if self.is_free() => {
+                let meal_id = MealId::from(id.clone());
                 let meals = ctx.store.meals.get(&());
-                if let Some(meal) = meals.and_then(|all| all.iter().find(|m| m.id == id)) {
+                if let Some(meal) = meals.and_then(|all| all.iter().find(|m| m.id == meal_id)) {
                     let form = LogForm::new(usual_portion(meal), None);
                     let log = form.new_log(
                         ctx,
                         ctx.today,
-                        ItemRef::Meal(id.clone()),
+                        ItemRef::Meal(meal_id),
                         form.quantity.clone(),
                     );
                     (self.logging, self.logged, self.error) = (Some(id.clone()), None, None);
@@ -172,8 +177,8 @@ impl List {
                     (Err(error), _) if error.status() != Some(404) => {
                         self.error = Some(ctx.failed(error));
                     }
-                    (_, Kind::Foods) => ctx.store.food_deleted(&id),
-                    (_, Kind::Meals) => ctx.store.meal_deleted(&id),
+                    (_, Kind::Foods) => ctx.store.food_deleted(&ProductId::from(id)),
+                    (_, Kind::Meals) => ctx.store.meal_deleted(&MealId::from(id)),
                 }
             }
         }
@@ -241,7 +246,7 @@ fn food_row(ctx: &Ctx, food: &Product) -> LibraryItemView {
         .as_deref()
         .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed_text(k, 0)]));
     LibraryItemView {
-        id: food.id.clone(),
+        id: food.id.to_string(),
         name: food.name.clone(),
         detail: dot_separated([
             food.brand.clone(),
@@ -263,7 +268,7 @@ fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
         .and_then(|s| s.energy_kcal.as_deref())
         .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
     LibraryItemView {
-        id: meal.id.clone(),
+        id: meal.id.to_string(),
         name: meal.name.clone(),
         detail: dot_separated([
             Some(ctx.tf("MealComponentsCount", &[&meal.components.len().to_string()])),
@@ -280,7 +285,7 @@ fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
 
 #[derive(Debug)]
 pub struct Food {
-    id: String,
+    id: ProductId,
     confirming: bool,
     deleting: bool,
     error: Option<String>,
@@ -325,7 +330,7 @@ pub struct CustomFoodView {
 pub type FoodView = CustomFoodView;
 
 impl Food {
-    pub fn new(id: String) -> Self {
+    pub fn new(id: ProductId) -> Self {
         Self {
             id,
             confirming: false,
@@ -352,7 +357,7 @@ impl Food {
             FoodEvent::ConfirmDelete => {
                 if std::mem::take(&mut self.confirming) {
                     self.deleting = true;
-                    return ctx.api.delete_food(&self.id, FoodEvent::Deleted);
+                    return ctx.api.delete_food(self.id.clone(), FoodEvent::Deleted);
                 }
             }
             FoodEvent::Deleted(Err(error)) if error.status() != Some(404) => {
@@ -380,7 +385,7 @@ impl Food {
         let (source_url, source_label) = source.unzip();
         FoodView {
             status,
-            id: self.id.clone(),
+            id: self.id.to_string(),
             name: food.map(|f| f.name.clone()).unwrap_or_default(),
             detail: food
                 .map(|f| dot_separated([f.brand.clone(), non_blank(&f.categories.join(", "))]))

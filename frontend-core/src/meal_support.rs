@@ -2,12 +2,12 @@
 use crate::{
     cache::Load,
     ctx::Ctx,
-    model::{ItemRef, Meal},
+    model::{ItemRef, Meal, MealId, ProductId},
     nutrition::{Quantity, is_mass_unit},
 };
 
 /// The server refuses a meal whose food was deleted, but its list still has it.
-pub fn find<'a>(ctx: &'a Ctx, id: &String) -> (Load<'a, Meal>, bool) {
+pub fn find<'a>(ctx: &'a Ctx, id: &MealId) -> (Load<'a, Meal>, bool) {
     match ctx.store.meal.load(id) {
         Load::Failed(error) if error.is_missing_components() => match ctx.store.meals.load(&()) {
             Load::Ready(meals) => (
@@ -24,13 +24,13 @@ pub fn find<'a>(ctx: &'a Ctx, id: &String) -> (Load<'a, Meal>, bool) {
     }
 }
 
-pub fn need(ctx: &mut Ctx, id: &str) {
-    ctx.need_meal(id.to_owned());
-    if matches!(ctx.store.meal.load(&id.to_owned()), Load::Failed(e) if e.is_missing_components()) {
+pub fn need(ctx: &mut Ctx, id: &MealId) {
+    ctx.need_meal(id.clone());
+    if matches!(ctx.store.meal.load(id), Load::Failed(e) if e.is_missing_components()) {
         ctx.need_meals(());
     }
-    let (load, _) = find(ctx, &id.to_owned());
-    let foods: Vec<String> = match load {
+    let (load, _) = find(ctx, id);
+    let foods: Vec<ProductId> = match load {
         Load::Ready(meal) => meal
             .components
             .iter()

@@ -1,7 +1,7 @@
 use crate::{
     ctx::Session,
     date::{LocalDate, Month},
-    model::{MealSlot, Role},
+    model::{LogId, MealId, MealSlot, ProductId, Role, UserId},
 };
 use url::{Url, form_urlencoded};
 
@@ -12,7 +12,7 @@ pub enum Route {
     Login,
     Admin,
     AdminCreateUser,
-    AdminEditUser(String),
+    AdminEditUser(UserId),
     Diary {
         date: Option<LocalDate>,
         calendar: Option<Month>,
@@ -29,7 +29,7 @@ pub enum Route {
     ApiKeys,
     ApiKeyCreate,
     LogEntry {
-        id: String,
+        id: LogId,
         date: Option<LocalDate>,
     },
     AdHocLog {
@@ -43,20 +43,20 @@ pub enum Route {
         slot: Option<MealSlot>,
     },
     Food {
-        id: String,
+        id: ProductId,
         date: Option<LocalDate>,
         slot: Option<MealSlot>,
         note: Option<String>,
     },
     CustomFoods,
     CustomFoodCreate,
-    CustomFoodEdit(String),
-    CustomFood(String),
+    CustomFoodEdit(ProductId),
+    CustomFood(ProductId),
     Meals,
     MealCreate,
-    MealEdit(String),
+    MealEdit(MealId),
     Meal {
-        id: String,
+        id: MealId,
         date: Option<LocalDate>,
         slot: Option<MealSlot>,
     },
@@ -93,7 +93,7 @@ impl Route {
             ["login"] => Self::Login,
             ["admin"] => Self::Admin,
             ["admin", "users", "new"] => Self::AdminCreateUser,
-            ["admin", "users", id, "edit"] => Self::AdminEditUser(decode(id)),
+            ["admin", "users", id, "edit"] => Self::AdminEditUser(decode(id).into()),
             ["home"] => Self::Diary {
                 date: date(),
                 calendar: month("calendar_month"),
@@ -116,7 +116,7 @@ impl Route {
             },
             ["ai"] => Self::Chat,
             ["logs", id] => Self::LogEntry {
-                id: decode(id),
+                id: decode(id).into(),
                 date: date(),
             },
             ["search"] => Self::Search {
@@ -125,19 +125,19 @@ impl Route {
             },
             ["foods", "custom"] => Self::CustomFoods,
             ["foods", "custom", "new"] => Self::CustomFoodCreate,
-            ["foods", "custom", id, "edit"] => Self::CustomFoodEdit(decode(id)),
-            ["foods", "custom", id] => Self::CustomFood(decode(id)),
+            ["foods", "custom", id, "edit"] => Self::CustomFoodEdit(decode(id).into()),
+            ["foods", "custom", id] => Self::CustomFood(decode(id).into()),
             ["foods", id] => Self::Food {
-                id: decode(id),
+                id: decode(id).into(),
                 date: date(),
                 slot: slot(),
                 note: query("lookup_note"),
             },
             ["meals"] => Self::Meals,
             ["meals", "new"] => Self::MealCreate,
-            ["meals", id, "edit"] => Self::MealEdit(decode(id)),
+            ["meals", id, "edit"] => Self::MealEdit(decode(id).into()),
             ["meals", id] => Self::Meal {
-                id: decode(id),
+                id: decode(id).into(),
                 date: date(),
                 slot: slot(),
             },
@@ -154,7 +154,7 @@ impl Route {
             Self::Login => "/login".into(),
             Self::Admin => "/admin".into(),
             Self::AdminCreateUser => "/admin/users/new".into(),
-            Self::AdminEditUser(id) => format!("/admin/users/{}/edit", segment(id)),
+            Self::AdminEditUser(id) => format!("/admin/users/{}/edit", segment(id.as_str())),
             Self::Diary { date, calendar } => with_query(
                 "/home",
                 [
@@ -179,7 +179,7 @@ impl Route {
             Self::ApiKeys => "/settings/api-keys".into(),
             Self::ApiKeyCreate => "/settings/api-keys/new".into(),
             Self::LogEntry { id, date } => {
-                with_query(&format!("/logs/{}", segment(id)), [day(date)])
+                with_query(&format!("/logs/{}", segment(id.as_str())), [day(date)])
             }
             Self::AdHocLog {
                 date,
@@ -197,19 +197,20 @@ impl Route {
                 slot,
                 note,
             } => with_query(
-                &format!("/foods/{}", segment(id)),
+                &format!("/foods/{}", segment(id.as_str())),
                 [day(date), meal(slot), ("lookup_note", note.clone())],
             ),
             Self::CustomFoods => "/foods/custom".into(),
             Self::CustomFoodCreate => "/foods/custom/new".into(),
-            Self::CustomFoodEdit(id) => format!("/foods/custom/{}/edit", segment(id)),
-            Self::CustomFood(id) => format!("/foods/custom/{}", segment(id)),
+            Self::CustomFoodEdit(id) => format!("/foods/custom/{}/edit", segment(id.as_str())),
+            Self::CustomFood(id) => format!("/foods/custom/{}", segment(id.as_str())),
             Self::Meals => "/meals".into(),
             Self::MealCreate => "/meals/new".into(),
-            Self::MealEdit(id) => format!("/meals/{}/edit", segment(id)),
-            Self::Meal { id, date, slot } => {
-                with_query(&format!("/meals/{}", segment(id)), [day(date), meal(slot)])
-            }
+            Self::MealEdit(id) => format!("/meals/{}/edit", segment(id.as_str())),
+            Self::Meal { id, date, slot } => with_query(
+                &format!("/meals/{}", segment(id.as_str())),
+                [day(date), meal(slot)],
+            ),
         }
     }
 

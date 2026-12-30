@@ -4,7 +4,7 @@ use crate::{
     cache::Load,
     date::LocalDate,
     i18n::{Language, t, tf},
-    model::{LoginSession, Unit},
+    model::{LogId, LoginSession, MealId, ProductId, Unit, UserId},
     route::Route,
     store::{Store, StoreEvent},
     widget::{Widget, WidgetDay},
@@ -164,17 +164,17 @@ needs! {
     need_prefs(key: ()) => prefs;
     need_calendar(key: crate::date::Month) => calendar;
     need_details(key: LocalDate) => details;
-    need_log(key: String) => logs;
+    need_log(key: LogId) => logs;
     need_recents(key: (LocalDate, Option<crate::model::MealSlot>)) => recents;
-    need_food(key: String) => foods;
+    need_food(key: ProductId) => foods;
     need_custom_foods(key: ()) => custom_foods;
     need_meals(key: ()) => meals;
-    need_meal(key: String) => meal;
+    need_meal(key: MealId) => meal;
     need_units(key: ()) => units;
     need_nutrients(key: ()) => nutrients;
     need_api_keys(key: ()) => api_keys;
     need_users(key: ()) => users;
-    need_user(key: String) => user;
+    need_user(key: UserId) => user;
     need_chat(key: ()) => chat;
 }
 

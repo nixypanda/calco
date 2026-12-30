@@ -31,7 +31,7 @@ pub struct Model {
 #[derive(Debug)]
 enum Mode {
     Create,
-    Edit { id: String, updated_at: String },
+    Edit { id: ProductId, updated_at: String },
     Log(LogFields),
 }
 
@@ -45,7 +45,7 @@ struct LogFields {
     keep: bool,
     portion_weight: String,
     /// Set once the food is saved, so a failed log doesn't save the food again.
-    saved_food: Option<String>,
+    saved_food: Option<ProductId>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -498,7 +498,7 @@ impl LogFields {
         })
     }
 
-    fn product_log(&self, ctx: &Ctx, id: String) -> Checked<NewLog> {
+    fn product_log(&self, ctx: &Ctx, id: ProductId) -> Checked<NewLog> {
         let (log_date, quantity, _) = self.checked(ctx)?;
         Ok(NewLog {
             log_date,
@@ -528,7 +528,7 @@ impl Model {
         Self::with(Mode::Create, Form::new_food(shell), true)
     }
 
-    pub fn edit(id: String) -> Self {
+    pub fn edit(id: ProductId) -> Self {
         Self::with(
             Mode::Edit {
                 id,
@@ -757,7 +757,7 @@ impl Model {
             Mode::Edit { id, updated_at } => self
                 .form
                 .food(ctx, Some(updated_at.clone()))
-                .map(|food| ctx.api.update_food(id, &food, Event::Saved)),
+                .map(|food| ctx.api.update_food(id.clone(), &food, Event::Saved)),
             Mode::Log(log) => match (&log.saved_food, log.keep) {
                 (Some(id), _) => log
                     .product_log(ctx, id.clone())
@@ -858,7 +858,7 @@ impl Model {
             status,
             mode: match &self.mode {
                 Mode::Create => FoodEditorMode::Create,
-                Mode::Edit { id, .. } => FoodEditorMode::Edit { id: id.clone() },
+                Mode::Edit { id, .. } => FoodEditorMode::Edit { id: id.to_string() },
                 Mode::Log(_) => FoodEditorMode::Log,
             },
             name: form.name.clone(),

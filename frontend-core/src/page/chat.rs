@@ -7,7 +7,7 @@ use crate::{
     chat::*,
     ctx::{Clock, Ctx, ShellOp, ShellReply, Status, ask, shell},
     date::LocalDate,
-    model::{Created, FoodLog, ItemRef, MealSlot, NewAdHocLog, NewLog},
+    model::{Created, FoodLog, ItemRef, MealSlot, NewAdHocLog, NewLog, ProductId},
     nutrition::{self, Nutrient, Totals},
     nutrition_view::{NutrientView, fixed_display},
     text::{non_blank, unique_by},
@@ -731,7 +731,7 @@ impl Model {
                 let body = food.write().ok_or(Problem::InvalidFood)?;
                 let done = move |r| Event::FoodSaved(ticket, r);
                 return Ok(match &food.edits {
-                    Some(edit) => ctx.api.update_food(&edit.food_id, &body, done),
+                    Some(edit) => ctx.api.update_food(edit.food_id.clone(), &body, done),
                     None => ctx.api.create_food(&body, done),
                 });
             }
@@ -770,7 +770,7 @@ impl Model {
     fn row_saved(
         &mut self,
         ticket: u32,
-        reply: Reply<Option<String>>,
+        reply: Reply<Option<ProductId>>,
         ctx: &mut Ctx,
     ) -> Cmd<Event> {
         let Some((_, id)) = self

@@ -20,7 +20,7 @@ const MIN_QUERY: usize = 2;
 
 #[derive(Debug)]
 pub struct Model {
-    id: Option<String>,
+    id: Option<MealId>,
     updated_at: Option<String>,
     loaded: bool,
     name: String,
@@ -152,7 +152,7 @@ pub struct MealEditorRowView {
 pub type RowView = MealEditorRowView;
 
 impl Model {
-    pub fn new(id: Option<String>) -> Self {
+    pub fn new(id: Option<MealId>) -> Self {
         let mut model = Self {
             loaded: id.is_none(),
             id,
@@ -197,8 +197,10 @@ impl Model {
             need(ctx, id);
             if let (Load::Ready(meal), _) = find(ctx, id) {
                 let meal = meal.clone();
-                let preview = (!ctx.is_native())
-                    .then(|| ctx.api.meal_nutrients(id, "100", "g", Event::Previewed));
+                let preview = (!ctx.is_native()).then(|| {
+                    ctx.api
+                        .meal_nutrients(id.clone(), "100", "g", Event::Previewed)
+                });
                 self.fill(meal);
                 return preview.unwrap_or_else(Cmd::done);
             }
@@ -317,6 +319,7 @@ impl Model {
                 }
             }
             Event::Pick { key, id } => {
+                let id = ProductId::from(id);
                 if let Some(row) = self.row(key) {
                     let found = row
                         .results
@@ -422,7 +425,7 @@ impl Model {
             Ok(meal) => {
                 self.busy = true;
                 match &self.id {
-                    Some(id) => ctx.api.update_meal(id, &meal, Event::Saved),
+                    Some(id) => ctx.api.update_meal(id.clone(), &meal, Event::Saved),
                     None => ctx.api.create_meal(&meal, Event::Saved),
                 }
             }
@@ -442,7 +445,7 @@ impl Model {
         };
         View {
             status,
-            id: self.id.clone(),
+            id: self.id.as_ref().map(ToString::to_string),
             name: self.name.clone(),
             notes: self.notes.clone(),
             total_amount: self.total.amount.clone(),

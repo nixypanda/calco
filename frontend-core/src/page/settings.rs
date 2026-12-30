@@ -133,7 +133,7 @@ impl Slots {
 
 #[derive(Debug, Default)]
 pub struct Keys {
-    confirming: Option<String>,
+    confirming: Option<ApiKeyId>,
     revoking: bool,
     error: Option<String>,
 }
@@ -193,7 +193,7 @@ fn is_expired(ctx: &Ctx, key: &ApiKey) -> bool {
 fn key_view(ctx: &Ctx, key: &ApiKey) -> KeyView {
     let on = |template, raw: &str| ctx.tf(template, &[&display_timestamp(ctx.lang, raw)]);
     KeyView {
-        id: key.id.clone(),
+        id: key.id.to_string(),
         name: key.name.clone(),
         scope: scope_label(ctx, key.scope),
         hint: ctx.tf("ApiKeysHint", &[&key.token_hint]),
@@ -219,15 +219,16 @@ impl Keys {
         match event {
             KeysEvent::Create => ctx.go(Route::ApiKeyCreate),
             KeysEvent::Revoke(id) if !self.revoking => {
-                (self.confirming, self.error) = (Some(id), None)
+                (self.confirming, self.error) = (Some(ApiKeyId::from(id)), None)
             }
             KeysEvent::CancelRevoke if !self.revoking => self.confirming = None,
             KeysEvent::ConfirmRevoke if !self.revoking => {
                 if let Some(id) = self.confirming.clone() {
                     self.revoking = true;
+                    let key = id.to_string();
                     return ctx
                         .api
-                        .revoke_api_key(&id.clone(), |r| KeysEvent::Revoked(id, r));
+                        .revoke_api_key(id, move |r| KeysEvent::Revoked(key, r));
                 }
             }
             KeysEvent::Revoke(_) | KeysEvent::CancelRevoke | KeysEvent::ConfirmRevoke => {}
@@ -239,6 +240,7 @@ impl Keys {
                     }
                     _ => {
                         self.confirming = None;
+                        let id = ApiKeyId::from(id);
                         ctx.store
                             .api_keys
                             .patch(&(), |keys| keys.retain(|k| k.id != id));
@@ -259,12 +261,12 @@ impl Keys {
         };
         let target = keys
             .iter()
-            .find(|k| Some(&k.id) == self.confirming.as_ref());
+            .find(|k| self.confirming.as_ref() == Some(&k.id));
         KeysView {
             status,
             keys: keys.iter().map(|k| key_view(ctx, k)).collect(),
             limit_reached: keys.iter().filter(|k| !is_expired(ctx, k)).count() >= MAX_ACTIVE_KEYS,
-            confirming: target.map(|k| k.id.clone()),
+            confirming: target.map(|k| k.id.to_string()),
             confirm_text: target
                 .map(|k| ctx.tf("ApiKeysRevokeDescription", &[&k.name, &k.token_hint])),
             revoking: self.revoking,

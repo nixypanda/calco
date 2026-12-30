@@ -9,6 +9,68 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+macro_rules! id {
+    ($($(#[$doc:meta])* $name:ident),+ $(,)?) => {
+        $(
+            $(#[$doc])*
+            #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+            #[serde(transparent)]
+            pub struct $name(String);
+
+            impl $name {
+                pub fn as_str(&self) -> &str {
+                    &self.0
+                }
+            }
+
+            impl std::fmt::Display for $name {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str(&self.0)
+                }
+            }
+
+            impl From<String> for $name {
+                fn from(raw: String) -> Self {
+                    Self(raw)
+                }
+            }
+
+            impl From<&str> for $name {
+                fn from(raw: &str) -> Self {
+                    Self(raw.to_owned())
+                }
+            }
+
+            impl From<$name> for String {
+                fn from(id: $name) -> Self {
+                    id.0
+                }
+            }
+
+            impl AsRef<str> for $name {
+                fn as_ref(&self) -> &str {
+                    &self.0
+                }
+            }
+        )+
+    };
+}
+
+id! {
+    /// A food's id.
+    ProductId,
+    /// A meal's id.
+    MealId,
+    /// A food log's id.
+    LogId,
+    /// A user's id.
+    UserId,
+    /// An account identity's id, distinct from a user profile's id.
+    IdentityId,
+    /// An API key's id.
+    ApiKeyId,
+}
+
 #[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[repr(C)]
@@ -133,13 +195,13 @@ pub struct Items<T> {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LogItem {
     Product {
-        id: String,
+        id: ProductId,
         name: String,
         #[serde(default)]
         brand: Option<String>,
     },
     Meal {
-        id: String,
+        id: MealId,
         name: String,
     },
     AdHoc {
@@ -152,15 +214,15 @@ pub enum LogItem {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "id", rename_all = "snake_case")]
 enum RefTag {
-    Product(String),
-    Meal(String),
+    Product(ProductId),
+    Meal(MealId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "RefTag", into = "RefTag")]
 pub enum ItemRef {
-    Product(String),
-    Meal(String),
+    Product(ProductId),
+    Meal(MealId),
 }
 
 impl From<RefTag> for ItemRef {
@@ -206,7 +268,7 @@ impl LogItem {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct FoodLog {
-    pub id: String,
+    pub id: LogId,
     pub log_date: LocalDate,
     pub device_timezone: Option<String>,
     #[serde(deserialize_with = "known_slot")]
@@ -344,7 +406,7 @@ pub struct NutrientDef {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Product {
-    pub id: String,
+    pub id: ProductId,
     #[serde(default)]
     pub source: String,
     pub visibility: String,
@@ -376,7 +438,7 @@ pub struct LookupMeta {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SearchProduct {
-    pub id: String,
+    pub id: ProductId,
     pub name: String,
     pub brand: Option<String>,
     #[serde(default)]
@@ -388,7 +450,7 @@ pub struct SearchProduct {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SearchMeal {
-    pub id: String,
+    pub id: MealId,
     pub name: String,
     pub component_count: u32,
     pub nutrition_summary: Option<Summary>,
@@ -468,7 +530,7 @@ pub struct FoodWrite {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Created {
-    pub id: String,
+    pub id: ProductId,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -481,7 +543,7 @@ pub struct MealComponent {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Meal {
-    pub id: String,
+    pub id: MealId,
     pub name: String,
     pub notes: Option<String>,
     pub total_quantity: Option<Quantity>,
@@ -741,7 +803,7 @@ pub enum Role {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Identity {
-    pub id: String,
+    pub id: IdentityId,
     pub username: String,
     pub role: Role,
 }
@@ -770,7 +832,7 @@ pub struct Credentials {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct User {
-    pub id: String,
+    pub id: UserId,
     pub username: String,
     pub display_name: String,
     pub role: Role,
@@ -803,7 +865,7 @@ pub enum KeyScope {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ApiKey {
-    pub id: String,
+    pub id: ApiKeyId,
     pub name: String,
     pub token_hint: String,
     pub scope: KeyScope,

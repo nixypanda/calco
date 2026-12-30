@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug)]
 pub struct Model {
-    id: String,
+    id: ProductId,
     date: Option<LocalDate>,
     slot: Option<MealSlot>,
     note: Option<String>,
@@ -60,7 +60,7 @@ pub type View = FoodView;
 
 impl Model {
     pub fn new(
-        id: String,
+        id: ProductId,
         date: Option<LocalDate>,
         slot: Option<MealSlot>,
         note: Option<String>,

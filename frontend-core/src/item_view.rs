@@ -34,7 +34,7 @@ pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
     let used = |last: &Option<LastUsed>| last.as_ref().map(|l| l.quantity.display());
     match item {
         SearchItem::Product { product, last_used } => ResultView {
-            id: product.id.clone(),
+            id: product.id.to_string(),
             is_meal: false,
             name: product.name.clone(),
             detail: dot_separated([
@@ -52,7 +52,7 @@ pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
             dominant: Totals::of_summary(&product.nutrition_summary.per_100g).dominant(),
         },
         SearchItem::Meal { meal, last_used } => ResultView {
-            id: meal.id.clone(),
+            id: meal.id.to_string(),
             is_meal: true,
             name: meal.name.clone(),
             detail: dot_separated([

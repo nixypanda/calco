@@ -24,10 +24,10 @@ pub struct Model {
     copying: Option<MealSlot>,
     copy_error: Option<String>,
     row_error: Option<String>,
-    busy: Vec<(String, bool)>,
+    busy: Vec<(LogId, bool)>,
     /// The row change to repeat if it failed.
     last_change: Option<Event>,
-    highlighted: Option<String>,
+    highlighted: Option<LogId>,
     /// Whether protein was short of its goal the last time today was fully loaded.
     protein_short: bool,
     revisited: bool,
@@ -274,7 +274,7 @@ impl Model {
             return Cmd::done();
         };
         self.highlighted = Some(id.clone());
-        after(HIGHLIGHT_MS, || Event::HighlightEnded(id))
+        after(HIGHLIGHT_MS, move || Event::HighlightEnded(id.to_string()))
     }
 
     fn celebrate(&mut self, ctx: &Ctx) -> Cmd<Event> {
@@ -306,14 +306,14 @@ impl Model {
         }
     }
 
-    fn log<'a>(&self, ctx: &'a Ctx, id: &str) -> Option<&'a FoodLog> {
+    fn log<'a>(&self, ctx: &'a Ctx, id: &LogId) -> Option<&'a FoodLog> {
         let free = !self.busy.iter().any(|(busy, _)| busy == id);
         ctx.store
             .days
             .get(&self.date)
             .filter(|_| free)?
             .iter()
-            .find(|l| l.id == id)
+            .find(|l| l.id == *id)
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
@@ -342,7 +342,7 @@ impl Model {
                 slot,
             }),
             Event::OpenLog(id) => ctx.go(Route::LogEntry {
-                id,
+                id: id.into(),
                 date: Some(self.date),
             }),
             Event::RetryRow => {
@@ -351,7 +351,10 @@ impl Model {
                 }
             }
             Event::HighlightEnded(id) => {
-                self.highlighted = self.highlighted.take().filter(|h| *h != id)
+                self.highlighted = self
+                    .highlighted
+                    .take()
+                    .filter(|h| h.as_str() != id.as_str())
             }
             Event::DismissError => (self.row_error, self.copy_error) = (None, None),
             Event::CelebrationEnded => self.celebrating = self.celebrating.map(|_| false),
@@ -382,35 +385,40 @@ impl Model {
                 }
             }
             Event::MoveLog { id, slot } => {
+                let id = LogId::from(id);
                 if self
                     .log(ctx, &id)
                     .is_some_and(|l| l.meal_slot != Some(slot))
                 {
+                    let key = id.to_string();
                     self.busy.push((id.clone(), false));
-                    return ctx
-                        .api
-                        .move_log(&id.clone(), slot, |r| Event::RowSaved(id, r));
+                    return ctx.api.move_log(id, slot, move |r| Event::RowSaved(key, r));
                 }
             }
             Event::CopyLogToToday(id) => {
+                let id = LogId::from(id);
                 if let Some(log) = self
                     .log(ctx, &id)
                     .and_then(|l| again(l, ctx.today, l.meal_slot))
                 {
-                    self.busy.push((id.clone(), false));
-                    return ctx.api.create_log(&log, |r| Event::RowSaved(id, r));
+                    let key = id.to_string();
+                    self.busy.push((id, false));
+                    return ctx.api.create_log(&log, move |r| Event::RowSaved(key, r));
                 }
             }
             Event::DeleteLog(id) => {
+                let id = LogId::from(id);
                 if self.log(ctx, &id).is_some() {
+                    let key = id.to_string();
                     self.busy.push((id.clone(), true));
                     let date = self.date;
                     return ctx
                         .api
-                        .delete_log(&id.clone(), move |r| Event::RowDeleted(id, date, r));
+                        .delete_log(id, move |r| Event::RowDeleted(key, date, r));
                 }
             }
             Event::RowSaved(id, reply) => {
+                let id = LogId::from(id);
                 self.busy.retain(|(busy, _)| *busy != id);
                 match reply {
                     Ok(log) => ctx.store.log_saved(&log),
@@ -418,6 +426,7 @@ impl Model {
                 }
             }
             Event::RowDeleted(id, date, reply) => {
+                let id = LogId::from(id);
                 self.busy.retain(|(busy, _)| *busy != id);
                 match reply {
                     Err(error) if error.status() != Some(404) => self.row_failed(ctx, &id, error),
@@ -428,7 +437,7 @@ impl Model {
         Cmd::done()
     }
 
-    fn row_failed(&mut self, ctx: &mut Ctx, id: &str, error: crate::api::ApiError) {
+    fn row_failed(&mut self, ctx: &mut Ctx, id: &LogId, error: crate::api::ApiError) {
         let reason = ctx.failed(error);
         let key = match self.last_change {
             Some(Event::MoveLog { .. }) => "RowMoveFailed",
@@ -468,7 +477,7 @@ impl Model {
                     label: slot.label(ctx.lang),
                 })
                 .collect(),
-            highlighted: self.highlighted.clone(),
+            highlighted: self.highlighted.as_ref().map(ToString::to_string),
             row_error: self.row_error.clone(),
             error: self.copy_error.clone(),
         }
@@ -639,7 +648,7 @@ impl Model {
         let nutrients: &[Nutrient] = &log.nutrients;
         let totals = Totals::of([nutrients]);
         RowView {
-            id: log.id.clone(),
+            id: log.id.to_string(),
             name: log.item.name().to_owned(),
             detail: crate::text::dot_separated([log.item.brand(), Some(log.quantity.display())]),
             quantity: log.quantity.display(),
@@ -684,7 +693,7 @@ fn latest_view(ctx: &Ctx, slot: &LatestSlot) -> LatestView {
             .items
             .iter()
             .map(|log| LatestItem {
-                id: log.id.clone(),
+                id: log.id.to_string(),
                 name: log.item.name().to_owned(),
                 detail: log.quantity.display(),
             })

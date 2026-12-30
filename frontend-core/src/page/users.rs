@@ -154,7 +154,7 @@ pub struct UserView {
 
 fn user_view(ctx: &Ctx, user: &User) -> UserView {
     UserView {
-        id: user.id.clone(),
+        id: user.id.to_string(),
         username: user.username.clone(),
         display_name: user.display_name.clone(),
         is_admin: user.role == Role::Admin,
@@ -165,7 +165,7 @@ fn user_view(ctx: &Ctx, user: &User) -> UserView {
 
 pub fn update_users(event: UsersEvent, ctx: &mut Ctx) {
     ctx.go(match event {
-        UsersEvent::Open(id) => Route::AdminEditUser(id),
+        UsersEvent::Open(id) => Route::AdminEditUser(id.into()),
         UsersEvent::Create => Route::AdminCreateUser,
     });
 }
@@ -266,7 +266,7 @@ impl CreateUser {
 
 #[derive(Debug)]
 pub struct EditUser {
-    id: String,
+    id: UserId,
     password: String,
     busy: Option<UserAction>,
     confirming: bool,
@@ -306,7 +306,7 @@ pub struct EditUserView {
 }
 
 impl EditUser {
-    pub fn new(id: String) -> Self {
+    pub fn new(id: UserId) -> Self {
         Self {
             id,
             password: String::new(),
@@ -331,7 +331,7 @@ impl EditUser {
                 match reply {
                     Ok(()) => {
                         ctx.store.users.invalidate(|_| true);
-                        ctx.store.user.invalidate(|id| *id == self.id);
+                        ctx.store.user.invalidate(|id| id == &self.id);
                         if action == Some(UserAction::ResetPassword) {
                             self.password.clear();
                         }
@@ -349,20 +349,26 @@ impl EditUser {
             }
             EditUserEvent::ResetPassword => {
                 self.start(UserAction::ResetPassword);
-                return ctx.api.reset_password(&self.id, &self.password, |r| {
-                    EditUserEvent::Finished(r.map(|_| ()))
-                });
+                return ctx
+                    .api
+                    .reset_password(self.id.clone(), &self.password, |r| {
+                        EditUserEvent::Finished(r.map(|_| ()))
+                    });
             }
             EditUserEvent::Disable => self.confirming = true,
             EditUserEvent::CancelDisable => self.confirming = false,
             EditUserEvent::ConfirmDisable if self.confirming => {
                 self.start(UserAction::Disable);
-                return ctx.api.disable_user(&self.id, EditUserEvent::Finished);
+                return ctx
+                    .api
+                    .disable_user(self.id.clone(), EditUserEvent::Finished);
             }
             EditUserEvent::ConfirmDisable => {}
             EditUserEvent::Enable => {
                 self.start(UserAction::Enable);
-                return ctx.api.enable_user(&self.id, EditUserEvent::Finished);
+                return ctx
+                    .api
+                    .enable_user(self.id.clone(), EditUserEvent::Finished);
             }
         }
         Cmd::done()
