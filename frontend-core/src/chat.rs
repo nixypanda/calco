@@ -367,6 +367,14 @@ pub fn shown(raw: &str) -> String {
     amount::parse(raw).map_or_else(|| raw.to_owned(), |v| amount::trimmed(v, 2))
 }
 
+/// Chat drafts arrive as stored decimals, so signs and scientific spellings are already folded
+/// into the value. Loading keeps negative numbers so the card can fail locally on save instead
+/// of rejecting the whole reply; saving and previews drop them, as typed `amount::parse` once
+/// did. Zero stays valid, and a nonnegative scientific spelling is accepted as its decimal.
+pub(crate) fn draft_amount(value: Decimal) -> Option<Decimal> {
+    (!value.is_sign_negative()).then_some(value)
+}
+
 impl Draft {
     pub fn portion(&self) -> Option<String> {
         self.default_portion.as_ref().map(DefaultPortion::display)
@@ -375,10 +383,12 @@ impl Draft {
     fn per_100g(&self) -> Vec<Nutrient> {
         self.nutrients
             .iter()
-            .map(|n| Nutrient {
-                code: n.code.clone(),
-                amount: amount::canonical_decimal(n.amount_per_100g),
-                unit: unit_of(&n.code),
+            .filter_map(|n| {
+                Some(Nutrient {
+                    code: n.code.clone(),
+                    amount: amount::canonical_decimal(draft_amount(n.amount_per_100g)?),
+                    unit: unit_of(&n.code),
+                })
             })
             .collect()
     }
@@ -397,33 +407,32 @@ impl CardFood {
         &self.source.warnings
     }
 
-    pub fn write(&self) -> FoodWrite {
+    /// `None` when a number the assistant wrote can't be used.
+    pub fn write(&self) -> Option<FoodWrite> {
         let draft = &self.draft;
-        FoodWrite {
+        let nutrients = draft.nutrients.iter().map(|n| {
+            Some(FoodNutrientWrite {
+                code: n.code.clone(),
+                amount_per_100g: draft_amount(n.amount_per_100g)?,
+            })
+        });
+        let servings = draft.servings.iter().map(|s| {
+            Some(ServingWrite {
+                unit: s.unit.clone(),
+                grams_per_unit: draft_amount(s.grams_per_unit)?,
+            })
+        });
+        Some(FoodWrite {
             name: draft.name.clone(),
             brand: draft.brand.clone(),
             categories: draft.categories.clone(),
             default_portion: draft.default_portion.clone(),
-            nutrients: draft
-                .nutrients
-                .iter()
-                .map(|n| FoodNutrientWrite {
-                    code: n.code.clone(),
-                    amount_per_100g: n.amount_per_100g,
-                })
-                .collect(),
-            servings: draft
-                .servings
-                .iter()
-                .map(|s| ServingWrite {
-                    unit: s.unit.clone(),
-                    grams_per_unit: s.grams_per_unit,
-                })
-                .collect(),
+            nutrients: nutrients.collect::<Option<_>>()?,
+            servings: servings.collect::<Option<_>>()?,
             source_url: self.source_url(),
             barcode: draft.barcode.clone(),
             expected_updated_at: self.edits.as_ref().map(|e| e.updated_at.clone()),
-        }
+        })
     }
 
     pub fn changes(&self) -> Vec<Change> {
@@ -453,8 +462,7 @@ impl CardLog {
                 .servings
                 .iter()
                 .find(|s| s.unit == self.quantity.unit)
-                .filter(|s| !s.grams_per_unit.is_sign_negative())
-                .map(|s| s.grams_per_unit)
+                .and_then(|s| draft_amount(s.grams_per_unit))
         };
         let grams_per_unit = match self.quantity.unit.as_str() {
             "g" => Some(Decimal::ONE),

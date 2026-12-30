@@ -176,6 +176,7 @@ enum Save {
 #[derive(Clone, Debug, PartialEq)]
 enum Problem {
     FoodNotSaved,
+    InvalidFood,
     FoodChanged,
     Rejected(ApiError),
 }
@@ -815,7 +816,7 @@ impl Model {
     fn save_request(&self, ticket: u32, item: &Item, ctx: &Ctx) -> Result<Cmd<Event>, Problem> {
         let log = match item {
             Item::Food(food) => {
-                let body = food.write();
+                let body = food.write().ok_or(Problem::InvalidFood)?;
                 let done = move |r| Event::FoodSaved(ticket, r);
                 return Ok(match &food.edits {
                     Some(edit) => ctx.api.update_food(edit.food_id.clone(), &body, done),
@@ -1267,6 +1268,7 @@ fn details(ctx: &Ctx, draft: &Draft) -> Vec<ChangeView> {
 fn problem_text(ctx: &Ctx, problem: &Problem) -> String {
     match problem {
         Problem::FoodNotSaved => ctx.t("ChatSaveFoodFirst"),
+        Problem::InvalidFood => ctx.t("ChatErrorInvalidFood"),
         Problem::FoodChanged => ctx.t("ChatFoodChanged"),
         Problem::Rejected(error) => error.text(ctx.lang),
     }

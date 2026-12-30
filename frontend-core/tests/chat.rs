@@ -318,6 +318,88 @@ fn saving_writes_the_new_food_first_and_points_its_log_at_it() {
 }
 
 #[test]
+fn invalid_draft_numbers_fail_locally_and_do_not_block_valid_rows() {
+    let bad_nutrient = with(new_food(), json!({ "draft": draft("Bad kcal", "-10") }));
+    let bad_serving = with(
+        with(new_food(), json!({ "id": "f2" })),
+        json!({
+            "draft": with(
+                draft("Bad serving", "60"),
+                json!({ "servings": [{ "unit": "cup", "grams_per_unit": "-200" }] }),
+            ),
+        }),
+    );
+    let zero = with(
+        with(new_food(), json!({ "id": "f3" })),
+        json!({
+            "draft": with(
+                draft("Zero", "0"),
+                json!({ "servings": [{ "unit": "cup", "grams_per_unit": "0" }] }),
+            ),
+        }),
+    );
+    let mut shell = with_card(json!([bad_nutrient, bad_serving, zero]), json!([]));
+
+    act(&mut shell, Event::SaveRow(RowId::Food("f1".into())));
+    assert!(shell.waiting().is_empty());
+    let f1 = row(&shell, &RowId::Food("f1".into()));
+    let (message, uncertain) = failure(&f1);
+    assert!(
+        message.contains("Some of its numbers are not valid") && !uncertain,
+        "{message}"
+    );
+
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(shell.waiting(), ["POST /api/foods/custom"]);
+    let body = shell.body("POST /api/foods/custom");
+    assert_eq!(body["name"], "Zero");
+    assert_eq!(body["nutrients"][0]["amount_per_100g"].as_f64(), Some(0.0));
+    assert_eq!(body["servings"][0]["grams_per_unit"].as_f64(), Some(0.0));
+    for id in ["f1", "f2"] {
+        let failed = row(&shell, &RowId::Food(id.into()));
+        let (message, uncertain) = failure(&failed);
+        assert!(
+            message.contains("Some of its numbers are not valid") && !uncertain,
+            "{message}"
+        );
+    }
+    shell.reply("POST /api/foods/custom", json!({ "id": "zero" }));
+    assert_eq!(
+        row(&shell, &RowId::Food("f3".into())).state,
+        RowState::Saved
+    );
+}
+
+#[test]
+fn reverting_an_edited_food_skips_invalid_draft_numbers_in_its_log_preview() {
+    let before = with(
+        draft("Curd", "-10"),
+        json!({ "servings": [{ "unit": "cup", "grams_per_unit": "200" }] }),
+    );
+    let food = with(
+        edited_food(),
+        json!({ "edits": { "food_id": "curd", "updated_at": "v7", "before": before } }),
+    );
+    let mut shell = with_card(json!([food]), json!([card_log("l1", of_new_food())]));
+    act(&mut shell, Event::RemoveRow(food_id()));
+    let l1 = row(&shell, &log_id("l1"));
+    assert_eq!(l1.kcal, "0 kcal");
+    assert!(l1.nutrients.iter().all(|n| n.code != "ENERGY_KCAL"));
+
+    let before = with(
+        draft("Curd", "50"),
+        json!({ "servings": [{ "unit": "cup", "grams_per_unit": "-200" }] }),
+    );
+    let food = with(
+        edited_food(),
+        json!({ "edits": { "food_id": "curd", "updated_at": "v7", "before": before } }),
+    );
+    let mut shell = with_card(json!([food]), json!([card_log("l1", of_new_food())]));
+    act(&mut shell, Event::RemoveRow(food_id()));
+    assert_eq!(row(&shell, &log_id("l1")).kcal, "120 kcal");
+}
+
+#[test]
 fn a_food_that_fails_holds_back_its_log_and_the_rest_still_save() {
     let mut shell = with_card(
         json!([new_food()]),

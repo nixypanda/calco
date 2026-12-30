@@ -1,7 +1,7 @@
 //! Edits one row of the assistant's card.
 use crate::{
     amount,
-    chat::{CardFood, CardItem, CardLog, Draft, DraftNutrient, unit_of},
+    chat::{CardFood, CardItem, CardLog, Draft, DraftNutrient, draft_amount, unit_of},
     ctx::Ctx,
     form::{Choice, slot_choices},
     model::{DefaultPortion, MealSlot, Serving},
@@ -90,7 +90,7 @@ impl Field {
 
     fn exact(&self) -> Option<Decimal> {
         match &self.value {
-            FieldValue::Exact(value) => *value,
+            FieldValue::Exact(value) => value.and_then(draft_amount),
             FieldValue::Typed(text) => amount::parse(text),
         }
     }
@@ -210,7 +210,7 @@ impl Editor {
         let mut nutrients: Vec<Field> = draft
             .nutrients
             .iter()
-            .map(|n| Field::new(&n.code, &unit_of(&n.code), Some(n.amount_per_100g)))
+            .map(|n| Field::new(&n.code, &unit_of(&n.code), draft_amount(n.amount_per_100g)))
             .collect();
         nutrients.extend(
             CORE.into_iter()
@@ -251,7 +251,7 @@ impl Editor {
         let nutrients = log
             .nutrients
             .iter()
-            .map(|n| Field::new(&n.code, &n.unit, Some(n.amount)))
+            .map(|n| Field::new(&n.code, &n.unit, draft_amount(n.amount)))
             .collect();
         Self {
             subject: Subject::Log(LogEditor {
@@ -461,7 +461,7 @@ impl Editor {
                 .nutrients
                 .iter()
                 .find(|n| n.code == code)
-                .map(|n| n.amount_per_100g)
+                .and_then(|n| draft_amount(n.amount_per_100g))
         };
         let changed: Vec<String> = self
             .form
