@@ -16,9 +16,48 @@ const PER_CHAT: usize = 8;
 pub struct Attachments {
     pub photos: Vec<String>,
     pub barcode: Option<Barcode>,
-    problem: Option<&'static str>,
-    preparing: bool,
+    problem: Option<AttachmentProblem>,
+    preparation: Preparation,
     entry: Option<Entry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachmentProblem {
+    PhotoLimit,
+    PhotoUnreadable,
+}
+
+impl AttachmentProblem {
+    fn key(self) -> &'static str {
+        match self {
+            Self::PhotoLimit => "ChatPhotoLimit",
+            Self::PhotoUnreadable => "ChatPhotoUnreadable",
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+enum Preparation {
+    #[default]
+    Idle,
+    Preparing,
+}
+
+impl Preparation {
+    fn is_preparing(&self) -> bool {
+        matches!(self, Self::Preparing)
+    }
+
+    fn begin(&mut self) {
+        *self = Self::Preparing;
+    }
+
+    /// Whether a preparation was still expected; a late reply belongs to an abandoned chat.
+    fn finish(&mut self) -> bool {
+        let was = self.is_preparing();
+        *self = Self::Idle;
+        was
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -30,8 +69,21 @@ pub struct Barcode {
 #[derive(Debug)]
 struct Entry {
     text: String,
-    invalid: bool,
+    error: Option<EntryError>,
     scanner: Scanner,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EntryError {
+    InvalidBarcode,
+}
+
+impl EntryError {
+    fn key(self) -> &'static str {
+        match self {
+            Self::InvalidBarcode => "ChatErrorInvalidBarcode",
+        }
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -83,7 +135,7 @@ impl Attachments {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.preparing
+        self.preparation.is_preparing()
     }
 
     /// Leaving the page gives up the camera.
@@ -110,33 +162,32 @@ impl Attachments {
     }
 
     pub fn can_add_photos(&self, sent: usize) -> bool {
-        !self.preparing && self.room(sent) > 0
+        !self.preparation.is_preparing() && self.room(sent) > 0
     }
 
     pub fn update(&mut self, event: Event, sent: usize, ctx: &mut Ctx) -> Cmd<Event> {
         match event {
-            Event::PhotosChosen { count } if count > 0 && !self.preparing => {
+            Event::PhotosChosen { count } if count > 0 && !self.preparation.is_preparing() => {
                 if count as usize > self.room(sent) {
-                    self.problem = Some("ChatPhotoLimit");
+                    self.problem = Some(AttachmentProblem::PhotoLimit);
                     return Cmd::done();
                 }
-                (self.preparing, self.problem) = (true, None);
+                self.preparation.begin();
+                self.problem = None;
                 return ask(ShellOp::PreparePhotos { limit: count }, Event::PhotosReady);
             }
             Event::PhotosChosen { .. } => {}
             Event::PhotosReady(reply) => {
-                let ids = match reply {
-                    ShellReply::Photos { ids, unreadable } => {
-                        self.problem = (unreadable > 0).then_some("ChatPhotoUnreadable");
-                        ids
-                    }
-                    _ => {
-                        self.problem = Some("ChatPhotoUnreadable");
-                        Vec::new()
-                    }
+                let (ids, problem) = match reply {
+                    ShellReply::Photos { ids, unreadable } => (
+                        ids,
+                        (unreadable > 0).then_some(AttachmentProblem::PhotoUnreadable),
+                    ),
+                    _ => (Vec::new(), Some(AttachmentProblem::PhotoUnreadable)),
                 };
+                self.problem = problem;
                 // A new chat started meanwhile, so nothing will ever send these.
-                if !std::mem::take(&mut self.preparing) {
+                if !self.preparation.finish() {
                     return shell(ShellOp::ForgetPhotos(ids));
                 }
                 self.photos.extend(ids);
@@ -149,7 +200,7 @@ impl Attachments {
             Event::ScanBarcode => {
                 self.entry = Some(Entry {
                     text: String::new(),
-                    invalid: false,
+                    error: None,
                     scanner: Scanner::Starting,
                 });
                 return shell(ShellOp::StartScanner);
@@ -157,13 +208,14 @@ impl Attachments {
             Event::TypeBarcode => {
                 self.entry = Some(Entry {
                     text: String::new(),
-                    invalid: false,
+                    error: None,
                     scanner: Scanner::Idle,
                 })
             }
             Event::Entry(text) => {
                 if let Some(entry) = &mut self.entry {
-                    (entry.text, entry.invalid) = (text, false);
+                    entry.text = text;
+                    entry.error = None;
                 }
             }
             Event::SubmitEntry => {
@@ -172,7 +224,7 @@ impl Attachments {
                     if is_barcode(&code) {
                         return self.capture(code, ctx);
                     }
-                    entry.invalid = true;
+                    entry.error = Some(EntryError::InvalidBarcode);
                 }
             }
             Event::CancelEntry => {
@@ -226,13 +278,13 @@ impl Attachments {
         View {
             photos: self.photos.clone(),
             barcode: self.barcode.clone(),
-            problem: self.problem.map(|key| ctx.t(key)),
-            preparing: self.preparing,
+            problem: self.problem.map(|problem| ctx.t(problem.key())),
+            preparing: self.preparation.is_preparing(),
             photo_room: self.room(sent) as u32,
             can_add_photos: supports_images && self.can_add_photos(sent),
             entry: self.entry.as_ref().map(|e| EntryView {
                 text: e.text.clone(),
-                error: e.invalid.then(|| ctx.t("ChatErrorInvalidBarcode")),
+                error: e.error.map(|error| ctx.t(error.key())),
                 scanner: e.scanner.clone(),
             }),
         }

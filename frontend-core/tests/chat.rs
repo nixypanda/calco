@@ -2,6 +2,7 @@ mod support;
 use calco_core::{
     app::PageEvent,
     ctx::{ShellOp, ShellReply},
+    model::MealSlot,
     page::chat::attachments::Event as Attach,
     page::chat::editor::Event as Edit,
     page::chat::*,
@@ -598,4 +599,197 @@ fn leaving_the_chat_closes_the_camera_and_a_server_without_chat_says_so() {
     say(&mut shell, "hello");
     refuse(&mut shell, 503, "assistant_disabled");
     assert!(!view(&shell).available && !view(&shell).can_retry);
+}
+
+#[test]
+fn food_and_log_editors_only_carry_their_own_fields() {
+    let mut shell = with_card(
+        json!([new_food()]),
+        json!([card_log("l1", of_new_food()), card_log("l2", one_off())]),
+    );
+    act(&mut shell, Event::EditRow(food_id()));
+    let food = view(&shell).editor.expect("food editor");
+    assert!(food.is_food && food.can_edit_values);
+    assert_eq!(
+        (
+            food.amount.as_str(),
+            food.amount_unit.as_str(),
+            food.date.as_str(),
+            food.slot
+        ),
+        ("", "", "", None)
+    );
+    act(&mut shell, Event::Editor(Edit::Amount("2".into())));
+    act(&mut shell, Event::Editor(Edit::Date("2026-03-11".into())));
+    act(
+        &mut shell,
+        Event::Editor(Edit::Slot(Some(MealSlot::Dinner))),
+    );
+    let unchanged = view(&shell).editor.expect("still open");
+    assert_eq!(
+        (
+            unchanged.amount.as_str(),
+            unchanged.date.as_str(),
+            unchanged.slot
+        ),
+        ("", "", None)
+    );
+    act(&mut shell, Event::Editor(Edit::Cancel));
+
+    act(&mut shell, Event::EditRow(log_id("l1")));
+    assert!(!view(&shell).editor.expect("log editor").can_edit_values);
+    act(&mut shell, Event::Editor(Edit::Cancel));
+
+    act(&mut shell, Event::EditRow(log_id("l2")));
+    let log = view(&shell).editor.expect("log editor");
+    assert!(!log.is_food && log.can_edit_values);
+    assert_eq!(
+        (
+            log.servings.len(),
+            log.categories.as_str(),
+            log.default_quantity.as_str(),
+            log.default_unit.as_str(),
+            log.barcode.as_str()
+        ),
+        (0, "", "", "g", "")
+    );
+    assert_eq!(log.portion_units, ["g"]);
+    assert_eq!(
+        (
+            log.amount.as_str(),
+            log.amount_unit.as_str(),
+            log.date.as_str(),
+            log.slot
+        ),
+        ("1", "cup", TODAY, Some(MealSlot::Lunch))
+    );
+    act(&mut shell, Event::Editor(Edit::AddServing));
+    act(
+        &mut shell,
+        Event::Editor(Edit::ServingUnit {
+            index: 0,
+            unit: "bowl".into(),
+        }),
+    );
+    act(&mut shell, Event::Editor(Edit::Categories("Dairy".into())));
+    act(&mut shell, Event::Editor(Edit::Barcode("123456".into())));
+    let unchanged = view(&shell).editor.expect("still open");
+    assert_eq!(
+        (
+            unchanged.servings.len(),
+            unchanged.categories.as_str(),
+            unchanged.default_unit.as_str(),
+            unchanged.barcode.as_str()
+        ),
+        (0, "", "g", "")
+    );
+}
+
+#[test]
+fn a_field_shows_its_rounded_amount_but_saves_the_exact_one() {
+    let food = with(
+        new_food(),
+        json!({
+            "draft": draft("Curd", "0.005"),
+        }),
+    );
+    let mut shell = with_card(json!([food]), json!([]));
+    act(&mut shell, Event::EditRow(food_id()));
+    let editor = view(&shell).editor.expect("editor");
+    let energy = editor
+        .nutrients
+        .iter()
+        .find(|n| n.code == "ENERGY_KCAL")
+        .expect("energy");
+    assert_eq!(energy.text, "0.01");
+    act(&mut shell, Event::Editor(Edit::Done));
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(
+        shell.body("POST /api/foods/custom")["nutrients"][0]["amount_per_100g"],
+        json!(0.005)
+    );
+}
+
+#[test]
+fn typing_a_nutrient_shows_its_text_and_saves_its_value() {
+    let mut shell = with_card(json!([new_food()]), json!([]));
+    act(&mut shell, Event::EditRow(food_id()));
+    act(
+        &mut shell,
+        Event::Editor(Edit::Nutrient {
+            code: "ENERGY_KCAL".into(),
+            text: "80.50".into(),
+        }),
+    );
+    let editor = view(&shell).editor.expect("editor");
+    let energy = editor
+        .nutrients
+        .iter()
+        .find(|n| n.code == "ENERGY_KCAL")
+        .expect("energy");
+    assert_eq!(energy.text, "80.50");
+    act(&mut shell, Event::Editor(Edit::Done));
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(
+        shell.body("POST /api/foods/custom")["nutrients"][0]["amount_per_100g"],
+        json!(80.5)
+    );
+}
+
+#[test]
+fn removing_a_row_closes_its_editor_and_forgets_its_expanded_state() {
+    let mut shell = with_card(json!([new_food()]), json!([card_log("l1", of_new_food())]));
+    act(&mut shell, Event::ToggleRow(food_id()));
+    assert!(row(&shell, &food_id()).expanded);
+    act(&mut shell, Event::EditRow(food_id()));
+    assert!(view(&shell).editor.is_some());
+    act(&mut shell, Event::RemoveRow(food_id()));
+    let shown = view(&shell);
+    assert!(shown.editor.is_none());
+    let card = shown.card.expect("the log remains");
+    assert!(
+        card.groups
+            .iter()
+            .flat_map(|g| g.rows.iter())
+            .all(|r| r.id != food_id())
+    );
+    assert_eq!(row(&shell, &log_id("l1")).name, "Curd");
+    say(&mut shell, "again");
+    hear(
+        &mut shell,
+        "Here",
+        json!({ "foods": [new_food()], "logs": [] }),
+    );
+    assert!(!row(&shell, &food_id()).expanded);
+}
+
+#[test]
+fn a_new_chat_forgets_photos_prepared_after_it_started() {
+    let mut shell = Shell::open("/ai");
+    attach(&mut shell, Attach::PhotosChosen { count: 1 });
+    assert!(view(&shell).attachments.preparing);
+    act(&mut shell, Event::NewChat);
+    assert!(!view(&shell).attachments.preparing);
+    shell.answer(ShellReply::Photos {
+        ids: vec!["p1".into()],
+        unreadable: 0,
+    });
+    assert_eq!(view(&shell).attachments.photos.len(), 0);
+    assert!(
+        shell
+            .told
+            .contains(&ShellOp::ForgetPhotos(vec!["p1".into()]))
+    );
+}
+
+#[test]
+fn an_unauthorized_save_drops_the_rest_of_the_queue() {
+    let mut shell = with_card(
+        json!([]),
+        json!([card_log("l1", one_off()), card_log("l2", one_off())]),
+    );
+    act(&mut shell, Event::SaveAll);
+    assert_eq!(shell.waiting(), ["POST /api/logs/ad-hoc"]);
+    shell.fail("POST /api/logs/ad-hoc", 401, "unauthorized");
+    assert!(shell.waiting().is_empty());
 }

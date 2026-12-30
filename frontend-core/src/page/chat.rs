@@ -16,11 +16,12 @@ use attachments::{Attachments, Barcode};
 use editor::{Editor, Outcome};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, VecDeque};
 
 const CARD: &str = "chat-card";
 const END: &str = "chat-end";
 
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(C)]
 pub enum RowId {
     Food(String),
@@ -30,15 +31,13 @@ pub enum RowId {
 #[derive(Debug, Default)]
 pub struct Model {
     messages: Vec<Message>,
-    composer: String,
-    too_long: bool,
+    composer: Composer,
     request: Request,
     card: Vec<Row>,
-    editor: Option<(RowId, Editor)>,
+    editor: Option<RowEditor>,
     attachments: Attachments,
-    expanded: Vec<RowId>,
-    saving: Option<(u32, RowId)>,
-    queue: Vec<RowId>,
+    expanded: BTreeSet<RowId>,
+    saving: SavingState,
     saved_names: Vec<String>,
     confirming_new: bool,
     clock: Option<Clock>,
@@ -49,10 +48,88 @@ pub struct Model {
 #[derive(Clone, Debug)]
 struct Message {
     id: u32,
-    kind: MessageKind,
+    content: MessageContent,
+}
+
+#[derive(Clone, Debug)]
+enum MessageContent {
+    User {
+        text: String,
+        photos: Vec<String>,
+        barcode: Option<Barcode>,
+    },
+    Assistant {
+        text: String,
+        searches: Vec<String>,
+    },
+    SavedNote {
+        names: Vec<String>,
+    },
+}
+
+impl MessageContent {
+    fn photos(&self) -> &[String] {
+        match self {
+            Self::User { photos, .. } => photos,
+            Self::Assistant { .. } | Self::SavedNote { .. } => &[],
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Composer {
     text: String,
-    photos: Vec<String>,
-    barcode: Option<Barcode>,
+    error: Option<ComposerError>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposerError {
+    TooLong,
+}
+
+impl Composer {
+    fn set(&mut self, text: String) {
+        self.text = text;
+        self.error = None;
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn mark_too_long(&mut self) {
+        self.error = Some(ComposerError::TooLong);
+    }
+
+    fn error_key(&self) -> Option<&'static str> {
+        match self.error {
+            Some(ComposerError::TooLong) => Some("AssistantConversationMessageTooLong"),
+            None => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct RowEditor {
+    row: RowId,
+    editor: Editor,
+}
+
+#[derive(Debug, Default)]
+enum SavingState {
+    #[default]
+    Idle,
+    Saving {
+        ticket: u32,
+        current: RowId,
+        queue: VecDeque<RowId>,
+    },
+}
+
+impl SavingState {
+    fn is_saving(&self) -> bool {
+        matches!(self, Self::Saving { .. })
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -107,8 +184,8 @@ enum Problem {
 impl Row {
     fn id(&self) -> RowId {
         match &self.item {
-            Item::Food(food) => RowId::Food(food.id.clone()),
-            Item::Log(log) => RowId::Log(log.id.clone()),
+            Item::Food(food) => RowId::Food(food.id.to_string()),
+            Item::Log(log) => RowId::Log(log.id.to_string()),
         }
     }
 
@@ -307,7 +384,7 @@ impl Model {
     fn sent_photos(&self) -> Vec<String> {
         self.messages
             .iter()
-            .flat_map(|m| m.photos.clone())
+            .flat_map(|m| m.content.photos().iter().cloned())
             .collect()
     }
 
@@ -316,7 +393,7 @@ impl Model {
     }
 
     fn is_saving(&self) -> bool {
-        self.saving.is_some()
+        self.saving.is_saving()
     }
 
     fn can_change_card(&self) -> bool {
@@ -327,39 +404,31 @@ impl Model {
         self.can_change_card()
             && self.editor.is_none()
             && !self.attachments.is_busy()
-            && !(self.composer.trim().is_empty() && self.attachments.is_empty())
+            && !(self.composer.text.trim().is_empty() && self.attachments.is_empty())
     }
 
-    fn say(
-        &mut self,
-        kind: MessageKind,
-        text: String,
-        photos: Vec<String>,
-        barcode: Option<Barcode>,
-    ) -> u32 {
+    fn say(&mut self, content: MessageContent) -> u32 {
         let id = self.ticket();
-        self.messages.push(Message {
-            id,
-            kind,
-            text,
-            photos,
-            barcode,
-        });
+        self.messages.push(Message { id, content });
         id
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
         match event {
-            Event::Composer(text) => (self.composer, self.too_long) = (text, false),
+            Event::Composer(text) => self.composer.set(text),
             Event::Send if self.can_send() => {
-                let text = self.composer.trim().to_owned();
+                let text = self.composer.text.trim().to_owned();
                 if text.chars().count() > MAX_MESSAGE {
-                    self.too_long = true;
+                    self.composer.mark_too_long();
                     return Cmd::done();
                 }
                 self.composer.clear();
                 let (photos, barcode) = self.attachments.take();
-                let message = self.say(MessageKind::User, text, photos, barcode);
+                let message = self.say(MessageContent::User {
+                    text,
+                    photos,
+                    barcode,
+                });
                 return shell(ShellOp::ScrollTo(END.into())).and(self.ask_clock(message));
             }
             Event::Send => {}
@@ -369,7 +438,7 @@ impl Model {
                 if let Some(index) = self
                     .messages
                     .iter()
-                    .rposition(|m| m.kind == MessageKind::User)
+                    .rposition(|m| matches!(m.content, MessageContent::User { .. }))
                     .filter(|_| retry)
                 {
                     // The question must be the last turn, after any note about rows saved since.
@@ -400,10 +469,11 @@ impl Model {
                     .update(event, sent, ctx)
                     .map_event(Event::Attachments);
             }
-            Event::ToggleRow(id) => match self.expanded.iter().position(|r| *r == id) {
-                Some(index) => drop(self.expanded.remove(index)),
-                None => self.expanded.push(id),
-            },
+            Event::ToggleRow(id) => {
+                if !self.expanded.remove(&id) {
+                    self.expanded.insert(id);
+                }
+            }
             Event::EditRow(id) => {
                 let row = self
                     .row(&id)
@@ -413,7 +483,7 @@ impl Model {
                     Item::Log(log) => Editor::log(log),
                 });
                 if let Some(editor) = editor {
-                    self.editor = Some((id, editor));
+                    self.editor = Some(RowEditor { row: id, editor });
                     return shell(ShellOp::ScrollTo(CARD.into()));
                 }
             }
@@ -428,7 +498,7 @@ impl Model {
                     Some(Item::Log(CardLog {
                         item: CardItem::NewFood { food_id },
                         ..
-                    })) => Some(RowId::Food(food_id.clone())),
+                    })) => Some(RowId::Food(food_id.to_string())),
                     _ => None,
                 };
                 return self.start_saving(food.into_iter().chain([id]).collect(), ctx);
@@ -515,22 +585,34 @@ impl Model {
         let newest = &self.messages[self.messages.len().saturating_sub(MAX_TURNS)..];
         newest
             .iter()
-            .skip_while(|m| matches!(m.kind, MessageKind::Assistant { .. }))
+            .skip_while(|m| matches!(m.content, MessageContent::Assistant { .. }))
             .map(|m| {
-                let text = if m.kind == MessageKind::SavedNote {
-                    format!("Saved: {}", m.text)
-                } else {
-                    m.text.clone()
+                let (role, text, photos, barcode) = match &m.content {
+                    MessageContent::User {
+                        text,
+                        photos,
+                        barcode,
+                    } => (
+                        TurnRole::User,
+                        text.clone(),
+                        photos.len(),
+                        barcode.as_ref().map(|b| b.code.clone()),
+                    ),
+                    MessageContent::Assistant { text, .. } => {
+                        (TurnRole::Assistant, text.clone(), 0, None)
+                    }
+                    MessageContent::SavedNote { names } => (
+                        TurnRole::User,
+                        format!("Saved: {}", names.join(", ")),
+                        0,
+                        None,
+                    ),
                 };
                 Turn {
-                    role: if matches!(m.kind, MessageKind::Assistant { .. }) {
-                        "assistant"
-                    } else {
-                        "user"
-                    },
+                    role,
                     text: text.chars().take(MAX_MESSAGE).collect(),
-                    photos: m.photos.len(),
-                    barcode: m.barcode.as_ref().map(|b| b.code.clone()),
+                    photos,
+                    barcode,
                 }
             })
             .collect()
@@ -540,10 +622,17 @@ impl Model {
     fn take_back(&mut self, message: u32) {
         self.request = Request::Idle;
         if let Some(index) = self.messages.iter().position(|m| m.id == message) {
-            let taken = self.messages.remove(index);
-            let parts = [non_blank(&taken.text), non_blank(&self.composer)];
-            self.composer = parts.into_iter().flatten().collect::<Vec<_>>().join("\n");
-            self.attachments.restore(taken.photos, taken.barcode);
+            if let MessageContent::User {
+                text,
+                photos,
+                barcode,
+            } = self.messages.remove(index).content
+            {
+                let parts = [non_blank(&text), non_blank(&self.composer.text)];
+                self.composer
+                    .set(parts.into_iter().flatten().collect::<Vec<_>>().join("\n"));
+                self.attachments.restore(photos, barcode);
+            }
         }
     }
 
@@ -573,14 +662,10 @@ impl Model {
                 if let Some(card) = reply.card {
                     self.replace_card(card);
                 }
-                let id = self.say(
-                    MessageKind::Assistant {
-                        searches: reply.web_searches,
-                    },
-                    reply.message,
-                    Vec::new(),
-                    None,
-                );
+                let id = self.say(MessageContent::Assistant {
+                    text: reply.message,
+                    searches: reply.web_searches,
+                });
                 // A long card must not push the reply above it out of view.
                 shell(ShellOp::ScrollTo(format!("chat-message-{id}")))
             }
@@ -590,13 +675,7 @@ impl Model {
                     self.take_back(message);
                 }
                 if error.code() == "assistant_disabled" {
-                    ctx.store.chat.put(
-                        &(),
-                        ChatStatus {
-                            enabled: false,
-                            supports_images: false,
-                        },
-                    );
+                    ctx.store.chat.put(&(), ChatAvailability::Disabled);
                 }
                 self.request = Request::Failed(error);
                 Cmd::done()
@@ -625,8 +704,10 @@ impl Model {
             }
             self.card.push(row);
         }
-        let shown: Vec<RowId> = self.card.iter().map(Row::id).collect();
+        let shown: BTreeSet<RowId> = self.card.iter().map(Row::id).collect();
         self.expanded.retain(|id| shown.contains(id));
+        // Every row was replaced, so any open editor pointed at the old one.
+        self.editor = None;
     }
 
     fn start_over(&mut self) -> Cmd<Event> {
@@ -654,11 +735,11 @@ impl Model {
     }
 
     fn edit(&mut self, event: editor::Event, ctx: &Ctx) -> Cmd<Event> {
-        let Some((id, editor)) = &mut self.editor else {
+        let Some(active) = &mut self.editor else {
             return Cmd::done();
         };
-        let id = id.clone();
-        match editor.update(event, ctx) {
+        let id = active.row.clone();
+        match active.editor.update(event, ctx) {
             Outcome::Open => return Cmd::done(),
             Outcome::Cancel => {}
             Outcome::Remove => self.remove_row(&id),
@@ -690,21 +771,23 @@ impl Model {
         {
             self.logs().for_each(|log| log.revert(&food));
         }
+        self.expanded.remove(id);
+        if self.editor.as_ref().is_some_and(|active| active.row == *id) {
+            self.editor = None;
+        }
     }
 
     fn start_saving(&mut self, rows: Vec<RowId>, ctx: &Ctx) -> Cmd<Event> {
         if !self.can_change_card() || self.editor.is_some() {
             return Cmd::done();
         }
-        self.queue = rows;
-        self.save_next(ctx)
+        self.save_next(rows.into(), ctx)
     }
 
     /// Saves one row at a time: a log of a new food needs that food's id first.
-    fn save_next(&mut self, ctx: &Ctx) -> Cmd<Event> {
-        self.saving = None;
-        while !self.queue.is_empty() {
-            let id = self.queue.remove(0);
+    fn save_next(&mut self, mut queue: VecDeque<RowId>, ctx: &Ctx) -> Cmd<Event> {
+        self.saving = SavingState::Idle;
+        while let Some(id) = queue.pop_front() {
             let Some(row) = self.row(&id).filter(|r| r.is_editable()) else {
                 continue;
             };
@@ -718,7 +801,11 @@ impl Model {
                 .into_iter()
                 .for_each(|r| r.save = save.clone());
             if let Some(request) = request {
-                self.saving = Some((ticket, id));
+                self.saving = SavingState::Saving {
+                    ticket,
+                    current: id,
+                    queue,
+                };
                 return request;
             }
         }
@@ -774,27 +861,30 @@ impl Model {
         reply: Reply<Option<ProductId>>,
         ctx: &mut Ctx,
     ) -> Cmd<Event> {
-        let Some((_, id)) = self
-            .saving
-            .clone()
-            .filter(|(current, _)| *current == ticket)
-        else {
-            return Cmd::done();
+        let (id, mut queue) = match &mut self.saving {
+            SavingState::Saving {
+                ticket: current,
+                current: id,
+                queue,
+            } if *current == ticket => (id.clone(), std::mem::take(queue)),
+            _ => return Cmd::done(),
         };
+        self.saving = SavingState::Idle;
         let save = match reply {
             Ok(product_id) => {
                 self.saved_names
                     .extend(self.row(&id).map(|r| r.name().to_owned()));
                 if let (Some(product_id), RowId::Food(food_id)) = (product_id, &id) {
+                    let food_id = CardFoodId::from(food_id.clone());
                     self.logs()
-                        .for_each(|log| log.food_saved(food_id, &product_id));
+                        .for_each(|log| log.food_saved(&food_id, &product_id));
                 }
                 Save::Saved
             }
             Err(error) => {
                 ctx.failed(error.clone());
                 if error.is_unauthorized() {
-                    self.queue.clear();
+                    queue.clear();
                 }
                 match error {
                     e if e.may_have_saved() => Save::Uncertain(e),
@@ -806,22 +896,22 @@ impl Model {
         self.row_mut(&id)
             .into_iter()
             .for_each(|r| r.save = save.clone());
-        self.save_next(ctx)
+        self.save_next(queue, ctx)
     }
 
     fn finish_saving(&mut self) {
+        self.saving = SavingState::Idle;
         let names = unique_by(std::mem::take(&mut self.saved_names), Clone::clone);
         if !names.is_empty() {
-            self.say(MessageKind::SavedNote, names.join(", "), Vec::new(), None);
+            self.say(MessageContent::SavedNote { names });
         }
     }
 
     pub fn view(&self, ctx: &Ctx) -> View {
         let load = ctx.store.chat.load(&());
-        let (available, images) = if let Load::Ready(s) = &load {
-            (s.enabled, s.supports_images)
-        } else {
-            (false, false)
+        let (available, images) = match &load {
+            Load::Ready(ChatAvailability::Enabled { supports_images }) => (true, *supports_images),
+            _ => (false, false),
         };
         let sent = self.sent_photos().len();
         let saving = self.is_saving();
@@ -832,22 +922,44 @@ impl Model {
             messages: self
                 .messages
                 .iter()
-                .map(|m| MessageView {
-                    id: format!("chat-message-{}", m.id),
-                    kind: m.kind.clone(),
-                    text: if m.kind == MessageKind::SavedNote {
-                        ctx.tf("ChatSavedNote", &[&m.text])
-                    } else {
-                        m.text.clone()
-                    },
-                    photos: m.photos.clone(),
-                    barcode: m.barcode.clone(),
+                .map(|m| {
+                    let (kind, text, photos, barcode) = match &m.content {
+                        MessageContent::User {
+                            text,
+                            photos,
+                            barcode,
+                        } => (
+                            MessageKind::User,
+                            text.clone(),
+                            photos.clone(),
+                            barcode.clone(),
+                        ),
+                        MessageContent::Assistant { text, searches } => (
+                            MessageKind::Assistant {
+                                searches: searches.clone(),
+                            },
+                            text.clone(),
+                            Vec::new(),
+                            None,
+                        ),
+                        MessageContent::SavedNote { names } => (
+                            MessageKind::SavedNote,
+                            ctx.tf("ChatSavedNote", &[&names.join(", ")]),
+                            Vec::new(),
+                            None,
+                        ),
+                    };
+                    MessageView {
+                        id: format!("chat-message-{}", m.id),
+                        kind,
+                        text,
+                        photos,
+                        barcode,
+                    }
                 })
                 .collect(),
-            composer: self.composer.clone(),
-            composer_error: self
-                .too_long
-                .then(|| ctx.t("AssistantConversationMessageTooLong")),
+            composer: self.composer.text.clone(),
+            composer_error: self.composer.error_key().map(|key| ctx.t(key)),
             can_send: available && self.can_send(),
             sending: self.is_sending(),
             saving,
@@ -863,7 +975,7 @@ impl Model {
             supports_images: images,
             offers_photo: images && self.offers_photo(sent),
             card: (!self.card.is_empty()).then(|| self.card_view(ctx)),
-            editor: self.editor.as_ref().map(|(_, e)| e.view(ctx)),
+            editor: self.editor.as_ref().map(|active| active.editor.view(ctx)),
             confirming_new_chat: self.confirming_new,
         }
     }
@@ -872,9 +984,15 @@ impl Model {
     fn offers_photo(&self, sent: usize) -> bool {
         let answered = match self.messages.as_slice() {
             [.., question, reply] => {
-                matches!(reply.kind, MessageKind::Assistant { .. })
-                    && question.barcode.is_some()
-                    && question.photos.is_empty()
+                matches!(reply.content, MessageContent::Assistant { .. })
+                    && matches!(
+                        &question.content,
+                        MessageContent::User {
+                            photos,
+                            barcode: Some(_),
+                            ..
+                        } if photos.is_empty()
+                    )
             }
             _ => false,
         };
@@ -1026,7 +1144,7 @@ impl Model {
                     CardItem::OneOff => Some(ctx.t("ChatEstimate")),
                     CardItem::NewFood { food_id } => {
                         let edited = self.card.iter().any(|r| {
-                            matches!(&r.item, Item::Food(f) if f.id == *food_id && f.edits.is_some())
+                            matches!(&r.item, Item::Food(f) if &f.id == food_id && f.edits.is_some())
                         });
                         Some(ctx.t(if edited {
                             "ChatEditedFood"
@@ -1052,8 +1170,11 @@ impl Model {
                     })
                     .collect();
                 let origin = food.origin();
-                let warnings: Vec<String> =
-                    food.warnings().into_iter().map(|key| ctx.t(key)).collect();
+                let warnings: Vec<String> = food
+                    .warnings()
+                    .iter()
+                    .map(|warning| ctx.t(warning.key()))
+                    .collect();
                 let mut changed_since_found = None;
                 if !food.changed_codes.is_empty() && matches!(origin, Origin::Online { .. }) {
                     let codes: Vec<String> = food

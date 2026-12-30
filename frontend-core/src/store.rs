@@ -1,7 +1,7 @@
 use crate::{
     api::{Api, ApiError, Cmd, Reply},
     cache::Cache,
-    chat::ChatStatus,
+    chat::ChatAvailability,
     date::{LocalDate, Month},
     model::*,
     nutrition::{Nutrient, Totals},
@@ -78,7 +78,7 @@ resources! {
     api_keys / ApiKeys: () => Vec<ApiKey>, |api, _k, done| api.api_keys(move |r| done(r.map(|i| i.items)));
     users / Users: () => Vec<User>, |api, _k, done| api.users(move |r| done(r.map(|u| u.users)));
     user / User: UserId => User, |api, k, done| api.user(k, done);
-    chat / Chat: () => ChatStatus, |api, _k, done| api.chat_status(done);
+    chat / Chat: () => ChatAvailability, |api, _k, done| api.chat_status(done);
 }
 
 impl Store {

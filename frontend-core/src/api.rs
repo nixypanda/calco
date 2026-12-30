@@ -1,6 +1,6 @@
 use crate::{
     Effect,
-    chat::{ChatReply, ChatStatus},
+    chat::{ChatAvailability, ChatReply},
     date::LocalDate,
     i18n::{Language, t, tf},
     model::*,
@@ -322,7 +322,7 @@ endpoints! {
     delete_meal(id: MealId) -> () = Delete ["meals", id.as_str()];
     meal_nutrients(id: MealId, amount: &str, unit: &str) -> MealNutrition = Get ["meals", id.as_str(), "nutrients"] ? [("amount", amount.into()), ("unit", unit.into())];
     details(date: LocalDate) -> Details = Get ["nutrition", "details"] ? [("date", date.to_string())];
-    chat_status() -> ChatStatus = Get ["ai", "status"];
+    chat_status() -> ChatAvailability = Get ["ai", "status"];
 }
 
 impl Api {

@@ -12,41 +12,107 @@ use crate::{
 use facet::Facet;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 const MAX_SERVING_GRAMS: Decimal = Decimal::from_parts(100_000, 0, 0, false, 0);
 
 #[derive(Debug)]
 pub struct Editor {
     subject: Subject,
-    name: String,
-    brand: String,
-    nutrients: Vec<Field>,
-    servings: Vec<(String, String)>,
-    categories: String,
-    default_quantity: String,
-    default_unit: String,
-    barcode: String,
-    amount: String,
-    /// The amount the nutrient values belong to. Typing "1" on the way to "150" must not lose it.
-    scaled_for: Option<Decimal>,
-    date: String,
-    slot: Option<MealSlot>,
+    form: Form,
     error: Option<String>,
 }
 
 #[derive(Debug)]
 enum Subject {
-    Food(CardFood),
-    Log(CardLog),
+    Food(FoodEditor),
+    Log(LogEditor),
+}
+
+#[derive(Debug)]
+struct Form {
+    name: String,
+    brand: String,
+    nutrients: Vec<Field>,
+}
+
+#[derive(Debug)]
+struct FoodEditor {
+    base: CardFood,
+    servings: Vec<(String, String)>,
+    categories: String,
+    default_quantity: String,
+    default_unit: String,
+    barcode: String,
+}
+
+#[derive(Debug)]
+struct LogEditor {
+    base: CardLog,
+    amount: String,
+    /// The amount the nutrient values belong to. Typing "1" on the way to "150" must not lose it.
+    scaled_for: Option<Decimal>,
+    date: String,
+    slot: Option<MealSlot>,
 }
 
 #[derive(Debug)]
 struct Field {
     code: String,
     unit: String,
-    /// Exact, while `text` is rounded for display.
-    value: Option<Decimal>,
-    text: String,
+    value: FieldValue,
+}
+
+/// Either the exact value the server sent, whose text is rounded for display, or the raw text
+/// the user typed, whose exact value is parsed from it.
+#[derive(Debug)]
+enum FieldValue {
+    Exact(Option<Decimal>),
+    Typed(String),
+}
+
+impl Field {
+    fn new(code: impl Into<String>, unit: impl Into<String>, value: Option<Decimal>) -> Self {
+        Self {
+            code: code.into(),
+            unit: unit.into(),
+            value: FieldValue::Exact(value),
+        }
+    }
+
+    fn code(&self) -> &str {
+        &self.code
+    }
+
+    fn unit(&self) -> &str {
+        &self.unit
+    }
+
+    fn exact(&self) -> Option<Decimal> {
+        match &self.value {
+            FieldValue::Exact(value) => *value,
+            FieldValue::Typed(text) => amount::parse(text),
+        }
+    }
+
+    fn text(&self) -> Cow<'_, str> {
+        match &self.value {
+            FieldValue::Exact(Some(value)) => Cow::Owned(amount::trimmed(*value, 2)),
+            FieldValue::Exact(None) => Cow::Borrowed(""),
+            FieldValue::Typed(text) => Cow::Borrowed(text),
+        }
+    }
+
+    fn type_text(&mut self, text: String) {
+        self.value = FieldValue::Typed(text);
+    }
+
+    fn scale(&mut self, now: Decimal, before: Decimal) {
+        let scaled = self
+            .exact()
+            .and_then(|value| value.checked_mul(now)?.checked_div(before));
+        self.value = FieldValue::Exact(scaled);
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -112,46 +178,40 @@ pub struct FieldView {
     pub text: String,
 }
 
-fn field(code: &str, unit: &str, value: Option<Decimal>) -> Field {
-    Field {
-        code: code.into(),
-        unit: unit.into(),
-        value,
-        text: value.map(|v| amount::trimmed(v, 2)).unwrap_or_default(),
-    }
-}
-
 fn positive(raw: &str) -> Option<Decimal> {
     amount::parse(raw).filter(|v| !v.is_zero())
 }
 
-impl Editor {
-    fn new(subject: Subject, name: &str, brand: &Option<String>, nutrients: Vec<Field>) -> Self {
-        Self {
-            subject,
-            name: name.into(),
-            brand: brand.clone().unwrap_or_default(),
-            nutrients,
-            servings: Vec::new(),
-            categories: String::new(),
-            default_quantity: String::new(),
-            default_unit: "g".into(),
-            barcode: String::new(),
-            amount: String::new(),
-            scaled_for: None,
-            date: String::new(),
-            slot: None,
-            error: None,
+impl FoodEditor {
+    fn portion_units(&self) -> Vec<String> {
+        unique_by(
+            ["g".to_owned()]
+                .into_iter()
+                .chain(self.servings.iter().filter_map(|(u, _)| non_blank(u))),
+            Clone::clone,
+        )
+    }
+}
+
+impl LogEditor {
+    fn scale(&mut self, nutrients: &mut [Field]) {
+        if let (Some(now), Some(before)) = (positive(&self.amount), self.scaled_for) {
+            for field in nutrients {
+                field.scale(now, before);
+            }
+            self.scaled_for = Some(now);
         }
     }
+}
 
+impl Editor {
     pub fn food(food: &CardFood) -> Self {
         let draft = &food.draft;
         let mut nutrients: Vec<Field> = draft
             .nutrients
             .iter()
             .map(|n| {
-                field(
+                Field::new(
                     &n.code,
                     &unit_of(&n.code),
                     amount::parse(&n.amount_per_100g),
@@ -161,24 +221,27 @@ impl Editor {
         nutrients.extend(
             CORE.into_iter()
                 .filter(|c| !draft.nutrients.iter().any(|n| n.code == *c))
-                .map(|c| field(c, &unit_of(c), None)),
+                .map(|c| Field::new(c, &unit_of(c), None)),
         );
         Self {
-            servings: draft
-                .servings
-                .iter()
-                .map(|s| (s.unit.clone(), s.grams_per_unit.clone()))
-                .collect(),
-            categories: draft.categories.join(", "),
-            default_quantity: draft.default_quantity.clone().unwrap_or_default(),
-            default_unit: draft.default_unit.clone().unwrap_or_else(|| "g".into()),
-            barcode: draft.barcode.clone().unwrap_or_default(),
-            ..Self::new(
-                Subject::Food(food.clone()),
-                &draft.name,
-                &draft.brand,
+            subject: Subject::Food(FoodEditor {
+                base: food.clone(),
+                servings: draft
+                    .servings
+                    .iter()
+                    .map(|s| (s.unit.clone(), s.grams_per_unit.clone()))
+                    .collect(),
+                categories: draft.categories.join(", "),
+                default_quantity: draft.default_quantity.clone().unwrap_or_default(),
+                default_unit: draft.default_unit.clone().unwrap_or_else(|| "g".into()),
+                barcode: draft.barcode.clone().unwrap_or_default(),
+            }),
+            form: Form {
+                name: draft.name.clone(),
+                brand: draft.brand.clone().unwrap_or_default(),
                 nutrients,
-            )
+            },
+            error: None,
         }
     }
 
@@ -186,79 +249,124 @@ impl Editor {
         let nutrients = log
             .nutrients
             .iter()
-            .map(|n| field(&n.code, &n.unit, amount::parse(&n.amount)))
+            .map(|n| Field::new(&n.code, &n.unit, amount::parse(&n.amount)))
             .collect();
         Self {
-            amount: log.quantity.amount.clone(),
-            scaled_for: positive(&log.quantity.amount),
-            date: log.log_date.to_string(),
-            slot: log.meal_slot,
-            ..Self::new(Subject::Log(log.clone()), &log.name, &log.brand, nutrients)
+            subject: Subject::Log(LogEditor {
+                base: log.clone(),
+                amount: log.quantity.amount.clone(),
+                scaled_for: positive(&log.quantity.amount),
+                date: log.log_date.to_string(),
+                slot: log.meal_slot,
+            }),
+            form: Form {
+                name: log.name.clone(),
+                brand: log.brand.clone().unwrap_or_default(),
+                nutrients,
+            },
+            error: None,
         }
     }
 
     fn can_edit_values(&self) -> bool {
         match &self.subject {
             Subject::Food(_) => true,
-            Subject::Log(log) => log.item == CardItem::OneOff,
+            Subject::Log(log) => log.base.item == CardItem::OneOff,
         }
     }
 
     fn portion_units(&self) -> Vec<String> {
-        unique_by(
-            ["g".to_owned()]
-                .into_iter()
-                .chain(self.servings.iter().filter_map(|(u, _)| non_blank(u))),
-            Clone::clone,
-        )
+        match &self.subject {
+            Subject::Food(food) => food.portion_units(),
+            Subject::Log(_) => vec!["g".into()],
+        }
     }
 
     pub fn update(&mut self, event: Event, ctx: &Ctx) -> Outcome {
         self.error = None;
         match event {
-            Event::Name(v) => self.name = v,
-            Event::Brand(v) => self.brand = v,
+            Event::Name(v) => self.form.name = v,
+            Event::Brand(v) => self.form.brand = v,
             Event::Amount(v) => {
-                self.amount = v;
-                self.scale();
-            }
-            Event::Nutrient { code, text } => {
-                if let Some(field) = self.nutrients.iter_mut().find(|f| f.code == code) {
-                    (field.value, field.text) = (amount::parse(&text), text);
+                if let Subject::Log(log) = &mut self.subject {
+                    log.amount = v;
+                    log.scale(&mut self.form.nutrients);
                 }
             }
-            Event::AddNutrient(code) if !self.nutrients.iter().any(|f| f.code == code) => {
-                self.nutrients.push(field(&code, &unit_of(&code), None))
+            Event::Nutrient { code, text } => {
+                if let Some(field) = self.form.nutrients.iter_mut().find(|f| f.code() == code) {
+                    field.type_text(text);
+                }
+            }
+            Event::AddNutrient(code) if !self.form.nutrients.iter().any(|f| f.code() == code) => {
+                self.form
+                    .nutrients
+                    .push(Field::new(&code, &unit_of(&code), None))
             }
             Event::AddNutrient(_) => {}
-            Event::AddServing => self.servings.push(Default::default()),
+            Event::AddServing => {
+                if let Subject::Food(food) = &mut self.subject {
+                    food.servings.push(Default::default());
+                }
+            }
             Event::ServingUnit { index, unit } => {
-                if let Some(serving) = self.servings.get_mut(index as usize) {
-                    if serving.0 == self.default_unit {
-                        self.default_unit = unit.clone();
+                if let Subject::Food(food) = &mut self.subject
+                    && let Some(serving) = food.servings.get_mut(index as usize)
+                {
+                    if serving.0 == food.default_unit {
+                        food.default_unit = unit.clone();
                     }
                     serving.0 = unit;
                 }
             }
             Event::ServingGrams { index, grams } => {
-                if let Some(serving) = self.servings.get_mut(index as usize) {
+                if let Subject::Food(food) = &mut self.subject
+                    && let Some(serving) = food.servings.get_mut(index as usize)
+                {
                     serving.1 = grams;
                 }
             }
             Event::RemoveServing(index) => {
-                if (index as usize) < self.servings.len() {
-                    self.servings.remove(index as usize);
-                }
-                if !self.portion_units().contains(&self.default_unit) {
-                    (self.default_unit, self.default_quantity) = ("g".into(), String::new());
+                if let Subject::Food(food) = &mut self.subject {
+                    if (index as usize) < food.servings.len() {
+                        food.servings.remove(index as usize);
+                    }
+                    if !food.portion_units().contains(&food.default_unit) {
+                        food.default_unit = "g".into();
+                        food.default_quantity.clear();
+                    }
                 }
             }
-            Event::Categories(v) => self.categories = v,
-            Event::DefaultQuantity(v) => self.default_quantity = v,
-            Event::DefaultUnit(v) => self.default_unit = v,
-            Event::Barcode(v) => self.barcode = v,
-            Event::Date(v) => self.date = v,
-            Event::Slot(v) => self.slot = v,
+            Event::Categories(v) => {
+                if let Subject::Food(food) = &mut self.subject {
+                    food.categories = v;
+                }
+            }
+            Event::DefaultQuantity(v) => {
+                if let Subject::Food(food) = &mut self.subject {
+                    food.default_quantity = v;
+                }
+            }
+            Event::DefaultUnit(v) => {
+                if let Subject::Food(food) = &mut self.subject {
+                    food.default_unit = v;
+                }
+            }
+            Event::Barcode(v) => {
+                if let Subject::Food(food) = &mut self.subject {
+                    food.barcode = v;
+                }
+            }
+            Event::Date(v) => {
+                if let Subject::Log(log) = &mut self.subject {
+                    log.date = v;
+                }
+            }
+            Event::Slot(v) => {
+                if let Subject::Log(log) = &mut self.subject {
+                    log.slot = v;
+                }
+            }
             Event::Cancel => return Outcome::Cancel,
             Event::Remove => return Outcome::Remove,
             Event::Done => match self.edited(ctx) {
@@ -269,61 +377,58 @@ impl Editor {
         Outcome::Open
     }
 
-    fn scale(&mut self) {
-        if let (Some(now), Some(before)) = (positive(&self.amount), self.scaled_for) {
-            for f in &mut self.nutrients {
-                *f = field(
-                    &f.code,
-                    &f.unit,
-                    f.value
-                        .and_then(|v| v.checked_mul(now)?.checked_div(before)),
-                );
-            }
-            self.scaled_for = Some(now);
-        }
-    }
-
     fn edited(&self, ctx: &Ctx) -> Result<Outcome, String> {
-        let name = non_blank(&self.name).ok_or_else(|| ctx.t("FoodEditorErrorNameRequired"))?;
+        let name =
+            non_blank(&self.form.name).ok_or_else(|| ctx.t("FoodEditorErrorNameRequired"))?;
         let is_food = matches!(self.subject, Subject::Food(_));
         let invalid = |f: &&Field| {
-            f.value.is_none()
-                && (!f.text.trim().is_empty() || is_food && CORE.contains(&f.code.as_str()))
+            let text = f.text();
+            f.exact().is_none() && (!text.trim().is_empty() || is_food && CORE.contains(&f.code()))
         };
-        if let Some(f) = self.nutrients.iter().find(invalid) {
+        if let Some(f) = self.form.nutrients.iter().find(invalid) {
             return Err(ctx.tf(
                 "ChatErrorInvalidAmount",
-                &[&nutrition::label(ctx.lang, &f.code)],
+                &[&nutrition::label(ctx.lang, f.code())],
             ));
         }
-        let categories = categories(&self.categories);
         let long = |s: &str, max| s.chars().count() > max;
-        if long(&name, 500)
-            || long(&self.brand, 500)
-            || categories.len() > 50
-            || categories.iter().any(|c| long(c, 200))
-            || self.servings.len() > 50
-            || self.servings.iter().any(|(u, _)| long(u, 100))
-        {
-            return Err(ctx.t("ChatErrorTooMuchText"));
-        }
         match &self.subject {
-            Subject::Food(food) => self.edited_food(ctx, name, categories, food.clone()),
-            Subject::Log(log) => self.edited_log(ctx, name, log.clone()),
+            Subject::Food(food) => {
+                let categories = categories(&food.categories);
+                if long(&name, 500)
+                    || long(&self.form.brand, 500)
+                    || categories.len() > 50
+                    || categories.iter().any(|c| long(c, 200))
+                    || food.servings.len() > 50
+                    || food.servings.iter().any(|(u, _)| long(u, 100))
+                {
+                    return Err(ctx.t("ChatErrorTooMuchText"));
+                }
+                self.edited_food(ctx, &name, categories, food.base.clone())
+            }
+            Subject::Log(log) => {
+                if long(&name, 500) || long(&self.form.brand, 500) {
+                    return Err(ctx.t("ChatErrorTooMuchText"));
+                }
+                self.edited_log(ctx, name, log.base.clone())
+            }
         }
     }
 
     fn edited_food(
         &self,
         ctx: &Ctx,
-        name: String,
+        name: &str,
         categories: Vec<String>,
         mut food: CardFood,
     ) -> Result<Outcome, String> {
+        let Subject::Food(form) = &self.subject else {
+            unreachable!("edited_food is only called for a food editor");
+        };
         let greater_than_zero =
             |what: &str| ctx.tf("FoodEditorErrorNumberGreaterThanZero", &[what]);
         let mut servings: Vec<Serving> = Vec::new();
-        for (unit, grams) in &self.servings {
+        for (unit, grams) in &form.servings {
             let unit = non_blank(unit).ok_or_else(|| ctx.t("ChatErrorServingName"))?;
             if unit == "g" || servings.iter().any(|s| s.unit == unit) {
                 return Err(ctx.tf("CustomFoodDuplicateServingUnit", &[&unit]));
@@ -336,7 +441,7 @@ impl Editor {
                 grams_per_unit: amount::canonical(grams),
             });
         }
-        let default_quantity = match non_blank(&self.default_quantity) {
+        let default_quantity = match non_blank(&form.default_quantity) {
             Some(raw) => Some(
                 positive(&raw)
                     .map(amount::canonical)
@@ -344,7 +449,7 @@ impl Editor {
             ),
             None => None,
         };
-        let barcode = non_blank(&digits(&self.barcode));
+        let barcode = non_blank(&digits(&form.barcode));
         if barcode.as_deref().is_some_and(|code| !is_barcode(code)) {
             return Err(ctx.t("ChatErrorInvalidBarcode"));
         }
@@ -356,10 +461,11 @@ impl Editor {
                 .and_then(|n| amount::parse(&n.amount_per_100g))
         };
         let changed: Vec<String> = self
+            .form
             .nutrients
             .iter()
-            .filter(|f| f.value != before(&f.code))
-            .map(|f| f.code.clone())
+            .filter(|f| f.exact() != before(f.code()))
+            .map(|f| f.code().to_owned())
             .collect();
         food.changed_codes = unique_by(
             food.changed_codes
@@ -369,21 +475,22 @@ impl Editor {
             Clone::clone,
         );
         food.draft = Draft {
-            name,
-            brand: non_blank(&self.brand),
+            name: name.to_owned(),
+            brand: non_blank(&self.form.brand),
             categories,
             default_unit: default_quantity
                 .as_ref()
-                .map(|_| self.default_unit.trim().to_owned()),
+                .map(|_| form.default_unit.trim().to_owned()),
             default_quantity,
             barcode,
             nutrients: self
+                .form
                 .nutrients
                 .iter()
                 .filter_map(|f| {
                     Some(DraftNutrient {
-                        code: f.code.clone(),
-                        amount_per_100g: amount::canonical(f.value?),
+                        code: f.code().to_owned(),
+                        amount_per_100g: amount::canonical(f.exact()?),
                     })
                 })
                 .collect(),
@@ -393,32 +500,36 @@ impl Editor {
     }
 
     fn edited_log(&self, ctx: &Ctx, name: String, mut log: CardLog) -> Result<Outcome, String> {
-        let amount = positive(&self.amount).ok_or_else(|| {
+        let Subject::Log(form) = &self.subject else {
+            unreachable!("edited_log is only called for a log editor");
+        };
+        let amount = positive(&form.amount).ok_or_else(|| {
             ctx.tf(
                 "FoodEditorErrorNumberGreaterThanZero",
                 &[&ctx.t("NutrientTableAmount")],
             )
         })?;
-        log.log_date = self
+        log.log_date = form
             .date
             .trim()
             .parse()
             .map_err(|_| ctx.t("FoodEditorErrorInvalidDate"))?;
-        log.meal_slot = self.slot;
+        log.meal_slot = form.slot;
         log.quantity.amount = amount::canonical(amount);
         log.nutrients = self
+            .form
             .nutrients
             .iter()
             .filter_map(|f| {
                 Some(Nutrient {
-                    code: f.code.clone(),
-                    amount: amount::canonical(f.value?),
-                    unit: f.unit.clone(),
+                    code: f.code().to_owned(),
+                    amount: amount::canonical(f.exact()?),
+                    unit: f.unit().to_owned(),
                 })
             })
             .collect();
         if self.can_edit_values() {
-            (log.name, log.brand) = (name, non_blank(&self.brand));
+            (log.name, log.brand) = (name, non_blank(&self.form.brand));
         }
         Ok(Outcome::Log(log))
     }
@@ -430,52 +541,66 @@ impl Editor {
             .get(&())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        View {
+        let mut view = View {
             is_food: matches!(self.subject, Subject::Food(_)),
             can_edit_values: self.can_edit_values(),
-            name: self.name.clone(),
-            brand: self.brand.clone(),
+            name: self.form.name.clone(),
+            brand: self.form.brand.clone(),
             nutrients: self
+                .form
                 .nutrients
                 .iter()
                 .map(|f| FieldView {
-                    code: f.code.clone(),
-                    label: nutrition::label(ctx.lang, &f.code),
-                    unit: f.unit.clone(),
-                    text: f.text.clone(),
+                    code: f.code().to_owned(),
+                    label: nutrition::label(ctx.lang, f.code()),
+                    unit: f.unit().to_owned(),
+                    text: f.text().into_owned(),
                 })
                 .collect(),
             nutrient_choices: catalog
                 .iter()
-                .filter(|d| !self.nutrients.iter().any(|f| f.code == d.code))
+                .filter(|d| !self.form.nutrients.iter().any(|f| f.code() == d.code))
                 .map(|d| Choice {
                     code: d.code.clone(),
                     label: nutrition::label(ctx.lang, &d.code),
                 })
                 .collect(),
-            servings: self
-                .servings
-                .iter()
-                .map(|(unit, grams)| Choice {
-                    code: unit.clone(),
-                    label: grams.clone(),
-                })
-                .collect(),
-            categories: self.categories.clone(),
-            default_quantity: self.default_quantity.clone(),
-            default_unit: self.default_unit.clone(),
-            portion_units: self.portion_units(),
-            barcode: self.barcode.clone(),
-            amount: self.amount.clone(),
-            amount_unit: if let Subject::Log(log) = &self.subject {
-                log.quantity.unit.clone()
-            } else {
-                String::new()
-            },
-            date: self.date.clone(),
-            slot: self.slot,
+            servings: Vec::new(),
+            categories: String::new(),
+            default_quantity: String::new(),
+            default_unit: "g".into(),
+            portion_units: vec!["g".into()],
+            barcode: String::new(),
+            amount: String::new(),
+            amount_unit: String::new(),
+            date: String::new(),
+            slot: None,
             slots: slot_choices(ctx),
             error: self.error.clone(),
+        };
+        match &self.subject {
+            Subject::Food(food) => {
+                view.servings = food
+                    .servings
+                    .iter()
+                    .map(|(unit, grams)| Choice {
+                        code: unit.clone(),
+                        label: grams.clone(),
+                    })
+                    .collect();
+                view.categories = food.categories.clone();
+                view.default_quantity = food.default_quantity.clone();
+                view.default_unit = food.default_unit.clone();
+                view.portion_units = self.portion_units();
+                view.barcode = food.barcode.clone();
+            }
+            Subject::Log(log) => {
+                view.amount = log.amount.clone();
+                view.amount_unit = log.base.quantity.unit.clone();
+                view.date = log.date.clone();
+                view.slot = log.slot;
+            }
         }
+        view
     }
 }

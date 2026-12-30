@@ -1,6 +1,7 @@
 use calco_core::{
     amount::{self, AmountError, MAX_QUANTITY},
     api::Api,
+    chat::{ChatAvailability, Turn, TurnRole},
     ctx::{Clock, Ctx, Session, Shell, SignedOutReason},
     date::{LocalDate, Month},
     i18n::{self, Language},
@@ -549,6 +550,52 @@ proptest! {
         prop_assert_eq!(total, if protein + carbs + fat > Decimal::ZERO { 100 } else { 0 });
         prop_assert!(values.into_iter().all(|v| v <= 100));
     }
+}
+
+#[test]
+fn chat_availability_and_turn_roles_keep_their_wire_shapes() {
+    let enabled: ChatAvailability =
+        serde_json::from_value(json!({ "enabled": true, "supports_images": true }))
+            .expect("status");
+    assert_eq!(
+        enabled,
+        ChatAvailability::Enabled {
+            supports_images: true
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&enabled).expect("json"),
+        json!({ "enabled": true, "supports_images": true })
+    );
+    let disabled: ChatAvailability =
+        serde_json::from_value(json!({ "enabled": false, "supports_images": true }))
+            .expect("status");
+    assert_eq!(disabled, ChatAvailability::Disabled);
+    assert_eq!(
+        serde_json::to_value(&disabled).expect("json"),
+        json!({ "enabled": false, "supports_images": false })
+    );
+    let turns = [
+        Turn {
+            role: TurnRole::User,
+            text: "hi".into(),
+            photos: 0,
+            barcode: None,
+        },
+        Turn {
+            role: TurnRole::Assistant,
+            text: "hello".into(),
+            photos: 0,
+            barcode: None,
+        },
+    ];
+    assert_eq!(
+        serde_json::to_value(&turns).expect("json"),
+        json!([
+            { "role": "user", "text": "hi", "photos": 0, "barcode": null },
+            { "role": "assistant", "text": "hello", "photos": 0, "barcode": null }
+        ])
+    );
 }
 
 #[test]
