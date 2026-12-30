@@ -176,7 +176,6 @@ enum Save {
 #[derive(Clone, Debug, PartialEq)]
 enum Problem {
     FoodNotSaved,
-    InvalidFood,
     FoodChanged,
     Rejected(ApiError),
 }
@@ -816,7 +815,7 @@ impl Model {
     fn save_request(&self, ticket: u32, item: &Item, ctx: &Ctx) -> Result<Cmd<Event>, Problem> {
         let log = match item {
             Item::Food(food) => {
-                let body = food.write().ok_or(Problem::InvalidFood)?;
+                let body = food.write();
                 let done = move |r| Event::FoodSaved(ticket, r);
                 return Ok(match &food.edits {
                     Some(edit) => ctx.api.update_food(edit.food_id.clone(), &body, done),
@@ -1106,9 +1105,9 @@ impl Model {
                 .map(|n| NutrientView {
                     code: n.code.clone(),
                     label: nutrition::label(ctx.lang, &n.code),
-                    amount: format!("{} {}", shown(&n.amount), n.unit),
-                    value: n.amount.clone(),
-                    display_value: fixed_display(&n.amount),
+                    amount: format!("{} {}", amount::trimmed(n.amount, 2), n.unit),
+                    value: n.amount.to_string(),
+                    display_value: fixed_display(n.amount),
                     unit: n.unit.clone(),
                 })
                 .collect::<Vec<_>>()
@@ -1165,7 +1164,7 @@ impl Model {
                     .iter()
                     .map(|n| Nutrient {
                         code: n.code.clone(),
-                        amount: n.amount_per_100g.clone(),
+                        amount: n.amount_per_100g,
                         unit: unit_of(&n.code),
                     })
                     .collect();
@@ -1248,7 +1247,7 @@ fn details(ctx: &Ctx, draft: &Draft) -> Vec<ChangeView> {
     let servings = draft.servings.iter().map(|s| {
         row(
             format!("1 {}", s.unit),
-            Some(format!("{} g", shown(&s.grams_per_unit))),
+            Some(format!("{} g", amount::trimmed(s.grams_per_unit, 2))),
         )
     });
     [row(ctx.t("FoodEditorDefaultPortion"), draft.portion())]
@@ -1268,7 +1267,6 @@ fn details(ctx: &Ctx, draft: &Draft) -> Vec<ChangeView> {
 fn problem_text(ctx: &Ctx, problem: &Problem) -> String {
     match problem {
         Problem::FoodNotSaved => ctx.t("ChatSaveFoodFirst"),
-        Problem::InvalidFood => ctx.t("ChatErrorInvalidFood"),
         Problem::FoodChanged => ctx.t("ChatFoodChanged"),
         Problem::Rejected(error) => error.text(ctx.lang),
     }

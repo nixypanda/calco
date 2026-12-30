@@ -4,7 +4,7 @@ use crate::{
     chat::{CardFood, CardItem, CardLog, Draft, DraftNutrient, unit_of},
     ctx::Ctx,
     form::{Choice, slot_choices},
-    model::{MealSlot, Serving},
+    model::{DefaultPortion, MealSlot, Serving},
     nutrition::{self, CORE, Nutrient},
     scanner::{digits, is_barcode},
     text::{categories, non_blank, unique_by},
@@ -210,13 +210,7 @@ impl Editor {
         let mut nutrients: Vec<Field> = draft
             .nutrients
             .iter()
-            .map(|n| {
-                Field::new(
-                    &n.code,
-                    &unit_of(&n.code),
-                    amount::parse(&n.amount_per_100g),
-                )
-            })
+            .map(|n| Field::new(&n.code, &unit_of(&n.code), Some(n.amount_per_100g)))
             .collect();
         nutrients.extend(
             CORE.into_iter()
@@ -229,11 +223,19 @@ impl Editor {
                 servings: draft
                     .servings
                     .iter()
-                    .map(|s| (s.unit.clone(), s.grams_per_unit.clone()))
+                    .map(|s| (s.unit.clone(), s.grams_per_unit.to_string()))
                     .collect(),
                 categories: draft.categories.join(", "),
-                default_quantity: draft.default_quantity.clone().unwrap_or_default(),
-                default_unit: draft.default_unit.clone().unwrap_or_else(|| "g".into()),
+                default_quantity: draft
+                    .default_portion
+                    .as_ref()
+                    .map(|portion| portion.amount.to_string())
+                    .unwrap_or_default(),
+                default_unit: draft
+                    .default_portion
+                    .as_ref()
+                    .map(|portion| portion.unit.clone())
+                    .unwrap_or_else(|| "g".into()),
                 barcode: draft.barcode.clone().unwrap_or_default(),
             }),
             form: Form {
@@ -249,7 +251,7 @@ impl Editor {
         let nutrients = log
             .nutrients
             .iter()
-            .map(|n| Field::new(&n.code, &n.unit, amount::parse(&n.amount)))
+            .map(|n| Field::new(&n.code, &n.unit, Some(n.amount)))
             .collect();
         Self {
             subject: Subject::Log(LogEditor {
@@ -438,15 +440,16 @@ impl Editor {
                 .ok_or_else(|| greater_than_zero(&unit))?;
             servings.push(Serving {
                 unit,
-                grams_per_unit: amount::canonical(grams),
+                grams_per_unit: amount::canonical_decimal(grams),
             });
         }
-        let default_quantity = match non_blank(&form.default_quantity) {
-            Some(raw) => Some(
+        let default_portion = match non_blank(&form.default_quantity) {
+            Some(raw) => Some(DefaultPortion::new(
                 positive(&raw)
-                    .map(amount::canonical)
+                    .map(amount::canonical_decimal)
                     .ok_or_else(|| greater_than_zero(&ctx.t("FoodEditorDefaultPortion")))?,
-            ),
+                form.default_unit.trim().to_owned(),
+            )),
             None => None,
         };
         let barcode = non_blank(&digits(&form.barcode));
@@ -458,7 +461,7 @@ impl Editor {
                 .nutrients
                 .iter()
                 .find(|n| n.code == code)
-                .and_then(|n| amount::parse(&n.amount_per_100g))
+                .map(|n| n.amount_per_100g)
         };
         let changed: Vec<String> = self
             .form
@@ -478,10 +481,7 @@ impl Editor {
             name: name.to_owned(),
             brand: non_blank(&self.form.brand),
             categories,
-            default_unit: default_quantity
-                .as_ref()
-                .map(|_| form.default_unit.trim().to_owned()),
-            default_quantity,
+            default_portion,
             barcode,
             nutrients: self
                 .form
@@ -490,7 +490,7 @@ impl Editor {
                 .filter_map(|f| {
                     Some(DraftNutrient {
                         code: f.code().to_owned(),
-                        amount_per_100g: amount::canonical(f.exact()?),
+                        amount_per_100g: amount::canonical_decimal(f.exact()?),
                     })
                 })
                 .collect(),
@@ -523,7 +523,7 @@ impl Editor {
             .filter_map(|f| {
                 Some(Nutrient {
                     code: f.code().to_owned(),
-                    amount: amount::canonical(f.exact()?),
+                    amount: amount::canonical_decimal(f.exact()?),
                     unit: f.unit().to_owned(),
                 })
             })

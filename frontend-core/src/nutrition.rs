@@ -22,7 +22,8 @@ pub const FAT_KCAL: Decimal = Decimal::from_parts(9, 0, 0, false, 0);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Nutrient {
     pub code: String,
-    pub amount: String,
+    #[serde(with = "amount::wire")]
+    pub amount: Decimal,
     pub unit: String,
 }
 
@@ -34,11 +35,36 @@ pub struct Quantity {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
-    pub energy_kcal: Option<String>,
-    pub protein_g: Option<String>,
-    pub carbs_g: Option<String>,
-    pub fat_g: Option<String>,
-    pub fiber_g: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    pub energy_kcal: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    pub protein_g: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    pub carbs_g: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    pub fat_g: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    pub fiber_g: Option<Decimal>,
 }
 
 #[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +200,7 @@ pub fn value_of(code: &str, nutrients: &[Nutrient]) -> Decimal {
     nutrients
         .iter()
         .find(|n| n.code == code)
-        .map(|n| amount::stored(&n.amount))
+        .map(|n| amount::stored_value(n.amount))
         .unwrap_or_default()
 }
 
@@ -189,12 +215,12 @@ impl Totals {
     }
 
     pub fn of_summary(summary: &Summary) -> Self {
-        let read = |v: &Option<String>| v.as_deref().map(amount::stored).unwrap_or_default();
+        let read = |v: Option<Decimal>| amount::stored_value(v.unwrap_or_default());
         Self {
-            kcal: read(&summary.energy_kcal),
-            protein: read(&summary.protein_g),
-            carbs: read(&summary.carbs_g),
-            fat: read(&summary.fat_g),
+            kcal: read(summary.energy_kcal),
+            protein: read(summary.protein_g),
+            carbs: read(summary.carbs_g),
+            fat: read(summary.fat_g),
         }
     }
 
@@ -240,7 +266,9 @@ pub fn scale(nutrients: &[Nutrient], factor: Decimal) -> Vec<Nutrient> {
     nutrients
         .iter()
         .map(|n| Nutrient {
-            amount: amount::canonical(amount::stored(&n.amount).saturating_mul(factor)),
+            amount: amount::canonical_decimal(
+                amount::stored_value(n.amount).saturating_mul(factor),
+            ),
             ..n.clone()
         })
         .collect()
@@ -286,10 +314,10 @@ pub fn sum(lists: &[&[Nutrient]]) -> Vec<Nutrient> {
                 .iter()
                 .filter(|n| n.code == first.code)
                 .fold(Decimal::ZERO, |sum, n| {
-                    sum.saturating_add(amount::stored(&n.amount))
+                    sum.saturating_add(amount::stored_value(n.amount))
                 });
             Nutrient {
-                amount: amount::canonical(total),
+                amount: amount::canonical_decimal(total),
                 ..first.clone()
             }
         })

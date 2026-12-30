@@ -210,7 +210,7 @@ fn user_view(ctx: &Ctx, user: &User) -> UserView {
         username: user.username.clone(),
         display_name: user.display_name.clone(),
         is_admin: user.role == Role::Admin,
-        is_active: user.status == "active",
+        is_active: user.status == UserStatus::Active,
         created: display_timestamp(ctx.lang, &user.created_at),
     }
 }

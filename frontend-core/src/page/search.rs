@@ -856,8 +856,7 @@ impl Model {
         let kcal = recent
             .nutrition_summary
             .energy_kcal
-            .as_deref()
-            .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
+            .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed(k, 0)]));
         let (product_id, meal_id) = match item {
             ItemRef::Product(id) => (Some(id.to_string()), None),
             ItemRef::Meal(id) => (None, Some(id.to_string())),

@@ -302,8 +302,8 @@ impl Model {
                     kcal: c
                         .nutrition_summary
                         .as_ref()
-                        .and_then(|s| s.energy_kcal.as_deref())
-                        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)])),
+                        .and_then(|s| s.energy_kcal)
+                        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed(k, 0)])),
                     dominant: c
                         .nutrition_summary
                         .as_ref()

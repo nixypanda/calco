@@ -28,8 +28,7 @@ pub struct ResultView {
 pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
     let per_100g = |s: &Summary| {
         s.energy_kcal
-            .as_deref()
-            .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed_text(k, 0)]))
+            .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed(k, 0)]))
     };
     let used = |last: &Option<LastUsed>| last.as_ref().map(|l| l.quantity.display());
     match item {
@@ -68,8 +67,8 @@ pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
             kcal: meal
                 .nutrition_summary
                 .as_ref()
-                .and_then(|s| s.energy_kcal.as_deref())
-                .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)])),
+                .and_then(|s| s.energy_kcal)
+                .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed(k, 0)])),
             dominant: meal
                 .nutrition_summary
                 .as_ref()

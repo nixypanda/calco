@@ -59,25 +59,46 @@ pub fn parse_positive(raw: &str, max: Decimal) -> Result<Decimal, AmountError> {
     }
 }
 
-/// Server amounts: anything unreadable or negative counts as zero.
-pub fn stored(raw: &str) -> Decimal {
+/// Parse a stored/server decimal, including scientific spellings.
+pub fn stored_decimal(raw: &str) -> Option<Decimal> {
     raw.parse::<Decimal>()
         .or_else(|_| Decimal::from_scientific(raw))
         .ok()
-        .filter(|v| !v.is_sign_negative())
-        .unwrap_or_default()
+}
+
+/// Stored amounts: anything unreadable or negative counts as zero.
+pub fn stored_value(value: Decimal) -> Decimal {
+    if value.is_sign_negative() {
+        Decimal::ZERO
+    } else {
+        value
+    }
+}
+
+pub fn stored_positive_value(value: Decimal) -> Option<Decimal> {
+    let value = stored_value(value);
+    (!value.is_zero()).then_some(value)
+}
+
+/// Server amounts: anything unreadable or negative counts as zero.
+pub fn stored(raw: &str) -> Decimal {
+    stored_decimal(raw).map(stored_value).unwrap_or_default()
 }
 
 pub fn stored_positive(raw: &str) -> Option<Decimal> {
-    Some(stored(raw)).filter(|v| !v.is_zero())
+    stored_decimal(raw).and_then(stored_positive_value)
 }
 
 pub fn round(value: Decimal, digits: u32) -> Decimal {
     value.round_dp_with_strategy(digits, RoundingStrategy::MidpointAwayFromZero)
 }
 
+pub fn canonical_decimal(value: Decimal) -> Decimal {
+    round(value, SCALE).normalize()
+}
+
 pub fn canonical(value: Decimal) -> String {
-    trimmed(value, SCALE)
+    canonical_decimal(value).to_string()
 }
 
 pub fn trimmed(value: Decimal, digits: u32) -> String {
@@ -126,6 +147,59 @@ pub fn compact_to(value: Decimal, digits: u32) -> String {
         format!("{}k", trimmed(value / thousand, digits))
     } else {
         trimmed(value, 0)
+    }
+}
+
+/// Serde adapters for server decimals: the wire carries plain decimal strings (numbers are
+/// accepted on input too), and invalid values are rejected rather than coerced.
+pub mod wire {
+    use super::{Decimal, stored_decimal};
+    use serde::{Deserialize, Deserializer, Serializer};
+    use serde_json::Value;
+
+    fn read(value: Value) -> Result<Option<Decimal>, String> {
+        match value {
+            Value::Null => Ok(None),
+            Value::String(text) => match stored_decimal(&text) {
+                Some(value) => Ok(Some(value)),
+                None => Err(text),
+            },
+            other => {
+                let text = other.to_string();
+                stored_decimal(&text).map(Some).ok_or(text)
+            }
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
+        match read(Value::deserialize(deserializer)?) {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => Err(serde::de::Error::custom("missing decimal amount")),
+            Err(text) => Err(serde::de::Error::custom(format!(
+                "invalid decimal amount: {text}"
+            ))),
+        }
+    }
+
+    pub fn deserialize_option<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Decimal>, D::Error> {
+        read(Value::deserialize(deserializer)?)
+            .map_err(|text| serde::de::Error::custom(format!("invalid decimal amount: {text}")))
+    }
+
+    pub fn serialize<S: Serializer>(value: &Decimal, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&value.to_string())
+    }
+
+    pub fn serialize_option<S: Serializer>(
+        value: &Option<Decimal>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(value) => serializer.serialize_str(&value.to_string()),
+            None => serializer.serialize_none(),
+        }
     }
 }
 

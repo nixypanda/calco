@@ -226,13 +226,9 @@ pub fn unit_choices(units: &[Unit], current: &str) -> Vec<UnitView> {
 }
 
 pub fn default_portion(food: &Product) -> Quantity {
-    match (
-        &food.default_quantity,
-        &food.default_unit,
-        food.servings.first(),
-    ) {
-        (Some(amount), Some(unit), _) => Quantity::new(amount, unit),
-        (_, _, Some(serving)) => Quantity::new("1", &serving.unit),
+    match (&food.default_portion, food.servings.first()) {
+        (Some(portion), _) => Quantity::new(portion.amount.to_string(), &portion.unit),
+        (_, Some(serving)) => Quantity::new("1", &serving.unit),
         _ => Quantity::new("100", "g"),
     }
 }
@@ -294,7 +290,7 @@ pub fn food_nutrients(food: &Product, quantity: &Quantity) -> Option<Vec<Nutrien
         typed
     } else {
         let serving = food.servings.iter().find(|s| s.unit == quantity.unit)?;
-        typed.checked_mul(amount::stored_positive(&serving.grams_per_unit)?)?
+        typed.checked_mul(amount::stored_positive_value(serving.grams_per_unit)?)?
     };
     Some(nutrition::scale(
         &crate::store::per_100g(food),

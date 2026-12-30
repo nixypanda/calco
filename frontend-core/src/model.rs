@@ -1,5 +1,6 @@
 //! What the backend sends and accepts.
 use crate::{
+    amount,
     date::LocalDate,
     i18n::{Language, t},
     nutrition::{CARBS_KCAL, FAT_KCAL, Nutrient, PROTEIN_KCAL, Quantity, Summary},
@@ -108,6 +109,116 @@ impl MealSlot {
             "MealSlotLateNightSnack",
         ];
         t(lang, keys[self as usize])
+    }
+}
+
+macro_rules! string_enum {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($variant,)+
+            /// A value from a newer server, kept as sent.
+            Unknown(String),
+        }
+
+        impl $name {
+            pub fn parse(raw: &str) -> Self {
+                match raw {
+                    $($text => Self::$variant,)+
+                    other => Self::Unknown(other.to_owned()),
+                }
+            }
+
+            pub fn as_str(&self) -> &str {
+                match self {
+                    $(Self::$variant => $text,)+
+                    Self::Unknown(raw) => raw,
+                }
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::Unknown(String::new())
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_str())
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                String::deserialize(deserializer).map(|raw| Self::parse(&raw))
+            }
+        }
+    };
+}
+
+string_enum! {
+    /// Where a product came from, or an unknown newer source.
+    ProductSource {
+        User => "USER",
+        Off => "OFF",
+        Usda => "USDA",
+        Ifct => "IFCT",
+        Indb => "INDB",
+    }
+}
+
+string_enum! {
+    /// What a unit measures.
+    UnitKind {
+        Mass => "mass",
+        Volume => "volume",
+        Count => "count",
+        Serving => "serving",
+    }
+}
+
+string_enum! {
+    /// Whether an account can sign in.
+    UserStatus {
+        Active => "active",
+        Disabled => "disabled",
+    }
+}
+
+string_enum! {
+    /// Who can see a product.
+    ProductVisibility {
+        Global => "global",
+    }
+}
+
+string_enum! {
+    /// A nutrient's catalog category.
+    NutrientCategory {
+        Macro => "macro",
+        Micro => "micro",
+    }
+}
+
+/// A food's default portion. The amount and unit always travel together on the wire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefaultPortion {
+    pub amount: Decimal,
+    pub unit: String,
+}
+
+impl DefaultPortion {
+    pub fn new(amount: Decimal, unit: impl Into<String>) -> Self {
+        Self {
+            amount,
+            unit: unit.into(),
+        }
+    }
+
+    pub fn display(&self) -> String {
+        format!("{} {}", amount::trimmed(self.amount, 2), self.unit)
     }
 }
 
@@ -375,53 +486,101 @@ pub struct Per100g {
     pub per_100g: Summary,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductNutrient {
     pub code: String,
-    pub amount_per_100g: String,
+    #[serde(with = "amount::wire")]
+    pub amount_per_100g: Decimal,
     pub unit: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Serving {
     pub unit: String,
-    pub grams_per_unit: String,
+    #[serde(with = "amount::wire")]
+    pub grams_per_unit: Decimal,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     pub code: String,
     pub name: String,
-    pub kind: String,
+    pub kind: UnitKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NutrientDef {
     pub code: String,
     #[serde(default)]
     pub name: String,
     pub unit: String,
-    pub category: String,
+    pub category: NutrientCategory,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(from = "ProductWire")]
 pub struct Product {
     pub id: ProductId,
-    #[serde(default)]
-    pub source: String,
-    pub visibility: String,
+    pub source: ProductSource,
+    pub visibility: ProductVisibility,
     pub barcode: Option<String>,
     pub name: String,
     pub brand: Option<String>,
     pub categories: Vec<String>,
-    pub default_quantity: Option<String>,
-    pub default_unit: Option<String>,
+    pub default_portion: Option<DefaultPortion>,
     pub nutrition_summary: Per100g,
     pub nutrients: Vec<ProductNutrient>,
     pub servings: Vec<Serving>,
     pub allowed_units: Vec<Unit>,
     pub source_url: Option<String>,
     pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+struct ProductWire {
+    id: ProductId,
+    #[serde(default)]
+    source: ProductSource,
+    visibility: ProductVisibility,
+    barcode: Option<String>,
+    name: String,
+    brand: Option<String>,
+    categories: Vec<String>,
+    #[serde(default, deserialize_with = "amount::wire::deserialize_option")]
+    default_quantity: Option<Decimal>,
+    #[serde(default)]
+    default_unit: Option<String>,
+    nutrition_summary: Per100g,
+    nutrients: Vec<ProductNutrient>,
+    servings: Vec<Serving>,
+    allowed_units: Vec<Unit>,
+    source_url: Option<String>,
+    updated_at: String,
+}
+
+impl From<ProductWire> for Product {
+    fn from(wire: ProductWire) -> Self {
+        let default_portion = wire
+            .default_quantity
+            .zip(wire.default_unit)
+            .map(|(amount, unit)| DefaultPortion::new(amount, unit));
+        Self {
+            id: wire.id,
+            source: wire.source,
+            visibility: wire.visibility,
+            barcode: wire.barcode,
+            name: wire.name,
+            brand: wire.brand,
+            categories: wire.categories,
+            default_portion,
+            nutrition_summary: wire.nutrition_summary,
+            nutrients: wire.nutrients,
+            servings: wire.servings,
+            allowed_units: wire.allowed_units,
+            source_url: wire.source_url,
+            updated_at: wire.updated_at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -513,19 +672,54 @@ pub struct ServingWrite {
     pub grams_per_unit: Decimal,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FoodWrite {
     pub name: String,
     pub brand: Option<String>,
     pub categories: Vec<String>,
-    pub default_quantity: Option<String>,
-    pub default_unit: Option<String>,
+    pub default_portion: Option<DefaultPortion>,
     pub nutrients: Vec<FoodNutrientWrite>,
     pub servings: Vec<ServingWrite>,
     pub source_url: Option<String>,
     pub barcode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_updated_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FoodWriteWire<'a> {
+    name: &'a str,
+    brand: &'a Option<String>,
+    categories: &'a [String],
+    #[serde(serialize_with = "amount::wire::serialize_option")]
+    default_quantity: Option<Decimal>,
+    default_unit: Option<&'a str>,
+    nutrients: &'a [FoodNutrientWrite],
+    servings: &'a [ServingWrite],
+    source_url: &'a Option<String>,
+    barcode: &'a Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_updated_at: &'a Option<String>,
+}
+
+impl Serialize for FoodWrite {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        FoodWriteWire {
+            name: &self.name,
+            brand: &self.brand,
+            categories: &self.categories,
+            default_quantity: self.default_portion.as_ref().map(|portion| portion.amount),
+            default_unit: self
+                .default_portion
+                .as_ref()
+                .map(|portion| portion.unit.as_str()),
+            nutrients: &self.nutrients,
+            servings: &self.servings,
+            source_url: &self.source_url,
+            barcode: &self.barcode,
+            expected_updated_at: &self.expected_updated_at,
+        }
+        .serialize(serializer)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -836,7 +1030,7 @@ pub struct User {
     pub username: String,
     pub display_name: String,
     pub role: Role,
-    pub status: String,
+    pub status: UserStatus,
     #[serde(default)]
     pub created_at: String,
 }

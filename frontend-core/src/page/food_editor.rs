@@ -359,15 +359,15 @@ impl Form {
     }
 
     fn of(food: &Product, shell: Shell) -> Self {
-        let row = |key: &str, amount: &str| Row {
+        let row = |key: &str, amount: String| Row {
             key: key.into(),
-            amount: amount.into(),
-            saved: Some(amount.into()),
+            saved: Some(amount.clone()),
+            amount,
         };
         let mut nutrients: Vec<Row> = food
             .nutrients
             .iter()
-            .map(|n| row(&n.code, &n.amount_per_100g))
+            .map(|n| row(&n.code, n.amount_per_100g.to_string()))
             .collect();
         if shell.is_native() {
             nutrients.extend(
@@ -383,13 +383,21 @@ impl Form {
             name: food.name.clone(),
             brand: food.brand.clone().unwrap_or_default(),
             categories: food.categories.iter().map(|c| c.to_lowercase()).collect(),
-            default_quantity: food.default_quantity.clone().unwrap_or_default(),
-            default_unit: food.default_unit.clone().unwrap_or_default(),
+            default_quantity: food
+                .default_portion
+                .as_ref()
+                .map(|portion| portion.amount.to_string())
+                .unwrap_or_default(),
+            default_unit: food
+                .default_portion
+                .as_ref()
+                .map(|portion| portion.unit.clone())
+                .unwrap_or_default(),
             nutrients,
             servings: food
                 .servings
                 .iter()
-                .map(|s| row(&s.unit, &s.grams_per_unit))
+                .map(|s| row(&s.unit, s.grams_per_unit.to_string()))
                 .collect(),
             source_url: food.source_url.clone(),
             barcode: food.barcode.clone(),
@@ -463,7 +471,11 @@ impl Form {
             .collect()
     }
 
-    fn checked_portion(&self, ctx: &Ctx, servings: &[ServingWrite]) -> Checked<Option<Quantity>> {
+    fn checked_portion(
+        &self,
+        ctx: &Ctx,
+        servings: &[ServingWrite],
+    ) -> Checked<Option<DefaultPortion>> {
         match (
             non_blank(&self.default_quantity),
             non_blank(&self.default_unit),
@@ -473,7 +485,7 @@ impl Form {
                 if unit == "g" || servings.iter().any(|s| s.unit == unit) =>
             {
                 amount::parse_positive(&quantity, MAX_QUANTITY)
-                    .map(|v| Some(Quantity::new(amount::canonical(v), unit)))
+                    .map(|v| Some(DefaultPortion::new(amount::canonical_decimal(v), unit)))
                     .map_err(|_| ctx.t("CustomFoodInvalidDefaultPortion"))
             }
             _ => Err(ctx.t("CustomFoodInvalidDefaultPortion")),
@@ -498,16 +510,14 @@ impl Form {
         name: String,
         nutrients: Vec<(String, Decimal)>,
         servings: Vec<ServingWrite>,
-        portion: Option<Quantity>,
+        default_portion: Option<DefaultPortion>,
         expected_updated_at: Option<String>,
     ) -> FoodWrite {
-        let (default_quantity, default_unit) = portion.map(|p| (p.amount, p.unit)).unzip();
         FoodWrite {
             name,
             brand: non_blank(&self.brand),
             categories: self.categories.clone(),
-            default_quantity,
-            default_unit,
+            default_portion,
             nutrients: nutrients
                 .into_iter()
                 .map(|(code, amount_per_100g)| FoodNutrientWrite {
@@ -589,7 +599,16 @@ impl LogFields {
                 grams_per_unit,
             });
         }
-        Ok(form.write(name, nutrients, servings, Some(quantity), None))
+        Ok(form.write(
+            name,
+            nutrients,
+            servings,
+            Some(DefaultPortion::new(
+                amount::canonical_decimal(amount),
+                quantity.unit.clone(),
+            )),
+            None,
+        ))
     }
 
     fn ad_hoc(&self, ctx: &Ctx, form: &Form) -> Checked<NewAdHocLog> {
@@ -605,7 +624,7 @@ impl LogFields {
                 .into_iter()
                 .map(|(code, v)| Nutrient {
                     unit: nutrient_unit(&ctx.store.nutrients, &code),
-                    amount: amount::canonical(v),
+                    amount: amount::canonical_decimal(v),
                     code,
                 })
                 .collect(),

@@ -74,29 +74,19 @@ pub fn summary_view(ctx: &Ctx, summary: &Summary) -> NutritionView {
             Some(Nutrient {
                 code: code.into(),
                 unit: unit.into(),
-                amount: amount.clone()?,
+                amount: (*amount)?,
             })
         })
         .collect();
     nutrition_view(ctx, &nutrients)
 }
 
-fn display_decimal(raw: &str) -> Option<Decimal> {
-    let raw = raw.trim();
-    raw.parse::<Decimal>()
-        .or_else(|_| Decimal::from_scientific(raw))
-        .ok()
-}
-
 fn display_value(nutrients: &[Nutrient], code: &str) -> Option<Decimal> {
-    nutrients
-        .iter()
-        .find(|n| n.code == code)
-        .and_then(|n| display_decimal(&n.amount))
+    nutrients.iter().find(|n| n.code == code).map(|n| n.amount)
 }
 
-pub(crate) fn fixed_display(raw: &str) -> String {
-    display_decimal(raw).map_or_else(|| raw.to_owned(), |v| amount::fixed(v, 2))
+pub(crate) fn fixed_display(value: Decimal) -> String {
+    amount::fixed(value, 2)
 }
 
 fn display_nutrient(
@@ -129,9 +119,9 @@ pub fn nutrition_view(ctx: &Ctx, nutrients: &[Nutrient]) -> NutritionView {
             .map(|n| NutrientView {
                 code: n.code.clone(),
                 label: nutrition::label(ctx.lang, &n.code),
-                amount: format!("{} {}", amount::trimmed_text(&n.amount, 2), n.unit),
-                value: n.amount.clone(),
-                display_value: fixed_display(&n.amount),
+                amount: format!("{} {}", amount::trimmed(n.amount, 2), n.unit),
+                value: n.amount.to_string(),
+                display_value: fixed_display(n.amount),
                 unit: n.unit.clone(),
             })
             .collect(),

@@ -14,7 +14,7 @@ pub fn serving_views(food: Option<&Product>) -> Vec<ServingView> {
         .flat_map(|f| &f.servings)
         .map(|s| ServingView {
             unit: s.unit.clone(),
-            grams: s.grams_per_unit.clone(),
+            grams: s.grams_per_unit.to_string(),
         })
         .collect()
 }

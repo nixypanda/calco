@@ -202,7 +202,7 @@ pub fn per_100g(product: &Product) -> Vec<Nutrient> {
         .iter()
         .map(|n| Nutrient {
             code: n.code.clone(),
-            amount: n.amount_per_100g.clone(),
+            amount: n.amount_per_100g,
             unit: n.unit.clone(),
         })
         .collect()

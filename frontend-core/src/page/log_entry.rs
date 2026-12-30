@@ -310,7 +310,7 @@ impl Model {
             Some(LogItem::Meal { .. }) => ctx
                 .units()
                 .into_iter()
-                .filter(|u| u.kind == "mass")
+                .filter(|u| u.kind == UnitKind::Mass)
                 .collect(),
             _ => product
                 .map(|p| p.allowed_units.clone())

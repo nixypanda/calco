@@ -6,8 +6,13 @@ use calco_core::{
     date::{LocalDate, Month},
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
-    model::{DiaryPrefs, Goal, GoalTargets, LoginSession, MealSlot, MealSlotSet, Targets},
-    nutrition::{Macro, MacroPercents, Nutrient, Quantity, Totals, macro_percents, rescale},
+    model::{
+        DiaryPrefs, Goal, GoalTargets, LoginSession, MealSlot, MealSlotSet, ProductNutrient,
+        Serving, Targets,
+    },
+    nutrition::{
+        Macro, MacroPercents, Nutrient, Quantity, Summary, Totals, macro_percents, rescale,
+    },
     nutrition_view::nutrition_view,
     route::{Access, AdminStatus, Route, RouteError, access},
 };
@@ -191,37 +196,105 @@ fn core_ctx() -> Ctx {
 }
 
 #[test]
-fn a_nutrient_display_value_keeps_unreadable_text() {
-    let nutrients = [Nutrient {
-        code: "FAT_G".into(),
-        amount: "not-a-number".into(),
-        unit: "g".into(),
-    }];
-    let view = nutrition_view(&core_ctx(), &nutrients);
-    assert_eq!(view.rows[0].value, "not-a-number");
-    assert_eq!(view.rows[0].display_value, "not-a-number");
+fn nutrient_wire_amounts_are_decimals_and_reject_invalid_text() {
+    let nutrient: Nutrient = serde_json::from_value(json!({
+        "code": "FAT_G", "amount": "2.50", "unit": "g"
+    }))
+    .expect("a nutrient");
+    assert_eq!(nutrient.amount, dec!(2.50));
+    assert_eq!(
+        serde_json::to_value(&nutrient).expect("json"),
+        json!({ "code": "FAT_G", "amount": "2.50", "unit": "g" })
+    );
+    let numeric: Nutrient = serde_json::from_value(json!({
+        "code": "FAT_G", "amount": 2.5, "unit": "g"
+    }))
+    .expect("a numeric amount");
+    assert_eq!(numeric.amount, dec!(2.5));
+    for bad in [json!("not-a-number"), json!(""), json!(true), json!({})] {
+        assert!(
+            serde_json::from_value::<Nutrient>(json!({
+                "code": "FAT_G", "amount": bad, "unit": "g"
+            }))
+            .is_err()
+        );
+    }
 }
 
 #[test]
-fn nutrient_composition_handles_missing_and_malformed_rows() {
-    let malformed = [
-        Nutrient {
-            code: "ENERGY_KCAL".into(),
-            amount: "not-a-number".into(),
-            unit: "kcal".into(),
-        },
-        Nutrient {
-            code: "PROTEIN_G".into(),
-            amount: "13".into(),
-            unit: "g".into(),
-        },
-        Nutrient {
-            code: "FAT_G".into(),
-            amount: "nope".into(),
-            unit: "g".into(),
-        },
-    ];
-    let composition = nutrition_view(&core_ctx(), &malformed).composition;
+fn summaries_read_server_decimals_and_reject_invalid_values() {
+    let summary: Summary = serde_json::from_value(json!({
+        "energy_kcal": "380.4", "protein_g": 13, "carbs_g": null
+    }))
+    .expect("a summary");
+    assert_eq!(summary.energy_kcal, Some(dec!(380.4)));
+    assert_eq!(summary.protein_g, Some(dec!(13)));
+    assert_eq!(summary.carbs_g, None);
+    assert_eq!(summary.fat_g, None);
+    assert_eq!(
+        serde_json::to_value(&summary).expect("json"),
+        json!({
+            "energy_kcal": "380.4",
+            "protein_g": "13",
+            "carbs_g": null,
+            "fat_g": null,
+            "fiber_g": null,
+        })
+    );
+    assert!(serde_json::from_value::<Summary>(json!({ "energy_kcal": "nope" })).is_err());
+    assert!(serde_json::from_value::<Summary>(json!({ "fiber_g": [] })).is_err());
+    let totals = Totals::of_summary(&summary);
+    assert_eq!(totals.kcal, dec!(380.4));
+    assert_eq!(totals.protein, dec!(13));
+}
+
+#[test]
+fn serving_and_product_nutrient_wire_amounts_are_string_decimals() {
+    let serving: Serving = serde_json::from_value(json!({
+        "unit": "cup", "grams_per_unit": "40.123456"
+    }))
+    .expect("a serving");
+    assert_eq!(serving.grams_per_unit, dec!(40.123456));
+    assert_eq!(
+        serde_json::to_value(&serving).expect("json"),
+        json!({ "unit": "cup", "grams_per_unit": "40.123456" })
+    );
+    let numeric: Serving = serde_json::from_value(json!({
+        "unit": "serving", "grams_per_unit": 200.0
+    }))
+    .expect("a numeric serving");
+    assert_eq!(numeric.grams_per_unit, dec!(200));
+    assert!(
+        serde_json::from_value::<Serving>(json!({
+            "unit": "cup", "grams_per_unit": "heavy"
+        }))
+        .is_err()
+    );
+    let nutrient: ProductNutrient = serde_json::from_value(json!({
+        "code": "PROTEIN_G", "amount_per_100g": "13.5", "unit": "g"
+    }))
+    .expect("a product nutrient");
+    assert_eq!(nutrient.amount_per_100g, dec!(13.5));
+    assert_eq!(
+        serde_json::to_value(&nutrient).expect("json"),
+        json!({ "code": "PROTEIN_G", "amount_per_100g": "13.5", "unit": "g" })
+    );
+    assert!(
+        serde_json::from_value::<ProductNutrient>(json!({
+            "code": "PROTEIN_G", "amount_per_100g": "nope", "unit": "g"
+        }))
+        .is_err()
+    );
+}
+
+#[test]
+fn nutrient_composition_handles_missing_and_negative_rows() {
+    let partial = [Nutrient {
+        code: "PROTEIN_G".into(),
+        amount: dec!(13),
+        unit: "g".into(),
+    }];
+    let composition = nutrition_view(&core_ctx(), &partial).composition;
     assert!(composition.known);
     assert_eq!(composition.energy, None);
     assert_eq!(composition.protein.grams.as_deref(), Some("13"));
@@ -231,37 +304,25 @@ fn nutrient_composition_handles_missing_and_malformed_rows() {
     assert_eq!(composition.fat.grams, None);
     assert_eq!(composition.fat.percent, Some(0));
 
-    let missing = nutrition_view(
-        &core_ctx(),
-        &[Nutrient {
-            code: "PROTEIN_G".into(),
-            amount: "13".into(),
-            unit: "g".into(),
-        }],
-    )
-    .composition;
-    assert!(missing.known);
-    assert_eq!(missing.energy, None);
-
     let negative = [
         Nutrient {
             code: "ENERGY_KCAL".into(),
-            amount: "100".into(),
+            amount: dec!(100),
             unit: "kcal".into(),
         },
         Nutrient {
             code: "PROTEIN_G".into(),
-            amount: "-10".into(),
+            amount: dec!(-10),
             unit: "g".into(),
         },
         Nutrient {
             code: "CARBS_G".into(),
-            amount: "20".into(),
+            amount: dec!(20),
             unit: "g".into(),
         },
         Nutrient {
             code: "FAT_G".into(),
-            amount: "-5".into(),
+            amount: dec!(-5),
             unit: "g".into(),
         },
     ];
@@ -288,7 +349,7 @@ fn nutrient_composition_handles_missing_and_malformed_rows() {
 fn a_snapshot_rescales_between_weights_but_not_into_a_serving() {
     let saved = [Nutrient {
         code: "ENERGY_KCAL".into(),
-        amount: "200".into(),
+        amount: dec!(200),
         unit: "kcal".into(),
     }];
     let to = |amount: &str, unit: &str| {
@@ -297,10 +358,10 @@ fn a_snapshot_rescales_between_weights_but_not_into_a_serving() {
             &Quantity::new(amount, unit),
             &saved,
         )
-        .map(|n| n[0].amount.clone())
+        .map(|n| n[0].amount)
     };
-    assert_eq!(to("150", "g").as_deref(), Some("300"));
-    assert_eq!(to("0.2", "kg").as_deref(), Some("400"));
+    assert_eq!(to("150", "g"), Some(dec!(300)));
+    assert_eq!(to("0.2", "kg"), Some(dec!(400)));
     assert_eq!(to("1", "cup"), None);
     assert_eq!(to("", "g"), None);
 }
@@ -495,6 +556,9 @@ fn every_translation_key_in_the_sources_exists() {
         "KeyScope",
         "MealSlot",
         "ViewModel",
+        // Wire helpers named in serde attributes.
+        "DraftWire",
+        "ProductWire",
     ];
     let missing: Vec<_> = keys
         .iter()

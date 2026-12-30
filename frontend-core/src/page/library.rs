@@ -319,8 +319,7 @@ fn food_row(ctx: &Ctx, food: &Product) -> LibraryItemView {
     let summary = &food.nutrition_summary.per_100g;
     let kcal = summary
         .energy_kcal
-        .as_deref()
-        .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed_text(k, 0)]));
+        .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed(k, 0)]));
     LibraryItemView {
         id: food.id.to_string(),
         name: food.name.clone(),
@@ -341,8 +340,8 @@ fn food_row(ctx: &Ctx, food: &Product) -> LibraryItemView {
 fn meal_row(ctx: &Ctx, meal: &Meal) -> LibraryItemView {
     let summary = meal.nutrition_summary.as_ref();
     let kcal = summary
-        .and_then(|s| s.energy_kcal.as_deref())
-        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
+        .and_then(|s| s.energy_kcal)
+        .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed(k, 0)]));
     LibraryItemView {
         id: meal.id.to_string(),
         name: meal.name.clone(),
@@ -486,28 +485,22 @@ impl Food {
             servings: food
                 .into_iter()
                 .flat_map(|f| &f.servings)
-                .map(|s| {
-                    format!(
-                        "1 {} = {} g",
-                        s.unit,
-                        amount::trimmed_text(&s.grams_per_unit, 2)
-                    )
-                })
+                .map(|s| format!("1 {} = {} g", s.unit, amount::trimmed(s.grams_per_unit, 2)))
                 .collect(),
             brand: food.and_then(|f| non_blank(f.brand.as_deref()?)),
             categories: food.and_then(|f| non_blank(&f.categories.join(", "))),
             tags: food.map(|f| f.categories.clone()).unwrap_or_default(),
             serving_sizes: serving_views(food),
             default_portion: food
-                .and_then(|f| f.default_quantity.as_ref().zip(f.default_unit.as_ref()))
-                .map(|(amount, unit)| Quantity::new(amount, unit).display()),
+                .and_then(|f| f.default_portion.as_ref())
+                .map(DefaultPortion::display),
             units: food
                 .map(|f| unit_choices(&f.allowed_units, ""))
                 .unwrap_or_default(),
             nutrition: food.map(|f| nutrition_view(ctx, &per_100g(f))),
             source_url,
             source_label,
-            editable: food.is_some_and(|f| f.source == "USER"),
+            editable: food.is_some_and(|f| f.source == ProductSource::User),
             confirming_delete: matches!(self.delete, FoodDelete::Confirm),
             deleting: matches!(self.delete, FoodDelete::Deleting),
             error: match &self.delete {

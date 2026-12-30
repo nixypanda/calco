@@ -4,7 +4,7 @@ use crate::{
     cache::Load,
     date::LocalDate,
     i18n::{Language, t, tf},
-    model::{LogId, LoginSession, MealId, ProductId, Unit, UserId},
+    model::{LogId, LoginSession, MealId, ProductId, Unit, UnitKind, UserId},
     route::Route,
     store::{Store, StoreEvent},
     widget::{Widget, WidgetDay},
@@ -311,7 +311,7 @@ impl Ctx {
                 vec![Unit {
                     code: "g".into(),
                     name: "Gram".into(),
-                    kind: "mass".into(),
+                    kind: UnitKind::Mass,
                 }]
             })
     }

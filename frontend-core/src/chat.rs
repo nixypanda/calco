@@ -3,8 +3,8 @@ use crate::{
     amount,
     date::LocalDate,
     model::{
-        FoodNutrientWrite, FoodWrite, MealId, MealSlot, ProductId, Serving, ServingWrite,
-        known_slot, source_page,
+        DefaultPortion, FoodNutrientWrite, FoodWrite, MealId, MealSlot, ProductId, Serving,
+        ServingWrite, known_slot, source_page,
     },
     nutrition::{Nutrient, Quantity},
 };
@@ -160,21 +160,76 @@ pub struct FoodEdit {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "DraftWire", into = "DraftWire")]
 pub struct Draft {
     pub name: String,
     pub brand: Option<String>,
     pub categories: Vec<String>,
-    pub default_quantity: Option<String>,
-    pub default_unit: Option<String>,
+    pub default_portion: Option<DefaultPortion>,
     pub barcode: Option<String>,
     pub nutrients: Vec<DraftNutrient>,
     pub servings: Vec<Serving>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct DraftWire {
+    name: String,
+    brand: Option<String>,
+    categories: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "amount::wire::deserialize_option",
+        serialize_with = "amount::wire::serialize_option"
+    )]
+    default_quantity: Option<Decimal>,
+    #[serde(default)]
+    default_unit: Option<String>,
+    barcode: Option<String>,
+    nutrients: Vec<DraftNutrient>,
+    servings: Vec<Serving>,
+}
+
+impl From<DraftWire> for Draft {
+    fn from(wire: DraftWire) -> Self {
+        Self {
+            name: wire.name,
+            brand: wire.brand,
+            categories: wire.categories,
+            default_portion: wire
+                .default_quantity
+                .zip(wire.default_unit)
+                .map(|(amount, unit)| DefaultPortion::new(amount, unit)),
+            barcode: wire.barcode,
+            nutrients: wire.nutrients,
+            servings: wire.servings,
+        }
+    }
+}
+
+impl From<Draft> for DraftWire {
+    fn from(draft: Draft) -> Self {
+        let (default_quantity, default_unit) = match draft.default_portion {
+            Some(portion) => (Some(portion.amount), Some(portion.unit)),
+            None => (None, None),
+        };
+        Self {
+            name: draft.name,
+            brand: draft.brand,
+            categories: draft.categories,
+            default_quantity,
+            default_unit,
+            barcode: draft.barcode,
+            nutrients: draft.nutrients,
+            servings: draft.servings,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DraftNutrient {
     pub code: String,
-    pub amount_per_100g: String,
+    #[serde(with = "amount::wire")]
+    pub amount_per_100g: Decimal,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -314,22 +369,18 @@ pub fn shown(raw: &str) -> String {
 
 impl Draft {
     pub fn portion(&self) -> Option<String> {
-        Some(format!(
-            "{} {}",
-            shown(self.default_quantity.as_ref()?),
-            self.default_unit.as_ref()?
-        ))
+        self.default_portion.as_ref().map(DefaultPortion::display)
     }
 
     fn per_100g(&self) -> Vec<Nutrient> {
-        let read = |n: &DraftNutrient| {
-            Some(Nutrient {
+        self.nutrients
+            .iter()
+            .map(|n| Nutrient {
                 code: n.code.clone(),
-                amount: amount::canonical(amount::parse(&n.amount_per_100g)?),
+                amount: amount::canonical_decimal(n.amount_per_100g),
                 unit: unit_of(&n.code),
             })
-        };
-        self.nutrients.iter().filter_map(read).collect()
+            .collect()
     }
 }
 
@@ -346,33 +397,33 @@ impl CardFood {
         &self.source.warnings
     }
 
-    /// `None` when a number the assistant wrote can't be read.
-    pub fn write(&self) -> Option<FoodWrite> {
+    pub fn write(&self) -> FoodWrite {
         let draft = &self.draft;
-        let nutrients = draft.nutrients.iter().map(|n| {
-            Some(FoodNutrientWrite {
-                code: n.code.clone(),
-                amount_per_100g: amount::parse(&n.amount_per_100g)?,
-            })
-        });
-        let servings = draft.servings.iter().map(|s| {
-            Some(ServingWrite {
-                unit: s.unit.clone(),
-                grams_per_unit: amount::parse(&s.grams_per_unit)?,
-            })
-        });
-        Some(FoodWrite {
+        FoodWrite {
             name: draft.name.clone(),
             brand: draft.brand.clone(),
             categories: draft.categories.clone(),
-            default_quantity: draft.default_quantity.clone(),
-            default_unit: draft.default_unit.clone(),
-            nutrients: nutrients.collect::<Option<_>>()?,
-            servings: servings.collect::<Option<_>>()?,
+            default_portion: draft.default_portion.clone(),
+            nutrients: draft
+                .nutrients
+                .iter()
+                .map(|n| FoodNutrientWrite {
+                    code: n.code.clone(),
+                    amount_per_100g: n.amount_per_100g,
+                })
+                .collect(),
+            servings: draft
+                .servings
+                .iter()
+                .map(|s| ServingWrite {
+                    unit: s.unit.clone(),
+                    grams_per_unit: s.grams_per_unit,
+                })
+                .collect(),
             source_url: self.source_url(),
             barcode: draft.barcode.clone(),
             expected_updated_at: self.edits.as_ref().map(|e| e.updated_at.clone()),
-        })
+        }
     }
 
     pub fn changes(&self) -> Vec<Change> {
@@ -402,7 +453,8 @@ impl CardLog {
                 .servings
                 .iter()
                 .find(|s| s.unit == self.quantity.unit)
-                .and_then(|s| amount::parse(&s.grams_per_unit))
+                .filter(|s| !s.grams_per_unit.is_sign_negative())
+                .map(|s| s.grams_per_unit)
         };
         let grams_per_unit = match self.quantity.unit.as_str() {
             "g" => Some(Decimal::ONE),
@@ -477,13 +529,13 @@ fn changes(before: &Draft, after: &Draft) -> Vec<Change> {
     let nutrients = |d: &Draft| {
         d.nutrients
             .iter()
-            .map(|n| (n.code.clone(), n.amount_per_100g.clone()))
+            .map(|n| (n.code.clone(), n.amount_per_100g.to_string()))
             .collect::<Vec<_>>()
     };
     let servings = |d: &Draft| {
         d.servings
             .iter()
-            .map(|s| (s.unit.clone(), s.grams_per_unit.clone()))
+            .map(|s| (s.unit.clone(), s.grams_per_unit.to_string()))
             .collect::<Vec<_>>()
     };
     let mut all = Vec::from(fields);
