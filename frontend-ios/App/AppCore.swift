@@ -44,7 +44,7 @@ final class AppCore {
             language: .english,
             clock: DeviceEffects.clock(),
             path: TabRoot.diary.path,
-            native: true,
+            shell: .ios,
             widget: keepsWidget,
         )))
     }

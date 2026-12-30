@@ -1,7 +1,7 @@
 use calco_core::{
     amount::{self, AmountError, MAX_QUANTITY},
     api::Api,
-    ctx::{Clock, Ctx},
+    ctx::{Clock, Ctx, Shell},
     date::{LocalDate, Month},
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
@@ -124,6 +124,7 @@ fn core_ctx() -> Ctx {
             country: None,
         },
         date("2026-10-27"),
+        Shell::Web,
     )
 }
 

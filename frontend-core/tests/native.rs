@@ -94,7 +94,7 @@ fn the_diary_follows_midnight_only_from_the_old_today() {
 #[test]
 fn signing_in_names_the_server() {
     let mut shell = Shell::cold();
-    shell.native = true;
+    shell.platform = PlatformShell::Ios;
     shell.start_at("", "/home");
     assert_eq!(
         (shell.path().as_str(), shell.waiting().len()),
@@ -115,7 +115,7 @@ fn signing_in_names_the_server() {
 #[test]
 fn an_unreachable_server_can_be_left_for_another() {
     let mut shell = Shell::cold();
-    shell.native = true;
+    shell.platform = PlatformShell::Ios;
     shell.start("/home");
     shell.drop_connection("GET /api/auth/session");
     assert!(shell.view().start_error.is_some());

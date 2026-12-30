@@ -107,7 +107,7 @@ impl Model {
             return Cmd::done();
         };
         self.form = form_of(&log);
-        let slot = log.meal_slot.filter(|_| !ctx.native);
+        let slot = log.meal_slot.filter(|_| !ctx.is_native());
         let request = log
             .item
             .item_ref()
@@ -151,7 +151,7 @@ impl Model {
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Saved(Ok(log)) => {
                 ctx.store.log_saved(&log);
-                if ctx.native {
+                if ctx.is_native() {
                     self.finish(ctx, log.log_date);
                 } else {
                     self.form = form_of(&log);
@@ -201,7 +201,7 @@ impl Model {
         let nutrients = log.and_then(|log| {
             let scaled = || nutrition::rescale(&log.quantity, &self.form.quantity, &log.nutrients);
             let current = || food_nutrients(product?, &self.form.quantity);
-            if ctx.native {
+            if ctx.is_native() {
                 // The snapshot is what was eaten, so a new amount scales it. Only a unit it can't
                 // convert needs the food's current nutrients.
                 scaled().or_else(current)

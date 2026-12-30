@@ -309,7 +309,7 @@ fn label_from_code(code: &str) -> String {
 
 /// The web shows the server's own names, in English whatever the language.
 pub fn name(ctx: &Ctx, code: &str, server_name: &str) -> String {
-    if ctx.native || server_name.is_empty() {
+    if ctx.is_native() || server_name.is_empty() {
         label(ctx.lang, code)
     } else {
         server_name.to_owned()

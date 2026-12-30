@@ -3,7 +3,7 @@ use crate::{
     amount::{self, AmountError, MAX_NUTRIENT, MAX_QUANTITY},
     api::{Cmd, Reply},
     cache::Load,
-    ctx::{Ctx, Problem, Status, after},
+    ctx::{Ctx, Problem, Shell, Status, after},
     date::LocalDate,
     form::{Choice, UnitView, amount_error, slot_choices, unit_choices},
     model::*,
@@ -223,8 +223,8 @@ type Checked<T> = Result<T, String>;
 
 impl Form {
     /// The web starts a new food with one empty row, and lets a food leave the core nutrients out.
-    fn new_food(native: bool) -> Self {
-        if native {
+    fn new_food(shell: Shell) -> Self {
+        if shell.is_native() {
             Self::blank()
         } else {
             Self {
@@ -241,7 +241,7 @@ impl Form {
         }
     }
 
-    fn of(food: &Product, native: bool) -> Self {
+    fn of(food: &Product, shell: Shell) -> Self {
         let row = |key: &str, amount: &str| Row {
             key: key.into(),
             amount: amount.into(),
@@ -252,7 +252,7 @@ impl Form {
             .iter()
             .map(|n| row(&n.code, &n.amount_per_100g))
             .collect();
-        if native {
+        if shell.is_native() {
             nutrients.extend(
                 CORE.into_iter()
                     .filter(|c| !food.nutrients.iter().any(|n| n.code == *c))
@@ -300,7 +300,7 @@ impl Form {
             .iter()
             .find(|code| !entered.iter().any(|r| r.key == **code))
         {
-            let message = if ctx.native {
+            let message = if ctx.is_native() {
                 "NutrientMissing"
             } else {
                 "FoodEditorErrorNutrientRequired"
@@ -364,7 +364,7 @@ impl Form {
     }
 
     fn food(&self, ctx: &Ctx, expected: Option<String>) -> Checked<FoodWrite> {
-        let (missing_name, required): (_, &[&str]) = if ctx.native {
+        let (missing_name, required): (_, &[&str]) = if ctx.is_native() {
             ("FoodEditorErrorFoodNameRequired", &CORE)
         } else {
             ("CustomFoodNameRequired", &[])
@@ -524,8 +524,8 @@ impl Model {
         }
     }
 
-    pub fn create(native: bool) -> Self {
-        Self::with(Mode::Create, Form::new_food(native), true)
+    pub fn create(shell: Shell) -> Self {
+        Self::with(Mode::Create, Form::new_food(shell), true)
     }
 
     pub fn edit(id: String) -> Self {
@@ -571,7 +571,7 @@ impl Model {
             ctx.need_food(id.clone());
             if let Some(food) = ctx.store.foods.get(id) {
                 *updated_at = food.updated_at.clone();
-                self.form = Form::of(food, ctx.native);
+                self.form = Form::of(food, ctx.shell);
                 self.loaded = true;
             }
         }
@@ -821,7 +821,7 @@ impl Model {
         };
         let mut catalog: Vec<&NutrientDef> =
             ctx.store.nutrients.get(&()).into_iter().flatten().collect();
-        if ctx.native {
+        if ctx.is_native() {
             catalog.sort_by_key(|d| nutrition::rank(&d.code));
         }
         let name = |code: &str| {
@@ -832,14 +832,14 @@ impl Model {
             let known = unit_choices(&units, "")
                 .into_iter()
                 .find(|u| u.code == code);
-            let label = known.filter(|_| !ctx.native).map(|u| u.label);
+            let label = known.filter(|_| !ctx.is_native()).map(|u| u.label);
             (code.clone(), label.unwrap_or(code))
         };
         let default_units = [
             ("".to_owned(), ctx.t("FoodEditorNoDefault")),
             (
                 "g".to_owned(),
-                if ctx.native {
+                if ctx.is_native() {
                     "g".to_owned()
                 } else {
                     ctx.t("FoodEditorGrams")

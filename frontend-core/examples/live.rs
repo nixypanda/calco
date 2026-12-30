@@ -3,7 +3,7 @@
 use calco_core::{
     CalCo, Effect, Event, Model,
     app::{PageEvent, PageView, Start},
-    ctx::Clock,
+    ctx::{Clock, Shell as PlatformShell},
     form::FormEvent,
     i18n::Language,
     model::{KeyScope, MealSlot},
@@ -174,7 +174,7 @@ fn main() {
         language: Language::English,
         clock,
         path: "/home".into(),
-        native: false,
+        shell: PlatformShell::Web,
         widget: false,
     }));
 

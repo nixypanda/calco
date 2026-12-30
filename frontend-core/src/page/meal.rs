@@ -128,7 +128,7 @@ impl Model {
         }
         self.started = true;
         // The web page only previews the recipe, per 100 g until the user asks for another amount.
-        if !ctx.native {
+        if !ctx.is_native() {
             return self.request_preview(ctx);
         }
         self.form.suggest(usual_portion(meal));
@@ -211,7 +211,7 @@ impl Model {
             Event::Logged(Ok(log)) => {
                 ctx.store.log_saved(&log);
                 // The library's page is about the recipe, not only the form over it.
-                if ctx.native && self.date.is_none() {
+                if ctx.is_native() && self.date.is_none() {
                     (self.form.busy, self.logged) = (false, true);
                     self.form.notes.clear();
                     return Cmd::done();

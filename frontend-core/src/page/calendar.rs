@@ -127,7 +127,7 @@ impl Model {
             .collect();
         let ready = loads.iter().filter(|l| matches!(l, Load::Ready(_))).count() as i32;
         // The web outlines the first months while they load.
-        let shown = if ctx.native { ready } else { ready.max(1) };
+        let shown = if ctx.is_native() { ready } else { ready.max(1) };
         let months = (0..shown * CALENDAR_CHUNK)
             .map(|back| self.month(ctx, self.newest.shift(-back), &days))
             .collect();

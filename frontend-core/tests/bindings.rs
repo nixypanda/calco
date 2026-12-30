@@ -1,3 +1,4 @@
+use calco_core::{Event, app::Start, ctx::Shell};
 use std::{collections::BTreeMap, fs, path::Path};
 
 /// The Swift generator has one flat namespace and silently keeps a single type per name.
@@ -35,6 +36,33 @@ fn every_type_a_shell_sees_has_its_own_name() {
     }
     names.retain(|_, count| *count > 1);
     assert!(names.is_empty(), "{names:?}");
+}
+
+/// The web shell sends `Shell` as the Rust variant name, as `elm_typegen` writes it.
+#[test]
+fn shell_crosses_the_json_bridge_by_variant_name() {
+    let event: Event = serde_json::from_value(serde_json::json!({
+        "Start": {
+            "api_base": "https://calco.test",
+            "language": "English",
+            "clock": {
+                "today": "2026-03-10",
+                "local_time": "12:30",
+                "timezone": "Asia/Kolkata",
+                "country": "IN",
+            },
+            "path": "/home",
+            "shell": "Web",
+            "widget": false,
+        }
+    }))
+    .expect("the web starts the core");
+    let Event::Start(Start { shell, .. }) = event else {
+        panic!("not a start event");
+    };
+    assert_eq!(shell, Shell::Web);
+    assert_eq!(serde_json::to_value(Shell::Web).unwrap(), "Web");
+    assert_eq!(serde_json::to_value(Shell::Ios).unwrap(), "Ios");
 }
 
 /// The Elm generator can't see serde's renames, so it lists the types that have them.

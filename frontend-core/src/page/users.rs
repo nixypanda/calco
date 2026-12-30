@@ -124,7 +124,7 @@ impl SignIn {
             submit: ctx.t(if self.busy { keys[2] } else { keys[1] }),
             busy: self.busy,
             error: self.error.clone(),
-            expired: self.expired && (self.error.is_none() || !ctx.native),
+            expired: self.expired && (self.error.is_none() || !ctx.is_native()),
         }
     }
 }
@@ -335,7 +335,7 @@ impl EditUser {
                         if action == Some(UserAction::ResetPassword) {
                             self.password.clear();
                         }
-                        if !ctx.native {
+                        if !ctx.is_native() {
                             ctx.go(Route::Admin);
                         }
                     }

@@ -103,6 +103,22 @@ pub struct Problem {
     pub pose: ErrorPose,
 }
 
+/// The platform shell running the app core.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum Shell {
+    Web,
+    Ios,
+}
+
+impl Shell {
+    /// Whether this is a native app shell rather than the web browser.
+    /// iOS is native today; a future Android shell is native too.
+    pub fn is_native(self) -> bool {
+        !matches!(self, Self::Web)
+    }
+}
+
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[repr(C)]
 pub enum Status {
@@ -122,7 +138,8 @@ pub struct Ctx {
     pub(crate) expired: bool,
     pub(crate) signed_in: Option<LoginSession>,
     pub(crate) requests: Vec<Cmd<StoreEvent>>,
-    pub(crate) native: bool,
+    /// The shell running this session. It decides what differs on native platforms.
+    pub(crate) shell: Shell,
     pub(crate) widget: Option<Widget>,
     pub(crate) close: bool,
     /// Said once, on the page a finished form returns to.
@@ -162,7 +179,7 @@ needs! {
 }
 
 impl Ctx {
-    pub fn new(api: Api, lang: Language, clock: Clock, today: LocalDate) -> Self {
+    pub fn new(api: Api, lang: Language, clock: Clock, today: LocalDate, shell: Shell) -> Self {
         Self {
             api,
             lang,
@@ -174,11 +191,16 @@ impl Ctx {
             expired: false,
             signed_in: None,
             requests: Vec::new(),
-            native: false,
+            shell,
             widget: None,
             close: false,
             notice: None,
         }
+    }
+
+    /// Whether this session runs in a native app shell rather than the browser.
+    pub fn is_native(&self) -> bool {
+        self.shell.is_native()
     }
 
     pub fn t(&self, key: &str) -> String {
@@ -200,7 +222,7 @@ impl Ctx {
 
     /// Closes a page that native shells push and the web keeps open.
     pub fn close(&mut self) {
-        self.close = self.native;
+        self.close = self.is_native();
     }
 
     pub fn timezone(&self) -> Option<String> {

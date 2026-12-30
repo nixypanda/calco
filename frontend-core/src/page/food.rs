@@ -121,7 +121,7 @@ impl Model {
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Logged(Ok(log)) => {
                 ctx.store.log_saved(&log);
-                ctx.replace(if ctx.native {
+                ctx.replace(if ctx.is_native() {
                     Route::Diary {
                         date: Some(log.log_date),
                         calendar: None,

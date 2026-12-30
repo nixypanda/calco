@@ -328,7 +328,7 @@ startCore({ onView: showView, shell })
                 language: coreLanguages[currentLanguage] ?? "English",
                 clock: readClock(),
                 path: currentPath(),
-                native: false,
+                shell: "Web",
                 widget: false,
             },
         });

@@ -2,7 +2,7 @@ use crate::{
     amount,
     api::{Cmd, Reply},
     cache::Load,
-    ctx::{Ctx, Problem, ShellOp, Status, after, shell},
+    ctx::{Ctx, Problem, Shell, ShellOp, Status, after, shell},
     date::LocalDate,
     form::history,
     item_view::{ResultView, result_view},
@@ -240,11 +240,15 @@ fn item_key(item: &LogItem) -> Option<String> {
 }
 
 impl Model {
-    pub fn new(date: Option<LocalDate>, slot: Option<MealSlot>, native: bool) -> Self {
+    pub fn new(date: Option<LocalDate>, slot: Option<MealSlot>, shell: Shell) -> Self {
         Self {
             date,
             slot,
-            scope: if native { Scope::All } else { Scope::History },
+            scope: if shell.is_native() {
+                Scope::All
+            } else {
+                Scope::History
+            },
             search: SearchBox::default(),
             results: Results::Idle,
             barcode: String::new(),

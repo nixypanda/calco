@@ -245,7 +245,7 @@ impl Model {
 
     pub fn sync(&mut self, ctx: &mut Ctx) -> Cmd<Event> {
         ctx.need_prefs(());
-        if ctx.native {
+        if ctx.is_native() {
             // Another device may have logged since this day was last on screen.
             if !std::mem::replace(&mut self.revisited, true) {
                 ctx.store.days.invalidate(|d| *d == self.date);
@@ -460,7 +460,7 @@ impl Model {
                 .prefs
                 .get(&())
                 .map(|p| p.enabled_meal_slots.as_slice())
-                .unwrap_or(if ctx.native { &MealSlot::ALL } else { &[] })
+                .unwrap_or(if ctx.is_native() { &MealSlot::ALL } else { &[] })
                 .iter()
                 .map(|slot| SlotChoice {
                     slot: *slot,
@@ -478,7 +478,7 @@ impl Model {
         let goal = ctx.store.goals.load(&date);
         let status = match (&logs, &goal) {
             (Load::Ready(_), Load::Ready(_)) => match ctx.status(&ctx.store.prefs.load(&())) {
-                Status::Failed(_) if !ctx.native => Status::Ready,
+                Status::Failed(_) if !ctx.is_native() => Status::Ready,
                 status => status,
             },
             (Load::Failed(e), _) | (_, Load::Failed(e)) => Status::Failed(ctx.problem(e)),

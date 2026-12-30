@@ -18,8 +18,9 @@ SwiftUI or Elm page --PageEvent--> app.rs --> page/*.rs --> store.rs (server dat
   `scanner.rs`. Pages don't import each other.
 - `store.rs`, `cache.rs`: what the server owns. A page asks for data in `sync`;
   only pages on screen load.
-- `ctx.rs`: the session, clock and language, and `ShellOp`, the device work a
-  shell does (camera, photos, clipboard, widget, scrolling).
+- `ctx.rs`: the session, shell identity (`Shell`), clock and language, and
+  `ShellOp`, the device work a shell does (camera, photos, clipboard, widget,
+  scrolling).
 - `ffi.rs`, `web.rs`: the C and the JavaScript interface. `src/bin`: the Swift and
   Elm type generators.
 
@@ -30,8 +31,9 @@ SwiftUI or Elm page --PageEvent--> app.rs --> page/*.rs --> store.rs (server dat
   the rest without a warning; `tests/bindings.rs` checks this.
 - SwiftUI fields can write their text back on losing focus, so an event that
   repeats the current value must change nothing.
-- `ctx.native` marks what differs on iOS, such as tabs that keep their place, a day
-  being read again on every visit, and where a saved form leads.
+- `Ctx::is_native()` (from its typed `Shell`) marks what differs on native
+  shells such as iOS, including tabs that keep their place, a day being read
+  again on every visit, and where a saved form leads.
 - The Elm generator can't see serde's renames: list a renamed enum in its
   `SNAKE_CASE`.
 - Keep `wasm-bindgen` in `Cargo.toml` and `wasm-bindgen-cli` in `flake.nix` at the

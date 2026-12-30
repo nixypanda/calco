@@ -1,5 +1,6 @@
 //! A shell without a device: it records what the core asks for and answers as the test says.
 #![allow(dead_code)]
+pub use calco_core::ctx::Shell as PlatformShell;
 use calco_core::{
     CalCo, Effect, Event, Model, ViewModel,
     app::{PageEvent, PageView, Start},
@@ -25,7 +26,7 @@ pub struct Shell {
     asked: Vec<Request<ShellOp>>,
     pub told: Vec<ShellOp>,
     server: Vec<(String, Value)>,
-    pub native: bool,
+    pub platform: PlatformShell,
 }
 
 pub fn clock(today: &str) -> Clock {
@@ -71,7 +72,7 @@ impl Shell {
     /// An iOS app: it never asks about first-time setup.
     pub fn open_native(path: &str, setup: impl FnOnce(&mut Self)) -> Self {
         Self::open_with(path, |shell| {
-            shell.native = true;
+            shell.platform = PlatformShell::Ios;
             shell
                 .server
                 .retain(|(route, _)| !route.contains("bootstrap"));
@@ -88,7 +89,7 @@ impl Shell {
             asked: Vec::new(),
             told: Vec::new(),
             server: Vec::new(),
-            native: false,
+            platform: PlatformShell::Web,
         }
     }
 
@@ -102,8 +103,8 @@ impl Shell {
             language: Language::English,
             clock: clock(TODAY),
             path: path.into(),
-            native: self.native,
-            widget: self.native,
+            shell: self.platform,
+            widget: self.platform.is_native(),
         }));
     }
 

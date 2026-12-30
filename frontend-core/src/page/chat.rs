@@ -933,7 +933,7 @@ impl Model {
         let total = Totals::of(logs.iter().map(|(_, l)| l.nutrients.as_slice()));
         CardView {
             groups,
-            total_kcal: (logs.len() > usize::from(ctx.native)).then(|| kcal(ctx, &total)),
+            total_kcal: (logs.len() > usize::from(ctx.is_native())).then(|| kcal(ctx, &total)),
             saved_count: ctx.tf(
                 "ChatSavedCount",
                 &[&saved.to_string(), &self.card.len().to_string()],

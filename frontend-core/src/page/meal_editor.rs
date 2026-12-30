@@ -197,8 +197,8 @@ impl Model {
             need(ctx, id);
             if let (Load::Ready(meal), _) = find(ctx, id) {
                 let meal = meal.clone();
-                let preview =
-                    (!ctx.native).then(|| ctx.api.meal_nutrients(id, "100", "g", Event::Previewed));
+                let preview = (!ctx.is_native())
+                    .then(|| ctx.api.meal_nutrients(id, "100", "g", Event::Previewed));
                 self.fill(meal);
                 return preview.unwrap_or_else(Cmd::done);
             }
@@ -268,7 +268,7 @@ impl Model {
                 let Some(row) = self.row(key) else {
                     return Cmd::done();
                 };
-                if !ctx.native {
+                if !ctx.is_native() {
                     // One field shows the picked food and searches for another.
                     row.item = None;
                 }
@@ -453,7 +453,7 @@ impl Model {
                 .iter()
                 .map(|row| self.row_view(ctx, row, &units))
                 .collect(),
-            nutrition_loading: !ctx.native && self.id.is_some() && self.preview.is_none(),
+            nutrition_loading: !ctx.is_native() && self.id.is_some() && self.preview.is_none(),
             nutrition_error: match &self.preview {
                 Some(Err(message)) => Some(message.clone()),
                 _ => None,
@@ -461,7 +461,7 @@ impl Model {
             nutrition: self
                 .id
                 .as_ref()
-                .filter(|_| ctx.native && self.loaded && !self.dirty)
+                .filter(|_| ctx.is_native() && self.loaded && !self.dirty)
                 .and_then(|id| match find(ctx, id).0 {
                     Load::Ready(meal) => meal.nutrition_summary.as_ref(),
                     _ => None,

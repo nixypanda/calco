@@ -162,7 +162,7 @@ impl Model {
             Event::Saved(Ok(goal)) => {
                 ctx.store.goal_saved(goal);
                 (self.busy, self.edited) = (false, false);
-                if ctx.native {
+                if ctx.is_native() {
                     ctx.notice = Some(ctx.t("DiarySettingsSaved"));
                     ctx.replace(Route::Diary {
                         date: Some(self.date),

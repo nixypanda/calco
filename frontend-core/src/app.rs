@@ -1,7 +1,7 @@
 use crate::{
     Effect,
     api::{Api, Cmd, Reply},
-    ctx::{Clock, Ctx, Session, ShellOp, shell},
+    ctx::{Clock, Ctx, Session, Shell, ShellOp, shell},
     date::LocalDate,
     i18n::Language,
     model::{BootstrapStatus, LoginSession, Role},
@@ -43,9 +43,10 @@ pub struct Start {
     pub language: Language,
     pub clock: Clock,
     pub path: String,
-    /// The shell has native tabs: each keeps its own stack, and a finished form goes back to where
-    /// it was opened. It also chooses its server when signing in, and never sets one up.
-    pub native: bool,
+    /// The shell running the app. A native shell has tabs that keep their own stack, and a
+    /// finished form goes back to where it was opened. It also chooses its server when signing
+    /// in, and never sets one up.
+    pub shell: Shell,
     /// Keep today's totals in the home-screen widget.
     pub widget: bool,
 }
@@ -225,7 +226,7 @@ impl Page {
             Route::AdminCreateUser => Self::CreateUser(Default::default()),
             Route::AdminEditUser(id) => Self::EditUser(users::EditUser::new(id)),
             Route::Diary { date, calendar } => Self::Diary(diary::Model::new(past(date), calendar)),
-            Route::Calendar(month) if ctx.native => {
+            Route::Calendar(month) if ctx.is_native() => {
                 Self::Calendar(calendar::Model::reaching(month, today))
             }
             Route::Calendar(month) => Self::Calendar(calendar::Model::new(month, today)),
@@ -245,16 +246,14 @@ impl Page {
                 date.unwrap_or(today),
                 slot,
                 barcode,
-                if ctx.native {
+                if ctx.is_native() {
                     Quantity::new("100", "g")
                 } else {
                     Quantity::new("1", "serving")
                 },
             )),
             Route::Chat => Self::Chat(Default::default()),
-            Route::Search { date, slot } => {
-                Self::Search(search::Model::new(date, slot, ctx.native))
-            }
+            Route::Search { date, slot } => Self::Search(search::Model::new(date, slot, ctx.shell)),
             Route::Food {
                 id,
                 date,
@@ -262,7 +261,7 @@ impl Page {
                 note,
             } => Self::Food(food::Model::new(id, date, slot, note)),
             Route::CustomFoods => Self::Library(library::List::new(library::Kind::Foods)),
-            Route::CustomFoodCreate => Self::FoodEditor(food_editor::Model::create(ctx.native)),
+            Route::CustomFoodCreate => Self::FoodEditor(food_editor::Model::create(ctx.shell)),
             Route::CustomFoodEdit(id) => Self::FoodEditor(food_editor::Model::edit(id)),
             Route::CustomFood(id) => Self::CustomFood(library::Food::new(id)),
             Route::Meals => Self::Library(library::List::new(library::Kind::Meals)),
@@ -393,7 +392,7 @@ impl Model {
         if let Some(ctx) = &mut self.ctx {
             ctx.session = session;
             ctx.store = Store {
-                rereads_days: ctx.native,
+                rereads_days: ctx.is_native(),
                 ..Store::default()
             };
             ctx.expired = false;
@@ -409,7 +408,7 @@ impl Model {
             return Command::done();
         };
         let mut commands: Vec<Cmd<Event>> = Vec::new();
-        let native = ctx.native;
+        let native = ctx.is_native();
         let go = ctx.go.take();
         if std::mem::take(&mut ctx.close) && self.panes.len() > 1 {
             self.panes.pop();
@@ -494,7 +493,7 @@ impl Model {
         if replace {
             self.panes.pop();
         }
-        if ctx.native {
+        if ctx.is_native() {
             return self.push(route);
         }
         if self
@@ -525,7 +524,7 @@ impl Model {
 
     /// Forms end at the diary. One opened from another native tab goes back there instead.
     fn returns_from(&self, route: &Route) -> bool {
-        self.ctx.as_ref().is_some_and(|c| c.native)
+        self.ctx.as_ref().is_some_and(|c| c.is_native())
             && self.panes.len() > 1
             && matches!(route, Route::Diary { .. })
             && !self.panes.iter().any(|p| matches!(p.page, Page::Diary(_)))
@@ -628,7 +627,11 @@ impl Model {
         let side = self.side();
         let last = self.panes.len().wrapping_sub(1);
         // A native split shows the tab's root beside whatever is open on it.
-        let root = self.ctx.as_ref().is_some_and(|c| c.native).then_some(0);
+        let root = self
+            .ctx
+            .as_ref()
+            .is_some_and(|c| c.is_native())
+            .then_some(0);
         let epoch = self.epoch;
         let Some(ctx) = &mut self.ctx else {
             return Command::done();
@@ -694,20 +697,20 @@ impl App for CalCo {
         let command = match event {
             Event::Start(start) => {
                 let known = Api::new(&start.api_base);
+                let native = start.shell.is_native();
                 // A native shell may not know its server yet; signing in names one.
-                let nowhere = start.native && known.is_none();
+                let nowhere = native && known.is_none();
                 let api = known.or_else(|| nowhere.then(Api::nowhere));
                 let (Some(api), Ok(today)) = (api, start.clock.today.parse()) else {
                     model.start_error = Some(crate::api::ApiError::BadUrl);
                     return render();
                 };
-                let mut ctx = Ctx::new(api, start.language, start.clock, today);
-                ctx.native = start.native;
-                ctx.store.rereads_days = start.native;
+                let mut ctx = Ctx::new(api, start.language, start.clock, today, start.shell);
+                ctx.store.rereads_days = native;
                 ctx.widget = start.widget.then(Default::default);
                 *model = Model {
                     ctx: Some(ctx),
-                    admin_exists: start.native.then_some(true),
+                    admin_exists: native.then_some(true),
                     route: Some(Route::parse(&start.path)),
                     epoch: model.epoch + 1,
                     next_pane: model.next_pane,
@@ -872,7 +875,7 @@ impl App for CalCo {
         ViewModel {
             loading: model.panes.is_empty() && model.start_error.is_none(),
             start_error: model.start_error.as_ref().map(|e| ctx.problem(e)),
-            tab: if ctx.native {
+            tab: if ctx.is_native() {
                 model.panes.first()
             } else {
                 model.panes.last()
