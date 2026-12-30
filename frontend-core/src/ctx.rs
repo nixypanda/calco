@@ -78,11 +78,26 @@ pub struct DeviceClock {
 }
 pub type Clock = DeviceClock;
 
+/// Why there is no signed-in session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignedOutReason {
+    /// The user signed out, or never had a session.
+    User,
+    /// A request failed because the session ended.
+    Expired,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Session {
     Loading,
     SignedIn(LoginSession),
-    SignedOut,
+    SignedOut(SignedOutReason),
+}
+
+impl Session {
+    pub fn is_expired(&self) -> bool {
+        matches!(self, Self::SignedOut(SignedOutReason::Expired))
+    }
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +142,14 @@ pub enum Status {
     Failed(Problem),
 }
 
+/// A navigation a page asked for. A page asks for at most one per event.
+pub(crate) enum Navigation {
+    Push(Route),
+    Replace(Route),
+    /// Closes a page that native shells push and the web keeps open.
+    Close,
+}
+
 pub struct Ctx {
     pub api: Api,
     pub lang: Language,
@@ -134,14 +157,12 @@ pub struct Ctx {
     pub clock: Clock,
     pub session: Session,
     pub store: Store,
-    pub(crate) go: Option<(Route, bool)>,
-    pub(crate) expired: bool,
+    pub(crate) navigation: Option<Navigation>,
     pub(crate) signed_in: Option<LoginSession>,
     pub(crate) requests: Vec<Cmd<StoreEvent>>,
     /// The shell running this session. It decides what differs on native platforms.
     pub(crate) shell: Shell,
     pub(crate) widget: Option<Widget>,
-    pub(crate) close: bool,
     /// Said once, on the page a finished form returns to.
     pub(crate) notice: Option<String>,
 }
@@ -187,13 +208,11 @@ impl Ctx {
             clock,
             session: Session::Loading,
             store: Store::default(),
-            go: None,
-            expired: false,
+            navigation: None,
             signed_in: None,
             requests: Vec::new(),
             shell,
             widget: None,
-            close: false,
             notice: None,
         }
     }
@@ -212,17 +231,23 @@ impl Ctx {
     }
 
     pub fn go(&mut self, route: Route) {
-        self.go = Some((route, false));
+        self.navigation = Some(Navigation::Push(route));
     }
 
     /// Leaves a finished form, so Back doesn't return to it.
     pub fn replace(&mut self, route: Route) {
-        self.go = Some((route, true));
+        self.navigation = Some(Navigation::Replace(route));
     }
 
     /// Closes a page that native shells push and the web keeps open.
     pub fn close(&mut self) {
-        self.close = self.is_native();
+        if self.is_native() {
+            self.navigation = Some(Navigation::Close);
+        }
+    }
+
+    pub(crate) fn take_navigation(&mut self) -> Option<Navigation> {
+        self.navigation.take()
     }
 
     pub fn timezone(&self) -> Option<String> {
@@ -231,7 +256,9 @@ impl Ctx {
 
     /// Every failed request passes through here, so an expired session ends in one place.
     pub fn failed(&mut self, error: ApiError) -> String {
-        self.expired |= error.is_unauthorized();
+        if error.is_unauthorized() && matches!(self.session, Session::SignedIn(_)) {
+            self.session = Session::SignedOut(SignedOutReason::Expired);
+        }
         error.text(self.lang)
     }
 

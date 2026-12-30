@@ -1,13 +1,13 @@
 use crate::{
     Effect,
-    api::{Api, Cmd, Reply},
-    ctx::{Clock, Ctx, Session, Shell, ShellOp, shell},
+    api::{Api, ApiError, Cmd, Reply},
+    ctx::{Clock, Ctx, Navigation, Session, Shell, ShellOp, SignedOutReason, shell},
     date::LocalDate,
     i18n::Language,
     model::{BootstrapStatus, LoginSession, Role},
     nutrition::Quantity,
     page::*,
-    route::{Access, Route, Tab, access},
+    route::{Access, AdminStatus, Route, Tab, access},
     store::{Store, StoreEvent},
 };
 use crux_core::{App, Command, render::render};
@@ -19,20 +19,58 @@ pub struct CalCo;
 
 #[derive(Default)]
 pub struct Model {
-    ctx: Option<Ctx>,
-    admin_exists: Option<bool>,
-    start_error: Option<crate::api::ApiError>,
-    route: Option<Route>,
-    panes: Vec<Pane>,
-    /// The stacks of native tabs that aren't on screen.
-    parked: Vec<Vec<Pane>>,
+    state: AppState,
     next_pane: u32,
     /// Counts sessions, so a reply meant for the previous user is dropped.
     epoch: u32,
 }
 
+#[derive(Default)]
+enum AppState {
+    #[default]
+    Starting,
+    StartFailed(ApiError),
+    Ready(ReadyModel),
+}
+
+impl AppState {
+    fn error(&self) -> Option<&ApiError> {
+        match self {
+            Self::Starting => None,
+            Self::StartFailed(error) => Some(error),
+            Self::Ready(ready) => ready.error.as_ref(),
+        }
+    }
+}
+
+struct ReadyModel {
+    ctx: Ctx,
+    admin: AdminStatus,
+    /// The last route shown, or the route to open when there are no panes.
+    /// When `panes` is non-empty it matches the last pane.
+    route: Route,
+    panes: Vec<Pane>,
+    /// The stacks of native tabs that aren't on screen.
+    parked: Vec<Vec<Pane>>,
+    /// A failure to start or sign out, shown over the current view.
+    error: Option<ApiError>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PaneId(u32);
+
+impl PaneId {
+    fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    fn raw(self) -> u32 {
+        self.0
+    }
+}
+
 struct Pane {
-    id: u32,
+    id: PaneId,
     route: Route,
     page: Page,
 }
@@ -188,6 +226,17 @@ macro_rules! pages {
             Blank(BlankPage),
             $($name($view),)+
         }
+
+        impl Page {
+            fn accepts(&self, event: &PageEvent) -> bool {
+                $(
+                    if matches!(self, Self::$name(_)) {
+                        return matches!(event, PageEvent::$name(_));
+                    }
+                )+
+                false
+            }
+        }
     };
 }
 
@@ -340,13 +389,16 @@ impl Page {
         Cmd::done()
     }
 
-    fn update(&mut self, event: PageEvent, ctx: &mut Ctx) -> Cmd<PageEvent> {
+    fn update(&mut self, event: PageEvent, ctx: &mut Ctx) -> Option<Cmd<PageEvent>> {
+        if !self.accepts(&event) {
+            return None;
+        }
         macro_rules! route {
             ($($name:ident),+; $($plain:pat => $act:expr),+) => {
                 match (self, event) {
-                    $((Self::$name(page), PageEvent::$name(event)) => page.update(event, ctx).map_event(PageEvent::$name),)+
-                    $($plain => { $act; Cmd::done() })+
-                    _ => Cmd::done(),
+                    $((Self::$name(page), PageEvent::$name(event)) => Some(page.update(event, ctx).map_event(PageEvent::$name)),)+
+                    $($plain => { $act; Some(Cmd::done()) })+
+                    _ => unreachable!("page accepted only its own event"),
                 }
             };
         }
@@ -376,87 +428,231 @@ impl Page {
     }
 }
 
-impl Model {
-    fn load_session(&mut self) -> Cmd<Event> {
-        let Some(ctx) = &self.ctx else {
-            return Command::done();
-        };
-        self.start_error = None;
-        match self.admin_exists {
-            Some(true) => ctx.api.session(Event::SessionLoaded),
-            _ => ctx.api.bootstrap_status(Event::Bootstrapped),
+impl Pane {
+    fn new(id: PaneId, route: Route, ctx: &Ctx) -> Self {
+        let page = Page::open(&route, ctx);
+        Self { id, route, page }
+    }
+
+    fn id(&self) -> PaneId {
+        self.id
+    }
+
+    fn route(&self) -> &Route {
+        &self.route
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.page.is_dirty()
+    }
+
+    fn leave(&mut self) -> bool {
+        self.page.leave()
+    }
+
+    /// Moves the page and its route together, so they cannot disagree.
+    fn retarget(&mut self, route: &Route, today: LocalDate) -> bool {
+        if self.page.retarget(route, today) {
+            self.route = route.clone();
+            true
+        } else {
+            false
         }
     }
 
-    fn sign_in(&mut self, session: Session) {
-        if let Some(ctx) = &mut self.ctx {
-            ctx.session = session;
-            ctx.store = Store {
-                rereads_days: ctx.is_native(),
-                ..Store::default()
-            };
-            ctx.expired = false;
+    fn sync(&mut self, ctx: &mut Ctx, epoch: u32) -> Cmd<Event> {
+        from_page(epoch, self.id, self.page.sync(ctx))
+    }
+
+    fn update(&mut self, event: PageEvent, ctx: &mut Ctx, epoch: u32) -> Option<Cmd<Event>> {
+        let command = self.page.update(event, ctx)?;
+        Some(from_page(epoch, self.id, command))
+    }
+
+    fn view(&self, ctx: &Ctx) -> PageView {
+        self.page.view(ctx)
+    }
+
+    fn is_diary(&self) -> bool {
+        matches!(self.page, Page::Diary(_))
+    }
+
+    fn expire_sign_in(&mut self) {
+        debug_assert!(matches!(self.page, Page::SignIn(_)));
+        self.page = Page::SignIn(users::SignIn::expired());
+    }
+
+    fn day_turned(&mut self, from: LocalDate, to: LocalDate) {
+        if let Page::Diary(diary) = &mut self.page {
+            diary.day_turned(from, to);
         }
+    }
+
+    fn retry_search(&mut self, ctx: &mut Ctx, epoch: u32) -> Option<Cmd<Event>> {
+        let Page::Search(search) = &mut self.page else {
+            return None;
+        };
+        Some(from_page(
+            epoch,
+            self.id,
+            search.retry(ctx).map_event(PageEvent::Search),
+        ))
+    }
+}
+
+impl ReadyModel {
+    fn new(ctx: Ctx, admin: AdminStatus, route: Route) -> Self {
+        debug_assert!(matches!(ctx.session, Session::Loading));
+        let admin = match admin {
+            AdminStatus::Absent => AdminStatus::Unknown,
+            other => other,
+        };
+        Self {
+            ctx,
+            admin,
+            route,
+            panes: Vec::new(),
+            parked: Vec::new(),
+            error: None,
+        }
+    }
+
+    fn load_session(&mut self) -> Cmd<Event> {
+        self.error = None;
+        match self.admin {
+            AdminStatus::Present => self.ctx.api.session(Event::SessionLoaded),
+            AdminStatus::Unknown | AdminStatus::Absent => {
+                self.ctx.api.bootstrap_status(Event::Bootstrapped)
+            }
+        }
+    }
+
+    fn session_admin_consistent(&self) -> bool {
+        match (&self.ctx.session, self.admin) {
+            (Session::Loading, AdminStatus::Unknown | AdminStatus::Present) => true,
+            (Session::SignedOut(_), AdminStatus::Absent | AdminStatus::Present) => true,
+            (Session::SignedIn(_), AdminStatus::Present) => true,
+            _ => false,
+        }
+    }
+
+    fn reset_session(&mut self, session: Session) {
+        self.ctx.session = session;
+        self.ctx.store = Store::default();
         self.panes.clear();
         self.parked.clear();
-        self.epoch += 1;
+    }
+
+    /// Replaces the session, keeping the admin status compatible with it.
+    fn apply_session(&mut self, session: Session) {
+        match &session {
+            Session::Loading => {
+                if self.admin == AdminStatus::Absent {
+                    self.admin = AdminStatus::Unknown;
+                }
+            }
+            Session::SignedIn(_) => self.admin = AdminStatus::Present,
+            Session::SignedOut(_) => {
+                if self.admin == AdminStatus::Unknown {
+                    self.admin = AdminStatus::Present;
+                }
+            }
+        }
+        self.reset_session(session);
+        debug_assert!(self.session_admin_consistent());
+    }
+
+    fn apply_bootstrap(&mut self, admin_exists: bool) {
+        if admin_exists {
+            self.admin = AdminStatus::Present;
+        } else {
+            self.admin = AdminStatus::Absent;
+            self.reset_session(Session::SignedOut(SignedOutReason::User));
+        }
+        debug_assert!(self.session_admin_consistent());
+    }
+
+    fn sign_in(&mut self, session: Session, epoch: &mut u32) {
+        self.apply_session(session);
+        *epoch += 1;
+    }
+
+    fn route_to_panes(&mut self) {
+        if let Some(last) = self.panes.last() {
+            self.route = last.route().clone();
+        }
+    }
+
+    fn push(&mut self, route: Route, next_pane: &mut u32) {
+        *next_pane += 1;
+        let id = PaneId::new(*next_pane);
+        let pane = Pane::new(id, route.clone(), &self.ctx);
+        self.panes.push(pane);
+        self.route = route;
     }
 
     /// Applies what a page or a reply asked for: a sign-in, an expired session or a new address.
-    fn settle(&mut self) -> Cmd<Event> {
-        let Some(ctx) = &mut self.ctx else {
-            return Command::done();
-        };
+    fn settle(&mut self, next_pane: &mut u32, epoch: &mut u32) -> Cmd<Event> {
         let mut commands: Vec<Cmd<Event>> = Vec::new();
-        let native = ctx.is_native();
-        let go = ctx.go.take();
-        if std::mem::take(&mut ctx.close) && self.panes.len() > 1 {
+        let native = self.ctx.is_native();
+        let navigation = self.ctx.take_navigation();
+        if matches!(navigation, Some(Navigation::Close)) && self.panes.len() > 1 {
             self.panes.pop();
+            self.route_to_panes();
         }
-        if let Some(login) = ctx.signed_in.take() {
-            self.admin_exists = Some(true);
-            self.sign_in(Session::SignedIn(login));
-        } else if ctx.expired && matches!(ctx.session, Session::SignedIn(_)) {
-            self.sign_in(Session::SignedOut);
+        if let Some(login) = self.ctx.signed_in.take() {
+            self.sign_in(Session::SignedIn(login), epoch);
+        } else if self.ctx.session.is_expired() {
+            self.sign_in(Session::SignedOut(SignedOutReason::User), epoch);
             commands.push(shell(ShellOp::Navigate {
                 path: Route::Login.path(),
                 replace: true,
             }));
-            commands.push(self.resolve(Route::Login, true));
+            commands.push(self.resolve(Route::Login, true, next_pane));
             if let Some(pane) = self.panes.last_mut() {
-                pane.page = Page::SignIn(users::SignIn::expired());
+                pane.expire_sign_in();
             }
         }
+        let go = match navigation {
+            Some(Navigation::Push(route)) => Some((route, false)),
+            Some(Navigation::Replace(route)) => Some((route, true)),
+            Some(Navigation::Close) | None => None,
+        };
         if let Some((route, replace)) = go.filter(|_| commands.is_empty()) {
             if replace && self.returns_from(&route) {
                 self.panes.pop();
+                self.route_to_panes();
             } else {
                 commands.push(shell(ShellOp::Navigate {
                     path: route.path(),
                     // In a browser, Back returns to the form that was saved.
                     replace: replace && native,
                 }));
-                commands.push(self.resolve(route, replace));
+                commands.push(self.resolve(route, replace, next_pane));
             }
         } else if self.panes.is_empty() {
-            let route = self.route.clone().unwrap_or(Route::Root);
-            commands.push(self.resolve(route, true));
+            let route = self.route.clone();
+            commands.push(self.resolve(route, true, next_pane));
         }
-        commands.push(self.sync());
+        commands.push(self.sync(*epoch));
         Command::all(commands)
     }
 
-    fn resolve(&mut self, route: Route, replace: bool) -> Cmd<Event> {
-        self.route = Some(route.clone());
-        let Some(ctx) = &self.ctx else {
-            return Command::done();
-        };
-        match access(&ctx.session, self.admin_exists, &route) {
-            Access::Hold => Command::done(),
+    fn resolve(&mut self, route: Route, replace: bool, next_pane: &mut u32) -> Cmd<Event> {
+        match access(&self.ctx.session, self.admin, &route) {
+            Access::Hold => {
+                if self.panes.is_empty() {
+                    self.route = route;
+                }
+                Command::done()
+            }
             Access::Render => {
-                let leaving = self.panes.last_mut().filter(|p| p.route != route);
-                let scanning = leaving.is_some_and(|p| p.page.leave());
-                self.show(route, replace);
+                let scanning = self
+                    .panes
+                    .last_mut()
+                    .filter(|pane| pane.route() != &route)
+                    .is_some_and(Pane::leave);
+                self.show(route, replace, next_pane);
                 if scanning {
                     shell(ShellOp::StopScanner)
                 } else {
@@ -468,83 +664,70 @@ impl Model {
                     path: to.path(),
                     replace: true,
                 });
-                navigate.and(self.resolve(to, true))
+                navigate.and(self.resolve(to, true, next_pane))
             }
         }
     }
 
     /// Going to a page that is already open returns to it, so Back finds it as it was left.
-    fn show(&mut self, route: Route, replace: bool) {
-        let Some(ctx) = &self.ctx else { return };
-        let today = ctx.today;
-        if let Some(index) = self.panes.iter().position(|p| p.route == route) {
+    fn show(&mut self, route: Route, replace: bool, next_pane: &mut u32) {
+        let today = self.ctx.today;
+        if let Some(index) = self.panes.iter().position(|pane| pane.route() == &route) {
             self.panes.truncate(index + 1);
+            self.route = route;
             return;
         }
         if let Some(index) = self
             .panes
             .iter_mut()
-            .rposition(|p| p.page.retarget(&route, today))
+            .rposition(|pane| pane.retarget(&route, today))
         {
             self.panes.truncate(index + 1);
-            self.panes[index].route = route;
+            self.route = route;
             return;
         }
         if replace {
             self.panes.pop();
         }
-        if ctx.is_native() {
-            return self.push(route);
+        if self.ctx.is_native() {
+            self.push(route, next_pane);
+            return;
         }
         if self
             .panes
             .last()
-            .is_some_and(|p| p.route.tab() != route.tab() || route.is_root())
+            .is_some_and(|pane| pane.route().tab() != route.tab() || route.is_root())
         {
             self.panes.clear();
         }
-        let kept = self.panes.first().is_some_and(|p| p.route.stays_beside());
+        let kept = self
+            .panes
+            .first()
+            .is_some_and(|pane| pane.route().stays_beside());
         if let Some(context) = route.context().filter(|_| !kept) {
-            self.push(context);
+            self.push(context, next_pane);
         }
-        self.push(route);
-    }
-
-    fn push(&mut self, route: Route) {
-        if let Some(ctx) = &self.ctx {
-            self.next_pane += 1;
-            let page = Page::open(&route, ctx);
-            self.panes.push(Pane {
-                id: self.next_pane,
-                route,
-                page,
-            });
-        }
+        self.push(route, next_pane);
     }
 
     /// Forms end at the diary. One opened from another native tab goes back there instead.
     fn returns_from(&self, route: &Route) -> bool {
-        self.ctx.as_ref().is_some_and(|c| c.is_native())
+        self.ctx.is_native()
             && self.panes.len() > 1
             && matches!(route, Route::Diary { .. })
-            && !self.panes.iter().any(|p| matches!(p.page, Page::Diary(_)))
+            && !self.panes.iter().any(Pane::is_diary)
     }
 
     fn select(&mut self, route: Route) -> Cmd<Event> {
         let is_root = |panes: &Vec<Pane>| {
-            panes
-                .first()
-                .is_some_and(|p| std::mem::discriminant(&p.route) == std::mem::discriminant(&route))
+            panes.first().is_some_and(|pane| {
+                std::mem::discriminant(pane.route()) == std::mem::discriminant(&route)
+            })
         };
-        if is_root(&self.panes)
-            || !matches!(
-                self.ctx.as_ref().map(|c| &c.session),
-                Some(Session::SignedIn(_))
-            )
-        {
+        if is_root(&self.panes) || !matches!(self.ctx.session, Session::SignedIn(_)) {
             return Command::done();
         }
-        let scanning = self.panes.last_mut().is_some_and(|p| p.page.leave());
+        let scanning = self.panes.last_mut().is_some_and(Pane::leave);
         let next = self
             .parked
             .iter()
@@ -554,7 +737,7 @@ impl Model {
         if !departed.is_empty() {
             self.parked.push(departed);
         }
-        self.route = Some(route);
+        self.route = self.panes.last().map_or(route, |pane| pane.route().clone());
         if scanning {
             shell(ShellOp::StopScanner)
         } else {
@@ -562,13 +745,14 @@ impl Model {
         }
     }
 
-    fn back(&mut self, id: u32) -> Cmd<Event> {
-        let Some(index) = self.panes.iter().position(|p| p.id == id) else {
+    fn back(&mut self, id: PaneId) -> Cmd<Event> {
+        let Some(index) = self.panes.iter().position(|pane| pane.id() == id) else {
             return Command::done();
         };
         let scanning =
-            index + 1 < self.panes.len() && self.panes.last_mut().is_some_and(|p| p.page.leave());
+            index + 1 < self.panes.len() && self.panes.last_mut().is_some_and(Pane::leave);
         self.panes.truncate(index + 1);
+        self.route_to_panes();
         if scanning {
             shell(ShellOp::StopScanner)
         } else {
@@ -583,9 +767,7 @@ impl Model {
             .iter_mut()
             .chain(self.parked.iter_mut().flatten())
         {
-            if let Page::Diary(diary) = &mut pane.page {
-                diary.day_turned(from, to);
-            }
+            pane.day_turned(from, to);
         }
     }
 
@@ -593,7 +775,7 @@ impl Model {
         let ([first, ..], last) = (self.panes.split_last()?.1, self.panes.last()?) else {
             return None;
         };
-        (last.route.is_detail() && first.route.stays_beside()).then_some(0)
+        (last.route().is_detail() && first.route().stays_beside()).then_some(0)
     }
 
     fn pane_role(&self, index: usize, side: Option<usize>) -> PaneRole {
@@ -606,7 +788,7 @@ impl Model {
         }
         let detail = self.panes.get(index).is_some_and(|pane| {
             matches!(
-                pane.route,
+                pane.route(),
                 Route::Food { .. }
                     | Route::LogEntry { .. }
                     | Route::Meal { .. }
@@ -623,23 +805,16 @@ impl Model {
     }
 
     /// Loads what the pages on screen lack. Pages underneath catch up when they return.
-    fn sync(&mut self) -> Cmd<Event> {
+    fn sync(&mut self, epoch: u32) -> Cmd<Event> {
         let side = self.side();
         let last = self.panes.len().wrapping_sub(1);
         // A native split shows the tab's root beside whatever is open on it.
-        let root = self
-            .ctx
-            .as_ref()
-            .is_some_and(|c| c.is_native())
-            .then_some(0);
-        let epoch = self.epoch;
-        let Some(ctx) = &mut self.ctx else {
-            return Command::done();
-        };
+        let root = self.ctx.is_native().then_some(0);
+        let Self { ctx, panes, .. } = self;
         let mut commands: Vec<Cmd<Event>> = Vec::new();
-        for (index, pane) in self.panes.iter_mut().enumerate() {
+        for (index, pane) in panes.iter_mut().enumerate() {
             if index == last || Some(index) == side || Some(index) == root {
-                commands.push(from_page(epoch, pane.id, pane.page.sync(ctx)));
+                commands.push(pane.sync(ctx, epoch));
             }
         }
         commands.push(ctx.widget());
@@ -651,28 +826,156 @@ impl Model {
         Command::all(commands)
     }
 
-    fn page(&mut self, id: u32, event: PageEvent) -> Option<Cmd<Event>> {
-        let epoch = self.epoch;
-        let ctx = self.ctx.as_mut()?;
-        if let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) {
-            return Some(from_page(epoch, id, pane.page.update(event, ctx)));
+    fn retry(&mut self, epoch: u32) -> Cmd<Event> {
+        let Self { ctx, panes, .. } = self;
+        ctx.store.clear_failed();
+        panes
+            .last_mut()
+            .and_then(|pane| pane.retry_search(ctx, epoch))
+            .unwrap_or_else(Command::done)
+    }
+
+    fn page(&mut self, id: PaneId, event: PageEvent, epoch: u32) -> Option<Cmd<Event>> {
+        if let Some(index) = self.panes.iter().position(|pane| pane.id() == id) {
+            let Self { ctx, panes, .. } = self;
+            let command = panes[index]
+                .update(event, ctx, epoch)
+                .unwrap_or_else(Command::done);
+            return Some(command);
         }
-        let stack = self
+        let stack_index = self
             .parked
-            .iter_mut()
-            .find(|panes| panes.iter().any(|p| p.id == id))?;
-        let index = stack.iter().position(|p| p.id == id)?;
-        let command = from_page(epoch, id, stack[index].page.update(event, ctx));
+            .iter()
+            .position(|stack| stack.iter().any(|pane| pane.id() == id))?;
+        let index = self.parked[stack_index]
+            .iter()
+            .position(|pane| pane.id() == id)?;
+        let Self { ctx, parked, .. } = self;
+        let stack = &mut parked[stack_index];
+        let Some(command) = stack[index].update(event, ctx, epoch) else {
+            return Some(Command::done());
+        };
         // It may close its own form, but never move the tab the user is on now.
-        let closes = std::mem::take(&mut ctx.close);
-        if (ctx.go.take().is_some_and(|(_, replace)| replace) || closes) && index > 0 {
+        let navigation = ctx.take_navigation();
+        let truncates = matches!(
+            navigation,
+            Some(Navigation::Replace(_)) | Some(Navigation::Close)
+        );
+        if truncates && index > 0 {
             stack.truncate(index);
         }
         Some(command)
     }
 }
 
-fn from_page(epoch: u32, pane: u32, command: Cmd<PageEvent>) -> Cmd<Event> {
+impl Model {
+    fn ready_mut(&mut self) -> Option<&mut ReadyModel> {
+        match &mut self.state {
+            AppState::Ready(ready) => Some(ready),
+            _ => None,
+        }
+    }
+
+    fn load_session(&mut self) -> Cmd<Event> {
+        self.ready_mut()
+            .map_or_else(Command::done, ReadyModel::load_session)
+    }
+
+    fn sign_in(&mut self, session: Session) {
+        if let Some(ready) = self.ready_mut() {
+            ready.apply_session(session);
+        }
+        self.epoch += 1;
+    }
+
+    fn settle(&mut self) -> Cmd<Event> {
+        let Self {
+            state,
+            next_pane,
+            epoch,
+            ..
+        } = self;
+        let AppState::Ready(ready) = state else {
+            return Command::done();
+        };
+        ready.settle(next_pane, epoch)
+    }
+
+    fn resolve(&mut self, route: Route, replace: bool) -> Cmd<Event> {
+        let Self {
+            state, next_pane, ..
+        } = self;
+        let AppState::Ready(ready) = state else {
+            return Command::done();
+        };
+        ready.resolve(route, replace, next_pane)
+    }
+
+    fn select(&mut self, route: Route) -> Cmd<Event> {
+        match &mut self.state {
+            AppState::Ready(ready) => ready.select(route),
+            _ => Command::done(),
+        }
+    }
+
+    fn back(&mut self, id: PaneId) -> Cmd<Event> {
+        match &mut self.state {
+            AppState::Ready(ready) => ready.back(id),
+            _ => Command::done(),
+        }
+    }
+
+    fn clock_changed(&mut self, clock: Clock) {
+        if let Ok(today) = clock.today.parse()
+            && let Some(ready) = self.ready_mut()
+        {
+            let before = std::mem::replace(&mut ready.ctx.today, today);
+            ready.ctx.clock = clock;
+            ready.day_turned(before, today);
+        }
+    }
+
+    fn retry(&mut self) -> Cmd<Event> {
+        let epoch = self.epoch;
+        match &mut self.state {
+            AppState::Ready(ready) => ready.retry(epoch),
+            _ => Command::done(),
+        }
+    }
+
+    fn page(&mut self, id: PaneId, event: PageEvent) -> Option<Cmd<Event>> {
+        let epoch = self.epoch;
+        match &mut self.state {
+            AppState::Ready(ready) => ready.page(id, event, epoch),
+            _ => None,
+        }
+    }
+
+    fn refresh_all(&mut self) {
+        if let Some(ready) = self.ready_mut() {
+            ready.ctx.store.refresh_all();
+        }
+    }
+
+    fn clear_error(&mut self) {
+        if let Some(ready) = self.ready_mut() {
+            ready.error = None;
+        } else if matches!(self.state, AppState::StartFailed(_)) {
+            self.state = AppState::Starting;
+        }
+    }
+
+    fn fail_start(&mut self, error: ApiError) {
+        if let Some(ready) = self.ready_mut() {
+            ready.error = Some(error);
+        } else {
+            self.state = AppState::StartFailed(error);
+        }
+    }
+}
+
+fn from_page(epoch: u32, pane: PaneId, command: Cmd<PageEvent>) -> Cmd<Event> {
+    let pane = pane.raw();
     command.map_event(move |event| Event::Answered { epoch, pane, event })
 }
 
@@ -683,16 +986,14 @@ impl App for CalCo {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        if let (
-            Some(ctx),
-            Event::Select(_)
-            | Event::OpenSettings(_)
-            | Event::Back(_)
-            | Event::Navigated(_)
-            | Event::Page { .. },
-        ) = (&mut model.ctx, &event)
+        if let Event::Select(_)
+        | Event::OpenSettings(_)
+        | Event::Back(_)
+        | Event::Navigated(_)
+        | Event::Page { .. } = &event
+            && let Some(ready) = model.ready_mut()
         {
-            ctx.notice = None;
+            ready.ctx.notice = None;
         }
         let command = match event {
             Event::Start(start) => {
@@ -702,40 +1003,42 @@ impl App for CalCo {
                 let nowhere = native && known.is_none();
                 let api = known.or_else(|| nowhere.then(Api::nowhere));
                 let (Some(api), Ok(today)) = (api, start.clock.today.parse()) else {
-                    model.start_error = Some(crate::api::ApiError::BadUrl);
+                    model.fail_start(ApiError::BadUrl);
                     return render();
                 };
                 let mut ctx = Ctx::new(api, start.language, start.clock, today, start.shell);
-                ctx.store.rereads_days = native;
                 ctx.widget = start.widget.then(Default::default);
-                *model = Model {
-                    ctx: Some(ctx),
-                    admin_exists: native.then_some(true),
-                    route: Some(Route::parse(&start.path)),
-                    epoch: model.epoch + 1,
-                    next_pane: model.next_pane,
-                    ..Model::default()
+                let route = Route::try_parse(&start.path).unwrap_or(Route::NotFound);
+                let admin = if native {
+                    AdminStatus::Present
+                } else {
+                    AdminStatus::Unknown
                 };
+                model.state = AppState::Ready(ReadyModel::new(ctx, admin, route));
+                model.epoch += 1;
                 if !nowhere {
                     return model.load_session().and(render());
                 }
-                model.sign_in(Session::SignedOut);
+                model.sign_in(Session::SignedOut(SignedOutReason::User));
                 Command::done()
             }
-            Event::Select(path) => model.select(Route::parse(&path)),
+            Event::Select(path) => model.select(Route::try_parse(&path).unwrap_or(Route::NotFound)),
             Event::OpenSettings(target) => model.resolve(target.route(), false),
-            Event::Back(pane) => model.back(pane),
+            Event::Back(pane) => model.back(PaneId::new(pane)),
             Event::ChangeServer => {
-                model.start_error = None;
-                model.sign_in(Session::SignedOut);
+                model.clear_error();
+                model.sign_in(Session::SignedOut(SignedOutReason::User));
                 Command::done()
             }
             Event::Bootstrapped(Ok(status)) => {
-                model.admin_exists = Some(status.admin_exists);
+                let Some(ready) = model.ready_mut() else {
+                    return Command::done();
+                };
+                ready.apply_bootstrap(status.admin_exists);
                 if status.admin_exists {
                     return model.load_session().and(render());
                 }
-                model.sign_in(Session::SignedOut);
+                model.epoch += 1;
                 Command::done()
             }
             Event::SessionLoaded(Ok(login)) => {
@@ -743,85 +1046,81 @@ impl App for CalCo {
                 Command::done()
             }
             Event::SessionLoaded(Err(error)) if error.is_unauthorized() => {
-                model.sign_in(Session::SignedOut);
+                model.sign_in(Session::SignedOut(SignedOutReason::User));
                 Command::done()
             }
             Event::Bootstrapped(Err(error)) | Event::SessionLoaded(Err(error)) => {
-                model.start_error = Some(error);
+                model.fail_start(error);
                 return render();
             }
-            Event::Navigated(path) => model.resolve(Route::parse(&path), false),
+            Event::Navigated(path) => {
+                model.resolve(Route::try_parse(&path).unwrap_or(Route::NotFound), false)
+            }
             Event::ClockChanged(clock) => {
-                if let (Some(ctx), Ok(today)) = (&mut model.ctx, clock.today.parse()) {
-                    let before = std::mem::replace(&mut ctx.today, today);
-                    ctx.clock = clock;
-                    model.day_turned(before, today);
-                }
+                model.clock_changed(clock);
                 Command::done()
             }
             Event::Foreground => {
-                model.ctx.iter_mut().for_each(|c| c.store.refresh_all());
+                model.refresh_all();
                 Command::done()
             }
-            Event::Retry if model.start_error.is_some() => {
-                return model.load_session().and(render());
-            }
             Event::Retry => {
-                let epoch = model.epoch;
-                let mut again = Command::done();
-                if let Some(ctx) = &mut model.ctx {
-                    ctx.store.clear_failed();
-                    if let Some(Pane {
-                        id,
-                        page: Page::Search(search),
-                        ..
-                    }) = model.panes.last_mut()
-                    {
-                        again =
-                            from_page(epoch, *id, search.retry(ctx).map_event(PageEvent::Search));
+                if model.state.error().is_some() {
+                    if matches!(&model.state, AppState::StartFailed(_)) {
+                        return render();
                     }
+                    return model.load_session().and(render());
                 }
-                again
+                model.retry()
             }
             Event::DismissError => {
-                model.start_error = None;
+                model.clear_error();
                 Command::done()
             }
             Event::SetLanguage(language) => {
-                model.ctx.iter_mut().for_each(|c| c.lang = language);
+                if let Some(ready) = model.ready_mut() {
+                    ready.ctx.lang = language;
+                }
                 shell(ShellOp::SetLanguage(language))
             }
-            Event::Logout => match &model.ctx {
-                Some(ctx) => ctx.api.logout(Event::LoggedOut),
-                None => Command::done(),
+            Event::Logout => match &mut model.state {
+                AppState::Ready(ready) => ready.ctx.api.logout(Event::LoggedOut),
+                _ => Command::done(),
             },
             Event::LoggedOut(Err(error)) if !error.is_unauthorized() => {
                 // Signing out here while the cookie still works would only look signed out.
-                model.start_error = Some(error);
+                model.fail_start(error);
                 return render();
             }
             Event::LoggedOut(_) => {
-                model.sign_in(Session::SignedOut);
-                model.ctx.iter_mut().for_each(|c| c.replace(Route::Login));
+                model.sign_in(Session::SignedOut(SignedOutReason::User));
+                if let Some(ready) = model.ready_mut() {
+                    ready.ctx.replace(Route::Login);
+                }
                 Command::done()
             }
-            Event::Page { pane, event } => model.page(pane, event).unwrap_or_else(Command::done),
+            Event::Page { pane, event } => model
+                .page(PaneId::new(pane), event)
+                .unwrap_or_else(Command::done),
             Event::Answered { epoch, .. } | Event::Stored(epoch, _) if epoch != model.epoch => {
                 return Command::done();
             }
-            Event::Answered { pane, event, .. } => match model.page(pane, event) {
-                Some(command) => command,
-                None => {
-                    // The page is gone, but its request may have changed something others show.
-                    model.ctx.iter_mut().for_each(|c| c.store.refresh_all());
-                    Command::done()
+            Event::Answered { pane, event, .. } => {
+                match model.page(PaneId::new(pane), event) {
+                    Some(command) => command,
+                    None => {
+                        // The page is gone, but its request may have changed something others
+                        // show.
+                        model.refresh_all();
+                        Command::done()
+                    }
                 }
-            },
+            }
             Event::Stored(_, event) => {
-                if let Some(ctx) = &mut model.ctx
-                    && let Some(error) = ctx.store.settle(event)
+                if let Some(ready) = model.ready_mut()
+                    && let Some(error) = ready.ctx.store.settle(event)
                 {
-                    ctx.failed(error);
+                    ready.ctx.failed(error);
                 }
                 Command::done()
             }
@@ -830,12 +1129,13 @@ impl App for CalCo {
     }
 
     fn view(&self, model: &Model) -> ViewModel {
-        let Some(ctx) = &model.ctx else {
+        let AppState::Ready(ready) = &model.state else {
             return ViewModel {
                 loading: true,
                 ..ViewModel::default()
             };
         };
+        let ctx = &ready.ctx;
         let login = if let Session::SignedIn(login) = &ctx.session {
             Some(login)
         } else {
@@ -871,35 +1171,35 @@ impl App for CalCo {
                 .as_ref()
                 .map_or_else(|| l.identity.username.clone(), |p| p.display_name.clone())
         };
-        let side = model.side();
+        let side = ready.side();
         ViewModel {
-            loading: model.panes.is_empty() && model.start_error.is_none(),
-            start_error: model.start_error.as_ref().map(|e| ctx.problem(e)),
+            loading: ready.panes.is_empty() && ready.error.is_none(),
+            start_error: ready.error.as_ref().map(|e| ctx.problem(e)),
             tab: if ctx.is_native() {
-                model.panes.first()
+                ready.panes.first()
             } else {
-                model.panes.last()
+                ready.panes.last()
             }
-            .map(|p| p.route.tab()),
+            .map(|pane| pane.route().tab()),
             tabs,
             user: login.map(name),
             username: login.map(|l| l.identity.username.clone()),
             unsupported: login.is_some_and(|l| l.identity.role == Role::Other),
             notice: ctx.notice.clone(),
-            panes: model
+            panes: ready
                 .panes
                 .iter()
                 .enumerate()
-                .map(|(index, p)| PaneView {
-                    id: p.id,
-                    path: p.route.path(),
-                    title: ctx.t(p.route.title_key()),
-                    dirty: p.page.is_dirty(),
-                    role: model.pane_role(index, side),
-                    page: p.page.view(ctx),
+                .map(|(index, pane)| PaneView {
+                    id: pane.id().raw(),
+                    path: pane.route().path(),
+                    title: ctx.t(pane.route().title_key()),
+                    dirty: pane.is_dirty(),
+                    role: ready.pane_role(index, side),
+                    page: pane.view(ctx),
                 })
                 .collect(),
-            side: side.map(|i| model.panes[i].id),
+            side: side.map(|i| ready.panes[i].id().raw()),
         }
     }
 }

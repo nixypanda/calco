@@ -617,7 +617,8 @@ impl Model {
             Event::Saved(reply) => return self.saved(reply, ctx),
             Event::Logged(reply) => match reply {
                 Ok(log) => {
-                    ctx.store.log_saved(&log);
+                    let native = ctx.is_native();
+                    ctx.store.log_saved(&log, native);
                     ctx.replace(Route::Diary {
                         date: Some(log.log_date),
                         calendar: None,

@@ -377,10 +377,13 @@ impl Model {
             Event::LatestCopied(reply) => {
                 self.copying = None;
                 match reply {
-                    Ok(created) => created
-                        .items
-                        .iter()
-                        .for_each(|log| ctx.store.log_saved(log)),
+                    Ok(created) => {
+                        let native = ctx.is_native();
+                        created
+                            .items
+                            .iter()
+                            .for_each(|log| ctx.store.log_saved(log, native));
+                    }
                     Err(error) => self.copy_error = Some(ctx.failed_create(error)),
                 }
             }
@@ -421,7 +424,10 @@ impl Model {
                 let id = LogId::from(id);
                 self.busy.retain(|(busy, _)| *busy != id);
                 match reply {
-                    Ok(log) => ctx.store.log_saved(&log),
+                    Ok(log) => {
+                        let native = ctx.is_native();
+                        ctx.store.log_saved(&log, native);
+                    }
                     Err(error) => self.row_failed(ctx, &id, error),
                 }
             }
@@ -430,7 +436,10 @@ impl Model {
                 self.busy.retain(|(busy, _)| *busy != id);
                 match reply {
                     Err(error) if error.status() != Some(404) => self.row_failed(ctx, &id, error),
-                    _ => ctx.store.log_deleted(&id, date),
+                    _ => {
+                        let native = ctx.is_native();
+                        ctx.store.log_deleted(&id, date, native);
+                    }
                 }
             }
         }

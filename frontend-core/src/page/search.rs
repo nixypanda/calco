@@ -458,7 +458,8 @@ impl Model {
                 let key = self.adding.take();
                 match reply {
                     Ok(log) => {
-                        ctx.store.log_saved(&log);
+                        let native = ctx.is_native();
+                        ctx.store.log_saved(&log, native);
                         self.added = key;
                         return after(ADDED_MS, || Event::AddedShown);
                     }

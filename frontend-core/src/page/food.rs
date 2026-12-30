@@ -120,8 +120,9 @@ impl Model {
             // The portion is only a suggestion, so a failure needs no message.
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Logged(Ok(log)) => {
-                ctx.store.log_saved(&log);
-                ctx.replace(if ctx.is_native() {
+                let native = ctx.is_native();
+                ctx.store.log_saved(&log, native);
+                ctx.replace(if native {
                     Route::Diary {
                         date: Some(log.log_date),
                         calendar: None,

@@ -432,3 +432,49 @@ fn a_failed_load_waits_for_retry_instead_of_looping() {
     shell.reply("GET /api/logs?log_date=2026-03-10", json!({ "items": [] }));
     assert!(day(&shell).summary.is_some());
 }
+
+#[test]
+fn a_mismatched_page_event_is_rejected() {
+    let mut shell = Shell::open("/home");
+    let before = shell.shown();
+    let pane = shell.view().panes[0].id;
+    shell.send(Event::Page {
+        pane,
+        event: PageEvent::Goals(goals::Event::Submit),
+    });
+    assert_eq!(shell.shown(), before);
+    assert_eq!(shell.path(), "/home");
+    assert!(shell.waiting().is_empty());
+}
+
+#[test]
+fn a_navigated_address_with_an_invalid_query_shows_not_found() {
+    let mut shell = Shell::open("/home");
+    shell.go("/home?date=tomorrow");
+    assert_eq!(shell.shown(), PageView::Blank(BlankPage::NotFound));
+    assert_eq!(shell.path(), "/");
+}
+
+#[test]
+fn a_start_failure_can_be_dismissed_back_to_loading() {
+    let mut shell = Shell::cold();
+    shell.start("/library");
+    shell.drop_connection("GET /api/auth/bootstrap/status");
+    assert!(shell.view().start_error.is_some());
+    assert!(!shell.view().loading);
+    shell.send(Event::DismissError);
+    assert_eq!(shell.view().start_error, None);
+    assert!(shell.view().loading);
+}
+
+#[test]
+fn dismissing_a_failed_sign_out_keeps_the_session_and_page() {
+    let mut shell = Shell::open("/settings");
+    shell.send(Event::Logout);
+    shell.drop_connection("POST /api/auth/logout");
+    assert!(shell.view().start_error.is_some());
+    shell.send(Event::DismissError);
+    assert_eq!(shell.view().start_error, None);
+    assert!(shell.view().user.is_some());
+    assert_eq!(shell.path(), "/settings");
+}

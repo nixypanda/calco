@@ -17,8 +17,6 @@ macro_rules! resources {
             $(pub $field: Cache<$key, $value>,)+
             /// For the diary to point out, once.
             pub just_saved: Option<(LogId, LocalDate)>,
-            /// Reads a day again after a change to it, as the iOS app always has.
-            pub rereads_days: bool,
         }
 
         #[derive(Clone, Debug)]
@@ -84,7 +82,8 @@ resources! {
 }
 
 impl Store {
-    pub fn log_saved(&mut self, log: &FoodLog) {
+    /// `rereads_days` reads a day again after a change to it, as the iOS app always has.
+    pub fn log_saved(&mut self, log: &FoodLog, rereads_days: bool) {
         for date in self.days.keys().copied().collect::<Vec<_>>() {
             if date == log.log_date {
                 self.days.patch(&date, |logs| {
@@ -100,16 +99,16 @@ impl Store {
         }
         self.logs.put(&log.id, log.clone());
         self.just_saved = Some((log.id.clone(), log.log_date));
-        self.day_changed(log.log_date);
+        self.day_changed(log.log_date, rereads_days);
     }
 
-    pub fn log_deleted(&mut self, id: &LogId, date: LocalDate) {
+    pub fn log_deleted(&mut self, id: &LogId, date: LocalDate, rereads_days: bool) {
         self.days.patch(&date, |logs| logs.retain(|l| l.id != *id));
         self.logs.remove(id);
-        self.day_changed(date);
+        self.day_changed(date, rereads_days);
     }
 
-    fn day_changed(&mut self, date: LocalDate) {
+    fn day_changed(&mut self, date: LocalDate, rereads_days: bool) {
         self.latest.invalidate(|_| true);
         self.recents.invalidate(|_| true);
         self.details.invalidate(|d| *d == date);
@@ -142,7 +141,7 @@ impl Store {
                 None => self.calendar.invalidate(|m| *m == chunk),
             }
         }
-        if self.rereads_days {
+        if rereads_days {
             self.days.invalidate(|d| *d == date);
         }
     }

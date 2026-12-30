@@ -450,8 +450,9 @@ impl Model {
                 return self.row_saved(ticket, saved, ctx);
             }
             Event::LogSaved(ticket, reply) => {
+                let native = ctx.is_native();
                 let saved = reply.map(|log| {
-                    ctx.store.log_saved(&log);
+                    ctx.store.log_saved(&log, native);
                     None
                 });
                 return self.row_saved(ticket, saved, ctx);

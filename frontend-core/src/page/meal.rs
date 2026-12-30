@@ -209,9 +209,10 @@ impl Model {
             }
             Event::Submit => {}
             Event::Logged(Ok(log)) => {
-                ctx.store.log_saved(&log);
+                let native = ctx.is_native();
+                ctx.store.log_saved(&log, native);
                 // The library's page is about the recipe, not only the form over it.
-                if ctx.is_native() && self.date.is_none() {
+                if native && self.date.is_none() {
                     (self.form.busy, self.logged) = (false, true);
                     self.form.notes.clear();
                     return Cmd::done();

@@ -65,7 +65,7 @@ impl Ctx {
         if self.widget.is_none() || self.session == Session::Loading {
             return Command::done();
         }
-        if self.session == Session::SignedOut {
+        if matches!(self.session, Session::SignedOut(_)) {
             return if matches!(self.widget, Some(Widget::Cleared)) {
                 Command::done()
             } else {

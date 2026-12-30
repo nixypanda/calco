@@ -164,7 +164,8 @@ impl List {
                 self.logging = None;
                 match reply {
                     Ok(log) => {
-                        ctx.store.log_saved(&log);
+                        let native = ctx.is_native();
+                        ctx.store.log_saved(&log, native);
                         self.logged = Some(id);
                     }
                     Err(error) => self.error = Some(ctx.failed_create(error)),

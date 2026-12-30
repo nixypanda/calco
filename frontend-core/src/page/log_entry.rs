@@ -150,8 +150,9 @@ impl Model {
             }
             Event::LastUsed(Err(error)) => drop(ctx.failed(error)),
             Event::Saved(Ok(log)) => {
-                ctx.store.log_saved(&log);
-                if ctx.is_native() {
+                let native = ctx.is_native();
+                ctx.store.log_saved(&log, native);
+                if native {
                     self.finish(ctx, log.log_date);
                 } else {
                     self.form = form_of(&log);
@@ -161,7 +162,8 @@ impl Model {
             }
             Event::Deleted(reply) if !matches!(&reply, Err(e) if e.status() != Some(404)) => {
                 let date = log.log_date;
-                ctx.store.log_deleted(&self.id, date);
+                let native = ctx.is_native();
+                ctx.store.log_deleted(&self.id, date, native);
                 self.finish(ctx, date);
             }
             Event::Saved(Err(error)) | Event::Deleted(Err(error)) => {

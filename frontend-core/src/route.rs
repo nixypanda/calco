@@ -30,6 +30,7 @@ pub enum Route {
     ApiKeyCreate,
     LogEntry {
         id: LogId,
+        /// Kept in the address so the diary date survives a reload.
         date: Option<LocalDate>,
     },
     AdHocLog {
@@ -63,12 +64,18 @@ pub enum Route {
     NotFound,
 }
 
+/// What went wrong while reading an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteError {
+    Malformed,
+    InvalidQuery,
+}
+
 impl Route {
-    pub fn parse(raw: &str) -> Self {
+    /// Reads an address, refusing invalid query values instead of dropping them silently.
+    pub fn try_parse(raw: &str) -> Result<Self, RouteError> {
         let base = Url::parse("https://calco.invalid").expect("constant url");
-        let Ok(url) = base.join(raw) else {
-            return Self::NotFound;
-        };
+        let url = base.join(raw).map_err(|_| RouteError::Malformed)?;
         // `new` and `custom` are pages, so an id spelled that way arrives escaped and only the raw
         // segment can tell the two apart.
         let raw_segments: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
@@ -84,65 +91,82 @@ impl Route {
                 .find(|(k, _)| k == name)
                 .map(|(_, v)| v.into_owned())
         };
-        let date = || query("date").and_then(|d| d.parse().ok());
-        let slot = || query("meal_slot").and_then(|s| MealSlot::parse(&s));
-        let month = |name| query(name).and_then(|m| m.parse().ok());
+        let date = || -> Result<Option<LocalDate>, RouteError> {
+            query("date")
+                .map(|d| d.parse().map_err(|_| RouteError::InvalidQuery))
+                .transpose()
+        };
+        let slot = || -> Result<Option<MealSlot>, RouteError> {
+            query("meal_slot")
+                .map(|s| MealSlot::parse(&s).ok_or(RouteError::InvalidQuery))
+                .transpose()
+        };
+        let month = |name: &str| -> Result<Option<Month>, RouteError> {
+            query(name)
+                .map(|m| m.parse().map_err(|_| RouteError::InvalidQuery))
+                .transpose()
+        };
         match raw_segments.as_slice() {
-            [] => Self::Root,
-            ["setup"] => Self::Setup,
-            ["login"] => Self::Login,
-            ["admin"] => Self::Admin,
-            ["admin", "users", "new"] => Self::AdminCreateUser,
-            ["admin", "users", id, "edit"] => Self::AdminEditUser(decode(id).into()),
-            ["home"] => Self::Diary {
-                date: date(),
-                calendar: month("calendar_month"),
-            },
-            ["calendar"] => Self::Calendar(month("month")),
-            ["details"] => Self::Details(date()),
-            ["settings", "goals"] => Self::Goals {
-                date: date(),
-                calendar: month("calendar_month"),
-            },
-            ["settings", "diary"] => Self::DiarySettings,
-            ["library"] => Self::Library,
-            ["settings"] => Self::Settings,
-            ["settings", "api-keys"] => Self::ApiKeys,
-            ["settings", "api-keys", "new"] => Self::ApiKeyCreate,
-            ["logs", "new", "ad-hoc"] => Self::AdHocLog {
-                date: date(),
-                slot: slot(),
+            [] => Ok(Self::Root),
+            ["setup"] => Ok(Self::Setup),
+            ["login"] => Ok(Self::Login),
+            ["admin"] => Ok(Self::Admin),
+            ["admin", "users", "new"] => Ok(Self::AdminCreateUser),
+            ["admin", "users", id, "edit"] => Ok(Self::AdminEditUser(decode(id).into())),
+            ["home"] => Ok(Self::Diary {
+                date: date()?,
+                calendar: month("calendar_month")?,
+            }),
+            ["calendar"] => Ok(Self::Calendar(month("month")?)),
+            ["details"] => Ok(Self::Details(date()?)),
+            ["settings", "goals"] => Ok(Self::Goals {
+                date: date()?,
+                calendar: month("calendar_month")?,
+            }),
+            ["settings", "diary"] => Ok(Self::DiarySettings),
+            ["library"] => Ok(Self::Library),
+            ["settings"] => Ok(Self::Settings),
+            ["settings", "api-keys"] => Ok(Self::ApiKeys),
+            ["settings", "api-keys", "new"] => Ok(Self::ApiKeyCreate),
+            ["logs", "new", "ad-hoc"] => Ok(Self::AdHocLog {
+                date: date()?,
+                slot: slot()?,
                 barcode: query("barcode"),
-            },
-            ["ai"] => Self::Chat,
-            ["logs", id] => Self::LogEntry {
+            }),
+            ["ai"] => Ok(Self::Chat),
+            ["logs", id] => Ok(Self::LogEntry {
                 id: decode(id).into(),
-                date: date(),
-            },
-            ["search"] => Self::Search {
-                date: date(),
-                slot: slot(),
-            },
-            ["foods", "custom"] => Self::CustomFoods,
-            ["foods", "custom", "new"] => Self::CustomFoodCreate,
-            ["foods", "custom", id, "edit"] => Self::CustomFoodEdit(decode(id).into()),
-            ["foods", "custom", id] => Self::CustomFood(decode(id).into()),
-            ["foods", id] => Self::Food {
+                date: date()?,
+            }),
+            ["search"] => Ok(Self::Search {
+                date: date()?,
+                slot: slot()?,
+            }),
+            ["foods", "custom"] => Ok(Self::CustomFoods),
+            ["foods", "custom", "new"] => Ok(Self::CustomFoodCreate),
+            ["foods", "custom", id, "edit"] => Ok(Self::CustomFoodEdit(decode(id).into())),
+            ["foods", "custom", id] => Ok(Self::CustomFood(decode(id).into())),
+            ["foods", id] => Ok(Self::Food {
                 id: decode(id).into(),
-                date: date(),
-                slot: slot(),
+                date: date()?,
+                slot: slot()?,
                 note: query("lookup_note"),
-            },
-            ["meals"] => Self::Meals,
-            ["meals", "new"] => Self::MealCreate,
-            ["meals", id, "edit"] => Self::MealEdit(decode(id).into()),
-            ["meals", id] => Self::Meal {
+            }),
+            ["meals"] => Ok(Self::Meals),
+            ["meals", "new"] => Ok(Self::MealCreate),
+            ["meals", id, "edit"] => Ok(Self::MealEdit(decode(id).into())),
+            ["meals", id] => Ok(Self::Meal {
                 id: decode(id).into(),
-                date: date(),
-                slot: slot(),
-            },
-            _ => Self::NotFound,
+                date: date()?,
+                slot: slot()?,
+            }),
+            _ => Ok(Self::NotFound),
         }
+    }
+
+    /// Reads an address, using the not-found page for anything unreadable.
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::NotFound)
     }
 
     pub fn path(&self) -> String {
@@ -369,7 +393,18 @@ pub enum Access {
     Hold,
 }
 
-pub fn access(session: &Session, admin_exists: Option<bool>, route: &Route) -> Access {
+/// What the app knows about the server's admin account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminStatus {
+    /// The server has not answered yet.
+    Unknown,
+    /// The server has no admin yet, so only setup can open.
+    Absent,
+    /// An admin exists, so sign-in and app pages can open.
+    Present,
+}
+
+pub fn access(session: &Session, admin: AdminStatus, route: &Route) -> Access {
     let go = |to: Route| {
         if *route == to {
             Access::Render
@@ -381,11 +416,12 @@ pub fn access(session: &Session, admin_exists: Option<bool>, route: &Route) -> A
         date: None,
         calendar: None,
     };
-    match (session, admin_exists) {
-        (Session::Loading, _) | (_, None) => Access::Hold,
-        (_, Some(false)) => go(Route::Setup),
-        (Session::SignedOut, _) => go(Route::Login),
-        (Session::SignedIn(login), _) => match route {
+    match (session, admin) {
+        (Session::Loading, _) => Access::Hold,
+        (_, AdminStatus::Unknown) => Access::Hold,
+        (_, AdminStatus::Absent) => go(Route::Setup),
+        (Session::SignedOut(_), AdminStatus::Present) => go(Route::Login),
+        (Session::SignedIn(login), AdminStatus::Present) => match route {
             Route::Root | Route::Setup | Route::Login => Access::Redirect(home),
             _ if route.tab() == Tab::Admin && login.identity.role != Role::Admin => {
                 Access::Redirect(home)

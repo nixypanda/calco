@@ -1,14 +1,14 @@
 use calco_core::{
     amount::{self, AmountError, MAX_QUANTITY},
     api::Api,
-    ctx::{Clock, Ctx, Shell},
+    ctx::{Clock, Ctx, Session, Shell, SignedOutReason},
     date::{LocalDate, Month},
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
-    model::{DiaryPrefs, Goal, GoalTargets, MealSlot, MealSlotSet, Targets},
+    model::{DiaryPrefs, Goal, GoalTargets, LoginSession, MealSlot, MealSlotSet, Targets},
     nutrition::{Macro, MacroPercents, Nutrient, Quantity, Totals, macro_percents, rescale},
     nutrition_view::nutrition_view,
-    route::Route,
+    route::{Access, AdminStatus, Route, RouteError, access},
 };
 use proptest::prelude::*;
 use rust_decimal::{Decimal, dec};
@@ -347,20 +347,106 @@ fn ids_that_spell_a_page_name_still_open_the_item() {
 }
 
 #[test]
-fn an_unreadable_query_value_is_ignored() {
+fn an_unreadable_query_value_is_refused() {
     assert_eq!(
-        Route::parse("/home?date=tomorrow"),
-        Route::Diary {
-            date: None,
-            calendar: None
-        }
+        Route::try_parse("/home?date=tomorrow"),
+        Err(RouteError::InvalidQuery)
     );
     assert_eq!(
-        Route::parse("/search?meal_slot=brunch"),
-        Route::Search {
-            date: None,
-            slot: None
-        }
+        Route::try_parse("/search?meal_slot=brunch"),
+        Err(RouteError::InvalidQuery)
+    );
+    assert_eq!(
+        Route::try_parse("/calendar?month=2026-13"),
+        Err(RouteError::InvalidQuery)
+    );
+    assert_eq!(Route::parse("/home?date=tomorrow"), Route::NotFound);
+    assert_eq!(
+        Route::try_parse("/home?date=2026-03-10"),
+        Ok(Route::Diary {
+            date: Some(date("2026-03-10")),
+            calendar: None,
+        })
+    );
+}
+
+#[test]
+fn a_log_entry_route_keeps_its_diary_date_in_the_address() {
+    let route = Route::LogEntry {
+        id: "a".into(),
+        date: Some(date("2026-03-10")),
+    };
+    assert_eq!(route.path(), "/logs/a?date=2026-03-10");
+    assert_eq!(Route::try_parse(&route.path()), Ok(route));
+}
+
+#[test]
+fn access_holds_until_the_session_and_admin_state_are_known() {
+    let home = Route::Diary {
+        date: None,
+        calendar: None,
+    };
+    assert_eq!(
+        access(&Session::Loading, AdminStatus::Unknown, &home),
+        Access::Hold
+    );
+    assert_eq!(
+        access(&Session::Loading, AdminStatus::Present, &home),
+        Access::Hold
+    );
+    assert_eq!(
+        access(
+            &Session::SignedOut(SignedOutReason::User),
+            AdminStatus::Unknown,
+            &home
+        ),
+        Access::Hold
+    );
+    assert_eq!(
+        access(
+            &Session::SignedOut(SignedOutReason::User),
+            AdminStatus::Absent,
+            &home
+        ),
+        Access::Redirect(Route::Setup)
+    );
+    assert_eq!(
+        access(
+            &Session::SignedOut(SignedOutReason::Expired),
+            AdminStatus::Present,
+            &Route::Login
+        ),
+        Access::Render
+    );
+    assert_eq!(
+        access(
+            &Session::SignedOut(SignedOutReason::Expired),
+            AdminStatus::Present,
+            &home
+        ),
+        Access::Redirect(Route::Login)
+    );
+    let user: LoginSession = serde_json::from_value(json!({
+        "identity": { "id": "u1", "username": "asha", "role": "user" },
+        "profile": null,
+    }))
+    .expect("a session");
+    assert_eq!(
+        access(&Session::SignedIn(user), AdminStatus::Present, &home),
+        Access::Render
+    );
+    let user: LoginSession = serde_json::from_value(json!({
+        "identity": { "id": "u1", "username": "asha", "role": "user" },
+        "profile": null,
+    }))
+    .expect("a session");
+    assert_eq!(
+        access(
+            &Session::SignedIn(user),
+            AdminStatus::Present,
+            &Route::Admin
+        ),
+        Access::Redirect(home)
     );
 }
 
