@@ -5,12 +5,14 @@ use calco_core::{
     date::{LocalDate, Month},
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
-    nutrition::{Macro, Nutrient, Quantity, Totals, macro_percents, rescale},
+    model::{DiaryPrefs, Goal, GoalTargets, MealSlot, MealSlotSet, Targets},
+    nutrition::{Macro, MacroPercents, Nutrient, Quantity, Totals, macro_percents, rescale},
     nutrition_view::nutrition_view,
     route::Route,
 };
 use proptest::prelude::*;
 use rust_decimal::{Decimal, dec};
+use serde_json::json;
 use std::{collections::BTreeSet, fs, path::Path};
 
 fn date(raw: &str) -> LocalDate {
@@ -104,13 +106,72 @@ fn the_dominant_macro_is_by_calories_and_ties_go_to_protein() {
 fn macro_percents_round_protein_clamp_carbs_and_fill_fat() {
     let percents = macro_percents(dec!(10), dec!(10), dec!(10));
     assert_eq!(
-        (percents.protein, percents.carbs, percents.fat),
+        (percents.protein(), percents.carbs(), percents.fat()),
         (24, 24, 52)
     );
     let empty = macro_percents(dec!(0), dec!(0), dec!(0));
-    assert_eq!((empty.protein, empty.carbs, empty.fat), (0, 0, 0));
+    assert_eq!((empty.protein(), empty.carbs(), empty.fat()), (0, 0, 0));
     let clamped = macro_percents(dec!(-10), dec!(10), dec!(-5));
-    assert_eq!((clamped.protein, clamped.carbs, clamped.fat), (0, 100, 0));
+    assert_eq!(
+        (clamped.protein(), clamped.carbs(), clamped.fat()),
+        (0, 100, 0)
+    );
+}
+
+#[test]
+fn macro_percents_only_accepts_whole_shares_that_add_up() {
+    assert!(MacroPercents::new(20, 50, 30).is_some());
+    assert!(MacroPercents::new(0, 0, 0).is_some());
+    assert!(MacroPercents::new(20, 50, 31).is_none());
+    let valid = MacroPercents::new(20, 50, 30).expect("valid shares");
+    assert_eq!(
+        serde_json::to_value(valid).expect("json"),
+        json!({ "protein": 20, "carbs": 50, "fat": 30 })
+    );
+    assert!(
+        serde_json::from_value::<MacroPercents>(json!({ "protein": 20, "carbs": 50, "fat": 31 }))
+            .is_err()
+    );
+}
+
+#[test]
+fn targets_keep_macros_within_calories_and_legacy_goals_stay_explicit() {
+    assert!(Targets::new(dec!(2000), dec!(100), dec!(250), dec!(66.6)).is_some());
+    assert!(Targets::new(dec!(2000), dec!(100), dec!(-1), dec!(60)).is_none());
+    assert!(Targets::new(dec!(2000), dec!(100), dec!(300), dec!(66.6)).is_none());
+    assert!(Targets::new(dec!(0), dec!(0), dec!(0), dec!(0)).is_none());
+    let goal: Goal = serde_json::from_value(json!({
+        "requested_date": "2026-03-10",
+        "effective_from": null,
+        "source": "saved",
+        "calorie_target": "2000",
+        "protein_target_g": "100",
+        "carbs_target_g": "-1",
+        "fat_target_g": "60",
+    }))
+    .expect("a legacy goal still reads");
+    assert!(matches!(goal.targets, GoalTargets::Legacy { .. }));
+    assert_eq!(goal.targets.carbs_target_g(), dec!(-1));
+}
+
+#[test]
+fn enabled_meal_slots_reject_an_empty_or_duplicate_set_and_keep_the_wire_shape() {
+    assert!(MealSlotSet::new([]).is_none());
+    assert!(MealSlotSet::new([MealSlot::Breakfast, MealSlot::Breakfast]).is_none());
+    let prefs: DiaryPrefs =
+        serde_json::from_value(json!({ "enabled_meal_slots": ["breakfast", "snack"] }))
+            .expect("prefs");
+    assert_eq!(
+        serde_json::to_value(&prefs).expect("json"),
+        json!({ "enabled_meal_slots": ["breakfast", "snack"] })
+    );
+    assert!(serde_json::from_value::<DiaryPrefs>(json!({ "enabled_meal_slots": [] })).is_err());
+    assert!(
+        serde_json::from_value::<DiaryPrefs>(
+            json!({ "enabled_meal_slots": ["breakfast", "breakfast"] })
+        )
+        .is_err()
+    );
 }
 
 fn core_ctx() -> Ctx {
@@ -397,7 +458,7 @@ proptest! {
         let carbs = Decimal::new(carbs, 2);
         let fat = Decimal::new(fat, 2);
         let percents = macro_percents(protein, carbs, fat);
-        let values = [percents.protein, percents.carbs, percents.fat];
+        let values = [percents.protein(), percents.carbs(), percents.fat()];
         let total: u16 = values.iter().map(|v| u16::from(*v)).sum();
         prop_assert_eq!(total, if protein + carbs + fat > Decimal::ZERO { 100 } else { 0 });
         prop_assert!(values.into_iter().all(|v| v <= 100));

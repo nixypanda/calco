@@ -65,7 +65,7 @@ impl Slots {
                 ctx.store
                     .prefs
                     .get(&())
-                    .map(|p| p.enabled_meal_slots.clone())
+                    .map(|p| p.enabled_meal_slots.as_slice().to_vec())
             })
             .unwrap_or_default()
     }
@@ -83,11 +83,10 @@ impl Slots {
                 (self.saved, self.error) = (false, None);
             }
             SlotsEvent::Submit if !self.busy => {
-                let enabled_meal_slots = self.enabled(ctx);
-                if enabled_meal_slots.is_empty() {
+                let Some(enabled_meal_slots) = MealSlotSet::new(self.enabled(ctx)) else {
                     self.error = Some(ctx.t("DiarySettingsSelectAtLeastOne"));
                     return Cmd::done();
-                }
+                };
                 (self.busy, self.saved, self.error) = (true, false, None);
                 return ctx
                     .api

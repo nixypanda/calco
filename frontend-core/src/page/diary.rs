@@ -285,10 +285,11 @@ impl Model {
             return Cmd::done();
         };
         let protein = row_totals(&logs.iter().collect::<Vec<_>>()).protein;
-        let met = level::level(protein, goal.targets.protein_target_g) == Level::Met;
+        let protein_target = goal.targets.protein_target_g();
+        let met = level::level(protein, protein_target) == Level::Met;
         let crossed =
             met && self.protein_short && self.date == ctx.today && self.celebrating.is_none();
-        self.protein_short = !met && !goal.targets.protein_target_g.is_zero();
+        self.protein_short = !met && !protein_target.is_zero();
         if !crossed {
             return Cmd::done();
         }
@@ -525,10 +526,14 @@ impl Model {
         ctx: &Ctx,
         date: LocalDate,
         logs: &[&FoodLog],
-        targets: &Targets,
+        targets: &GoalTargets,
     ) -> SummaryView {
+        let calorie_target = targets.calorie_target();
+        let protein_target_g = targets.protein_target_g();
+        let carbs_target_g = targets.carbs_target_g();
+        let fat_target_g = targets.fat_target_g();
         let totals = row_totals(logs);
-        let status = level::calorie_status(totals.kcal, targets.calorie_target);
+        let status = level::calorie_status(totals.kcal, calorie_target);
         let (left, unit, tone) = match status {
             CalorieStatus::Under(l, left) => (
                 amount::whole(left),
@@ -557,10 +562,10 @@ impl Model {
             eaten: amount::whole(totals.kcal),
             amount: left,
             unit: ctx.t(unit),
-            target: ctx.tf("DiaryOfKcal", &[&amount::whole(targets.calorie_target)]),
+            target: ctx.tf("DiaryOfKcal", &[&amount::whole(calorie_target)]),
             tone,
-            target_kcal: if targets.calorie_target > Decimal::ZERO {
-                amount::whole(targets.calorie_target)
+            target_kcal: if calorie_target > Decimal::ZERO {
+                amount::whole(calorie_target)
             } else {
                 String::new()
             },
@@ -568,22 +573,17 @@ impl Model {
                 CalorieStatus::Over { kcal, .. } => kcal.to_f64().unwrap_or_default(),
                 _ => 0.0,
             },
-            fraction: amount::fraction(totals.kcal, targets.calorie_target),
-            pose: level::pose(status, &totals, targets.protein_target_g, date == ctx.today),
+            fraction: amount::fraction(totals.kcal, calorie_target),
+            pose: level::pose(status, &totals, protein_target_g, date == ctx.today),
             macros: vec![
                 part(
                     Macro::Protein,
                     "NutrientProtein",
                     totals.protein,
-                    targets.protein_target_g,
+                    protein_target_g,
                 ),
-                part(
-                    Macro::Carbs,
-                    "NutrientCarbs",
-                    totals.carbs,
-                    targets.carbs_target_g,
-                ),
-                part(Macro::Fat, "NutrientFat", totals.fat, targets.fat_target_g),
+                part(Macro::Carbs, "NutrientCarbs", totals.carbs, carbs_target_g),
+                part(Macro::Fat, "NutrientFat", totals.fat, fat_target_g),
             ],
         }
     }
@@ -593,7 +593,7 @@ impl Model {
         ctx: &Ctx,
         date: LocalDate,
         logs: &[&FoodLog],
-        targets: Option<&Targets>,
+        targets: Option<&GoalTargets>,
     ) -> Vec<SectionView> {
         let enabled = ctx
             .store
@@ -662,14 +662,14 @@ fn percent_of(value: Decimal, target: Decimal) -> String {
     )
 }
 
-fn macros(totals: &Totals, goal: Option<&Targets>) -> Vec<String> {
+fn macros(totals: &Totals, goal: Option<&GoalTargets>) -> Vec<String> {
     let grams = [totals.protein, totals.carbs, totals.fat];
     if grams.iter().all(|g| amount::whole(*g) == "0") {
         return Vec::new();
     }
     match goal {
         None => grams.map(amount::whole).into(),
-        Some(t) => [t.protein_target_g, t.carbs_target_g, t.fat_target_g]
+        Some(t) => [t.protein_target_g(), t.carbs_target_g(), t.fat_target_g()]
             .into_iter()
             .zip(grams)
             .map(|(target, value)| percent_of(value, target))

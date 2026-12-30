@@ -50,11 +50,57 @@ pub enum Macro {
 }
 
 /// Whole percentages of macro calories. They add up to 100 unless there are none.
-#[derive(Facet, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Facet, Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MacroPercents {
-    pub protein: u8,
-    pub carbs: u8,
-    pub fat: u8,
+    protein: u8,
+    carbs: u8,
+    fat: u8,
+}
+
+impl MacroPercents {
+    /// The only way to build a value: either the parts add up to 100, or all
+    /// are zero for no macros.
+    pub fn new(protein: u8, carbs: u8, fat: u8) -> Option<Self> {
+        let sum = u16::from(protein) + u16::from(carbs) + u16::from(fat);
+        (sum == 100 || sum == 0).then_some(Self {
+            protein,
+            carbs,
+            fat,
+        })
+    }
+
+    pub fn protein(&self) -> u8 {
+        self.protein
+    }
+
+    pub fn carbs(&self) -> u8 {
+        self.carbs
+    }
+
+    pub fn fat(&self) -> u8 {
+        self.fat
+    }
+}
+
+impl Default for MacroPercents {
+    fn default() -> Self {
+        Self::new(0, 0, 0).expect("no macros is the valid sentinel")
+    }
+}
+
+impl<'de> Deserialize<'de> for MacroPercents {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Raw {
+            protein: u8,
+            carbs: u8,
+            fat: u8,
+        }
+
+        let raw = Raw::deserialize(deserializer)?;
+        Self::new(raw.protein, raw.carbs, raw.fat)
+            .ok_or_else(|| serde::de::Error::custom("macro percents must add up to 100"))
+    }
 }
 
 /// Whole percentages of macro calories: protein rounded, carbs clamped to what
@@ -99,11 +145,8 @@ fn percents_of(parts: [Decimal; 3]) -> MacroPercents {
     };
     let protein = whole(parts[0]);
     let carbs = whole(parts[1]).min(100 - protein);
-    MacroPercents {
-        protein,
-        carbs,
-        fat: 100 - protein - carbs,
-    }
+    MacroPercents::new(protein, carbs, 100 - protein - carbs)
+        .expect("the parts sum to 100 when macros exist")
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

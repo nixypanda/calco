@@ -128,9 +128,14 @@ pub fn nutrition_view(ctx: &Ctx, nutrients: &[Nutrient]) -> NutritionView {
         composition: NutritionCompositionView {
             known: !nutrients.is_empty(),
             energy: display_value(nutrients, nutrition::ENERGY).map(|v| amount::trimmed(v, 0)),
-            protein: display_nutrient(nutrients, nutrition::PROTEIN, 1, percent(percents.protein)),
-            carbs: display_nutrient(nutrients, nutrition::CARBS, 1, percent(percents.carbs)),
-            fat: display_nutrient(nutrients, nutrition::FAT, 1, percent(percents.fat)),
+            protein: display_nutrient(
+                nutrients,
+                nutrition::PROTEIN,
+                1,
+                percent(percents.protein()),
+            ),
+            carbs: display_nutrient(nutrients, nutrition::CARBS, 1, percent(percents.carbs())),
+            fat: display_nutrient(nutrients, nutrition::FAT, 1, percent(percents.fat())),
         },
     }
 }

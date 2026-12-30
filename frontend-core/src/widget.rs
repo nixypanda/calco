@@ -98,10 +98,10 @@ impl Ctx {
             date: self.today.to_string(),
             eaten: WidgetMacros::new(&row_totals(&logs.iter().collect::<Vec<_>>())),
             target: WidgetMacros {
-                kcal: number(targets.calorie_target),
-                protein: number(targets.protein_target_g),
-                carbs: number(targets.carbs_target_g),
-                fat: number(targets.fat_target_g),
+                kcal: number(targets.calorie_target()),
+                protein: number(targets.protein_target_g()),
+                carbs: number(targets.carbs_target_g()),
+                fat: number(targets.fat_target_g()),
             },
             past,
         };

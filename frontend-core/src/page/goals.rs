@@ -23,13 +23,70 @@ pub enum GoalField {
 }
 pub type Field = GoalField;
 
+#[derive(Debug, Default)]
+struct GoalFields {
+    calories: String,
+    protein: String,
+    fat: String,
+}
+
+impl GoalFields {
+    fn get(&self, field: Field) -> &str {
+        match field {
+            Field::Calories => &self.calories,
+            Field::Protein => &self.protein,
+            Field::Fat => &self.fat,
+        }
+    }
+
+    fn set(&mut self, field: Field, value: String) {
+        match field {
+            Field::Calories => self.calories = value,
+            Field::Protein => self.protein = value,
+            Field::Fat => self.fat = value,
+        }
+    }
+}
+
+/// Target values before validation: the edit form's carbs can be negative when
+/// overspent, and a legacy saved goal can break the target rules.
+#[derive(Clone, Copy)]
+struct TargetValues {
+    calorie_target: Decimal,
+    protein_target_g: Decimal,
+    carbs_target_g: Decimal,
+    fat_target_g: Decimal,
+}
+
+impl TargetValues {
+    fn targets(self) -> Option<Targets> {
+        Targets::new(
+            self.calorie_target,
+            self.protein_target_g,
+            self.carbs_target_g,
+            self.fat_target_g,
+        )
+    }
+}
+
+impl From<&GoalTargets> for TargetValues {
+    fn from(targets: &GoalTargets) -> Self {
+        Self {
+            calorie_target: targets.calorie_target(),
+            protein_target_g: targets.protein_target_g(),
+            carbs_target_g: targets.carbs_target_g(),
+            fat_target_g: targets.fat_target_g(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Model {
     date: LocalDate,
     /// The diary date the user came from, for Back and native save returns.
     context_date: Option<LocalDate>,
     calendar: Option<Month>,
-    fields: [String; 3],
+    fields: GoalFields,
     edited: bool,
     busy: bool,
     error: Option<String>,
@@ -118,9 +175,12 @@ impl Model {
     pub fn sync(&mut self, ctx: &mut Ctx) {
         ctx.need_goal(self.date);
         if let Some(goal) = ctx.store.goals.get(&self.date).filter(|_| !self.edited) {
-            let t = goal.targets;
-            self.fields =
-                [t.calorie_target, t.protein_target_g, t.fat_target_g].map(amount::canonical);
+            let t = &goal.targets;
+            self.fields = GoalFields {
+                calories: amount::canonical(t.calorie_target()),
+                protein: amount::canonical(t.protein_target_g()),
+                fat: amount::canonical(t.fat_target_g()),
+            };
         }
     }
 
@@ -129,16 +189,15 @@ impl Model {
     }
 
     fn value(&self, field: Field) -> Option<Decimal> {
-        amount::parse(&self.fields[field as usize]).filter(|v| *v <= MAX_TYPED)
+        amount::parse(self.fields.get(field)).filter(|v| *v <= MAX_TYPED)
     }
 
-    fn targets(&self) -> Option<Targets> {
-        let [calorie_target, protein_target_g, fat_target_g] =
-            [Field::Calories, Field::Protein, Field::Fat].map(|f| self.value(f));
-        let (calorie_target, protein_target_g, fat_target_g) =
-            (calorie_target?, protein_target_g?, fat_target_g?);
+    fn draft(&self) -> Option<TargetValues> {
+        let calorie_target = self.value(Field::Calories)?;
+        let protein_target_g = self.value(Field::Protein)?;
+        let fat_target_g = self.value(Field::Fat)?;
         let left = calorie_target - protein_target_g * PROTEIN_KCAL - fat_target_g * FAT_KCAL;
-        Some(Targets {
+        Some(TargetValues {
             calorie_target,
             protein_target_g,
             fat_target_g,
@@ -146,9 +205,13 @@ impl Model {
         })
     }
 
+    fn targets(&self) -> Option<Targets> {
+        self.draft()?.targets()
+    }
+
     fn overspent(&self, ctx: &Ctx) -> Option<String> {
         let t = self
-            .targets()
+            .draft()
             .filter(|t| t.carbs_target_g < Decimal::ZERO && !t.calorie_target.is_zero())?;
         let used = t.calorie_target - t.carbs_target_g * CARBS_KCAL;
         Some(ctx.tf(
@@ -174,8 +237,11 @@ impl Model {
             _ if self.busy => {}
             Event::Set { field, value } => self.set(field, limit_fraction(value)),
             Event::Step { field, up } => {
-                let (step, min) =
-                    [(dec!(50), dec!(50)), (dec!(5), dec!(0)), (dec!(1), dec!(0))][field as usize];
+                let (step, min) = match field {
+                    Field::Calories => (dec!(50), dec!(50)),
+                    Field::Protein => (dec!(5), dec!(0)),
+                    Field::Fat => (dec!(1), dec!(0)),
+                };
                 let next = self.value(field).unwrap_or_default() + if up { step } else { -step };
                 self.set(field, amount::trimmed(next.clamp(min, MAX_TYPED), 4));
             }
@@ -185,41 +251,50 @@ impl Model {
     }
 
     fn set(&mut self, field: Field, value: String) {
-        self.fields[field as usize] = value;
+        self.fields.set(field, value);
         (self.edited, self.error) = (true, None);
     }
 
     fn submit(&mut self, ctx: &Ctx) -> Cmd<Event> {
-        let key = match self.targets() {
-            None => "GoalSettingsErrorInvalidNumbers",
-            Some(t) if t.calorie_target.is_zero() => "GoalSettingsErrorCaloriesPositive",
+        let targets = match self.draft() {
+            None => {
+                self.error = Some(ctx.t("GoalSettingsErrorInvalidNumbers"));
+                return Cmd::done();
+            }
+            Some(t) if t.calorie_target.is_zero() => {
+                self.error = Some(ctx.t("GoalSettingsErrorCaloriesPositive"));
+                return Cmd::done();
+            }
             // The form already says how far over the calories it is.
             Some(t) if t.carbs_target_g < Decimal::ZERO => return Cmd::done(),
-            Some(targets) => {
-                (self.busy, self.error) = (true, None);
-                // A past day keeps the goal it had.
-                let local_date = ctx.today;
-                let device_timezone = ctx.clock.timezone.clone();
-                return ctx.api.save_goal(
-                    &GoalWrite {
-                        local_date,
-                        device_timezone,
-                        targets,
-                    },
-                    Event::Saved,
-                );
-            }
+            Some(t) => match t.targets() {
+                Some(targets) => targets,
+                None => {
+                    self.error = Some(ctx.t("GoalSettingsErrorInvalidNumbers"));
+                    return Cmd::done();
+                }
+            },
         };
-        self.error = Some(ctx.t(key));
-        Cmd::done()
+        (self.busy, self.error) = (true, None);
+        // A past day keeps the goal it had.
+        let local_date = ctx.today;
+        let device_timezone = ctx.clock.timezone.clone();
+        ctx.api.save_goal(
+            &GoalWrite {
+                local_date,
+                device_timezone,
+                targets,
+            },
+            Event::Saved,
+        )
     }
 
     pub fn view(&self, ctx: &Ctx) -> View {
         let load = ctx.store.goals.load(&self.date);
         // A goal saved elsewhere may not add up, so carbs fill the rest only once edited.
-        let targets = match &load {
-            Load::Ready(goal) if !self.edited => Some(goal.targets),
-            _ => self.targets(),
+        let values = match &load {
+            Load::Ready(goal) if !self.edited => Some(TargetValues::from(&goal.targets)),
+            _ => self.draft(),
         };
         let share = |kcal: Decimal, total: Decimal| {
             amount::trimmed(
@@ -230,7 +305,7 @@ impl Model {
                 0,
             )
         };
-        let shares = targets.map(|t| {
+        let shares = values.map(|t| {
             let of = |g: Decimal, k: Decimal| share(g * k, t.calorie_target);
             vec![
                 ctx.tf(
@@ -244,7 +319,6 @@ impl Model {
                 ctx.tf("GoalSettingsShare", &[&of(t.fat_target_g, FAT_KCAL)]),
             ]
         });
-        let [calories, protein, fat] = self.fields.clone();
         let overspent = self.overspent(ctx);
         View {
             status: ctx.status(&load),
@@ -253,26 +327,22 @@ impl Model {
             } else {
                 String::new()
             },
-            calories,
-            protein,
-            fat,
+            calories: self.fields.calories.clone(),
+            protein: self.fields.protein.clone(),
+            fat: self.fields.fat.clone(),
             // Saved exactly, shown to the gram: nobody typed this one.
-            carbs: targets
+            carbs: values
                 .map(|t| amount::trimmed(t.carbs_target_g.max(Decimal::ZERO), 0))
                 .unwrap_or_default(),
-            macro_shares: targets.map(|t| shares_of(&t)).unwrap_or_default(),
-            macro_percents: match targets {
+            macro_shares: values.map(shares_of).unwrap_or_default(),
+            macro_percents: match values {
                 Some(t) if overspent.is_some() => {
                     nutrition::macro_percents(t.protein_target_g, Decimal::ZERO, t.fat_target_g)
                 }
-                Some(t) => goal_percents(&t),
+                Some(t) => goal_percents(t),
                 None => nutrition::MacroPercents::default(),
             },
-            can_save: self.edited
-                && !self.busy
-                && targets.is_some_and(|t| {
-                    !t.calorie_target.is_zero() && t.carbs_target_g >= Decimal::ZERO
-                }),
+            can_save: self.edited && !self.busy && self.targets().is_some(),
             shares: shares.unwrap_or_default(),
             overspent: overspent.is_some(),
             back_path: Route::Diary {
@@ -286,7 +356,7 @@ impl Model {
     }
 }
 
-fn shares_of(targets: &Targets) -> Vec<f64> {
+fn shares_of(targets: TargetValues) -> Vec<f64> {
     [
         targets.protein_target_g * PROTEIN_KCAL,
         targets.carbs_target_g * CARBS_KCAL,
@@ -302,7 +372,7 @@ fn shares_of(targets: &Targets) -> Vec<f64> {
     .into()
 }
 
-fn goal_percents(targets: &Targets) -> nutrition::MacroPercents {
+fn goal_percents(targets: TargetValues) -> nutrition::MacroPercents {
     let share = |g: Decimal, kcal: Decimal| {
         if targets.calorie_target > Decimal::ZERO {
             g.saturating_mul(kcal)

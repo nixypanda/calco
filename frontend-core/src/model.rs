@@ -2,7 +2,7 @@
 use crate::{
     date::LocalDate,
     i18n::{Language, t},
-    nutrition::{Nutrient, Quantity, Summary},
+    nutrition::{CARBS_KCAL, FAT_KCAL, Nutrient, PROTEIN_KCAL, Quantity, Summary},
 };
 use facet::Facet;
 use rust_decimal::Decimal;
@@ -46,6 +46,47 @@ impl MealSlot {
             "MealSlotLateNightSnack",
         ];
         t(lang, keys[self as usize])
+    }
+}
+
+/// The enabled meal slots: at least one, no duplicates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MealSlotSet(Vec<MealSlot>);
+
+impl MealSlotSet {
+    pub fn new(slots: impl IntoIterator<Item = MealSlot>) -> Option<Self> {
+        let mut out = Vec::new();
+        for slot in slots {
+            if out.contains(&slot) {
+                return None;
+            }
+            out.push(slot);
+        }
+        (!out.is_empty()).then_some(Self(out))
+    }
+
+    pub fn as_slice(&self) -> &[MealSlot] {
+        &self.0
+    }
+
+    pub fn contains(&self, slot: &MealSlot) -> bool {
+        self.0.contains(slot)
+    }
+}
+
+impl Serialize for MealSlotSet {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+/// An empty list is rejected: the settings page also treats it as invalid.
+impl<'de> Deserialize<'de> for MealSlotSet {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let slots = Vec::<MealSlot>::deserialize(deserializer)?;
+        Self::new(slots).ok_or_else(|| {
+            serde::de::Error::custom("enabled meal slots must be non-empty and unique")
+        })
     }
 }
 
@@ -477,25 +518,203 @@ pub enum GoalSource {
     Saved,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Validated goal targets: macros never spend more than the calorie target.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Targets {
-    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
-    pub calorie_target: Decimal,
-    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
-    pub protein_target_g: Decimal,
-    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
-    pub carbs_target_g: Decimal,
-    #[serde(deserialize_with = "decimal", serialize_with = "as_number")]
-    pub fat_target_g: Decimal,
+    #[serde(serialize_with = "as_number")]
+    calorie_target: Decimal,
+    #[serde(serialize_with = "as_number")]
+    protein_target_g: Decimal,
+    #[serde(serialize_with = "as_number")]
+    carbs_target_g: Decimal,
+    #[serde(serialize_with = "as_number")]
+    fat_target_g: Decimal,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+impl Targets {
+    /// Fails for a non-positive calorie target, a negative macro, or macros
+    /// that spend more calories than the target.
+    pub fn new(
+        calorie_target: Decimal,
+        protein_target_g: Decimal,
+        carbs_target_g: Decimal,
+        fat_target_g: Decimal,
+    ) -> Option<Self> {
+        if calorie_target <= Decimal::ZERO
+            || protein_target_g < Decimal::ZERO
+            || carbs_target_g < Decimal::ZERO
+            || fat_target_g < Decimal::ZERO
+        {
+            return None;
+        }
+        let kcal = protein_target_g
+            .checked_mul(PROTEIN_KCAL)?
+            .checked_add(carbs_target_g.checked_mul(CARBS_KCAL)?)?
+            .checked_add(fat_target_g.checked_mul(FAT_KCAL)?)?;
+        if kcal > calorie_target {
+            return None;
+        }
+        Some(Self {
+            calorie_target,
+            protein_target_g,
+            carbs_target_g,
+            fat_target_g,
+        })
+    }
+
+    pub fn calorie_target(&self) -> Decimal {
+        self.calorie_target
+    }
+
+    pub fn protein_target_g(&self) -> Decimal {
+        self.protein_target_g
+    }
+
+    pub fn carbs_target_g(&self) -> Decimal {
+        self.carbs_target_g
+    }
+
+    pub fn fat_target_g(&self) -> Decimal {
+        self.fat_target_g
+    }
+}
+
+impl<'de> Deserialize<'de> for Targets {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Raw {
+            #[serde(deserialize_with = "decimal")]
+            calorie_target: Decimal,
+            #[serde(deserialize_with = "decimal")]
+            protein_target_g: Decimal,
+            #[serde(deserialize_with = "decimal")]
+            carbs_target_g: Decimal,
+            #[serde(deserialize_with = "decimal")]
+            fat_target_g: Decimal,
+        }
+
+        let raw = Raw::deserialize(deserializer)?;
+        Self::new(
+            raw.calorie_target,
+            raw.protein_target_g,
+            raw.carbs_target_g,
+            raw.fat_target_g,
+        )
+        .ok_or_else(|| serde::de::Error::custom("invalid goal targets"))
+    }
+}
+
+/// The targets of a saved goal. A legacy goal that breaks the target rules
+/// stays explicit as the server sent it instead of pretending to be valid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GoalTargets {
+    Valid(Targets),
+    Legacy {
+        calorie_target: Decimal,
+        protein_target_g: Decimal,
+        carbs_target_g: Decimal,
+        fat_target_g: Decimal,
+    },
+}
+
+impl GoalTargets {
+    fn from_raw(
+        calorie_target: Decimal,
+        protein_target_g: Decimal,
+        carbs_target_g: Decimal,
+        fat_target_g: Decimal,
+    ) -> Self {
+        match Targets::new(
+            calorie_target,
+            protein_target_g,
+            carbs_target_g,
+            fat_target_g,
+        ) {
+            Some(targets) => Self::Valid(targets),
+            None => Self::Legacy {
+                calorie_target,
+                protein_target_g,
+                carbs_target_g,
+                fat_target_g,
+            },
+        }
+    }
+
+    pub fn calorie_target(&self) -> Decimal {
+        match self {
+            Self::Valid(targets) => targets.calorie_target(),
+            Self::Legacy { calorie_target, .. } => *calorie_target,
+        }
+    }
+
+    pub fn protein_target_g(&self) -> Decimal {
+        match self {
+            Self::Valid(targets) => targets.protein_target_g(),
+            Self::Legacy {
+                protein_target_g, ..
+            } => *protein_target_g,
+        }
+    }
+
+    pub fn carbs_target_g(&self) -> Decimal {
+        match self {
+            Self::Valid(targets) => targets.carbs_target_g(),
+            Self::Legacy { carbs_target_g, .. } => *carbs_target_g,
+        }
+    }
+
+    pub fn fat_target_g(&self) -> Decimal {
+        match self {
+            Self::Valid(targets) => targets.fat_target_g(),
+            Self::Legacy { fat_target_g, .. } => *fat_target_g,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct GoalWire {
+    requested_date: LocalDate,
+    effective_from: Option<LocalDate>,
+    source: GoalSource,
+    #[serde(deserialize_with = "decimal")]
+    calorie_target: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    protein_target_g: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    carbs_target_g: Decimal,
+    #[serde(deserialize_with = "decimal")]
+    fat_target_g: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Goal {
     pub requested_date: LocalDate,
     pub effective_from: Option<LocalDate>,
     pub source: GoalSource,
-    #[serde(flatten)]
-    pub targets: Targets,
+    pub targets: GoalTargets,
+}
+
+impl<'de> Deserialize<'de> for Goal {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = GoalWire::deserialize(deserializer)?;
+        Ok(Self::from(wire))
+    }
+}
+
+impl From<GoalWire> for Goal {
+    fn from(wire: GoalWire) -> Self {
+        Self {
+            requested_date: wire.requested_date,
+            effective_from: wire.effective_from,
+            source: wire.source,
+            targets: GoalTargets::from_raw(
+                wire.calorie_target,
+                wire.protein_target_g,
+                wire.carbs_target_g,
+                wire.fat_target_g,
+            ),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -508,7 +727,7 @@ pub struct GoalWrite {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiaryPrefs {
-    pub enabled_meal_slots: Vec<MealSlot>,
+    pub enabled_meal_slots: MealSlotSet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

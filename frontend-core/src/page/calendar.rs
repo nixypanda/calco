@@ -155,7 +155,7 @@ impl Model {
             .store
             .goals
             .get(&ctx.today)
-            .map(|g| g.targets.calorie_target);
+            .map(|g| g.targets.calorie_target());
         MonthView {
             key: month.to_string(),
             title: month.label(ctx.lang),

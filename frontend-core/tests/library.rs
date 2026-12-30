@@ -675,7 +675,7 @@ fn goal_macro_percents_round_to_whole_calories_and_overspent_uses_protein_and_fa
     assert!(!shown!(shell, Goals).can_save);
     let percents = shown!(shell, Goals).macro_percents;
     assert_eq!(
-        (percents.protein, percents.carbs, percents.fat),
+        (percents.protein(), percents.carbs(), percents.fat()),
         (20, 50, 30)
     );
     on_goals(
@@ -689,9 +689,9 @@ fn goal_macro_percents_round_to_whole_calories_and_overspent_uses_protein_and_fa
     assert!(view.can_save);
     assert_eq!(
         (
-            view.macro_percents.protein,
-            view.macro_percents.carbs,
-            view.macro_percents.fat,
+            view.macro_percents.protein(),
+            view.macro_percents.carbs(),
+            view.macro_percents.fat(),
         ),
         (60, 10, 30)
     );
@@ -706,9 +706,9 @@ fn goal_macro_percents_round_to_whole_calories_and_overspent_uses_protein_and_fa
     assert!(view.overspent && !view.can_save);
     assert_eq!(
         (
-            view.macro_percents.protein,
-            view.macro_percents.carbs,
-            view.macro_percents.fat,
+            view.macro_percents.protein(),
+            view.macro_percents.carbs(),
+            view.macro_percents.fat(),
         ),
         (73, 0, 27)
     );
