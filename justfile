@@ -31,13 +31,13 @@ dev:
 build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend test-sqlite-tools test-mfp-import test-ios-scripts
+test: test-backend test-core test-frontend test-sqlite-tools test-mfp-import test-ios-scripts
 
 # Format all source files in place.
-format: format-backend format-frontend format-frontend-ios
+format: format-backend format-core format-frontend format-frontend-ios
 
 # Check the backend, web frontend, and native Swift formatting.
-check: check-backend check-frontend check-frontend-ios-format test-ios-scripts
+check: check-backend check-core check-frontend check-frontend-ios-format test-ios-scripts
 
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
@@ -138,7 +138,7 @@ coverage-backend:
 
 # Start the web frontend development server.
 [working-directory("frontend-web")]
-dev-frontend-web:
+dev-frontend-web: build-web-core
     npm run dev
 
 # Backwards-compatible alias for `dev-frontend-web` (the web dev server).
@@ -146,12 +146,12 @@ dev-frontend: dev-frontend-web
 
 # Build the frontend.
 [working-directory("frontend-web")]
-build-frontend:
+build-frontend: build-web-core
     npm run build
 
 # Run frontend tests.
 [working-directory("frontend-web")]
-test-frontend:
+test-frontend: build-web-core
     elm-test
 
 # Format frontend Elm sources.
@@ -220,19 +220,53 @@ screenshots *ARGS:
 check-skeleton-layout *ARGS:
     node docs/scripts/check-skeleton-stability.mjs {{ARGS}}
 
+# --- Shared app core ---
+
+# Run the app core tests.
+test-core:
+    cargo test --manifest-path frontend-core/Cargo.toml --locked
+
+# Format the app core sources.
+format-core:
+    cargo fmt --manifest-path frontend-core/Cargo.toml --all
+
+# Check the app core formatting and run its tests.
+check-core: test-core
+    cargo fmt --manifest-path frontend-core/Cargo.toml --all -- --check
+
+# `--all-features` would let `wasm-opt` write a format that browsers can't read yet.
+#
+# Build the shared Rust core for the web app: WebAssembly, and the Elm types that cross the bridge.
+[working-directory("frontend-core")]
+build-web-core:
+    cargo run --quiet --features facet_typegen --bin elm_typegen --target-dir target/typegen \
+        -- ../frontend-web/core/elm
+    cargo rustc --quiet --lib --release --crate-type cdylib --target wasm32-unknown-unknown \
+        --target-dir target/web
+    wasm-bindgen --target web --no-typescript --out-dir ../frontend-web/core/wasm \
+        target/web/wasm32-unknown-unknown/release/calco_core.wasm
+    wasm-opt -Oz --enable-bulk-memory --enable-multivalue --enable-mutable-globals \
+        --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext \
+        ../frontend-web/core/wasm/calco_core_bg.wasm \
+        -o ../frontend-web/core/wasm/calco_core_bg.wasm
+
 # --- Native frontend ---
 
+# Build the shared Rust core as the Swift package the iOS app links.
+build-ios-core *ARGS:
+    python3 frontend-ios/scripts/build_core.py {{ARGS}}
+
 # Build and run the native iOS app on the iPhone 13 mini (mini).
-dev-frontend-ios LABEL:
+dev-frontend-ios LABEL: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/dev_simulator.py ios {{quote(LABEL)}}
 
 # Build and run the native iPadOS app on the iPad Air 11-inch (M4) (air).
-dev-frontend-ipados LABEL:
+dev-frontend-ipados LABEL: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/dev_simulator.py ipados {{quote(LABEL)}}
 
 # Build the signed Release .ipa for real devices (team CR2269QVDK).
 [positional-arguments]
-build-frontend-ios-ipa *ARGS:
+build-frontend-ios-ipa *ARGS: build-ios-core
     python3 frontend-ios/scripts/build_ipa.py "$@"
 
 # Run the native design-system source checks and helper-script tests (no Xcode needed).
@@ -241,17 +275,17 @@ test-ios-scripts:
 
 # Run native unit tests on the iPhone mini (options: ipados:air, --only-testing SUITE, --raw).
 [positional-arguments]
-test-frontend-ios *ARGS:
+test-frontend-ios *ARGS: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/unit_test.py "$@"
 
 # Run native critical UI journeys, one isolated fixture per shard.
 [positional-arguments]
-test-frontend-ios-ui +ARGS:
+test-frontend-ios-ui +ARGS: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/ui_test.py "$@"
 
 # Run native critical UI journeys on the iPhone mini, then the iPad Air.
 [positional-arguments]
-test-frontend-ios-ui-all *ARGS:
+test-frontend-ios-ui-all *ARGS: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/ui_test.py ios:mini ipados:air "$@"
 
 # Format native Swift sources with SwiftFormat (120-character wrapping width).
@@ -267,7 +301,7 @@ check-frontend-ios-lint:
     DEVELOPER_DIR="${CALCO_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" PATH="/usr/bin:$PATH" swiftlint lint --config .swiftlint.yml --strict
 
 # Advisory unused-code audit; builds iOS indexes without running tests.
-scan-frontend-ios-unused *ARGS:
+scan-frontend-ios-unused *ARGS: (build-ios-core "--simulator-only")
     python3 frontend-ios/scripts/scan_unused.py {{ARGS}}
 
 # --- Import tools ---

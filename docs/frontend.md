@@ -1,30 +1,39 @@
 # Frontend
 
-The Elm app in `frontend-web/`. Module ownership, page shape, state modelling,
-routing and API rules are the [family web conventions](../../co-design/web.md);
-visual rules are in [design-spec](../../co-design/design-spec.md). This document
-has what is specific to CalCo.
+The Elm app in `frontend-web/` draws the pages and runs on the shared Rust core,
+compiled to WebAssembly. What the app does (requests, caching, validation,
+routes, navigation, most text) is in [`frontend-core/`](../frontend-core/README.md), so the state,
+routing and API rules of the [family web conventions](../../co-design/web.md)
+don't apply here; its rules for views do. Visual rules are in
+[design-spec](../../co-design/design-spec.md). This document has what is specific
+to CalCo.
 
 ## Structure
 
+```text
+Page/*.elm --Action--> Page.elm --Event--> Main port --> index.js, core.js --> core (WASM)
+     ^                                                                          |
+     +-- Core.* views <-- Main port <-- the new view, or work for the browser <-+
+```
+
+- `frontend-web/core/elm/Core/*` are Elm types and JSON codecs that `just build-web-core`
+  generates from the core's `ViewModel` and `Event`, with the WebAssembly in
+  `frontend-web/core/wasm/`. Neither is committed: never edit them, change the Rust type.
+- A page is `view env menu page`, where `page` is the core's view of it. It
+  returns `Action`s: `Send` an event to the core, or something Elm keeps for
+  itself, such as an open menu or the suggestion under the arrow keys.
+- `Page.elm` maps each `Core.PageView` to its page and keeps the open menu.
 - `Chrome.elm` holds device, navigation, profile and theme state;
   `View.Chrome` draws the shell.
-- `Store.elm` caches session data and date-keyed diary data. Callers name a
-  resource through `Store.Access` and use only `request`, `settle`, `cached`,
-  `seed` and `invalidate`. It sits at the top level because cached failures use
-  `Api.Client.ApiError`, which `Data` may not import.
-- `Page` describes each cached resource once: where it lives, how to fetch it
-  and which panes it feeds. New panes are filled from the cache; reused panes
-  are left alone.
-- A small layer above the pane keys keeps context that isn't in the route, such
-  as a food opened from search.
-- A saved food log invalidates the matching diary and calendar panes, and
-  cached latest-slot suggestions whose lookback window includes the date.
-- `Data.LocalCtx` carries the browser's local date and timezone.
+- `core.js` runs the core and its effects: requests, timers and the `ShellOp`s
+  that `index.js` carries out.
+- `typing.js` holds Elm's next frame until the core has heard a keystroke;
+  otherwise Elm would put back the text from before it. Import it before Elm.
 
 ## Routes And Navigation
 
-Routes, from `frontend-web/src/Data/Route.elm`:
+The core parses these (`frontend-core/src/route.rs`); `Data.Route` writes links and
+reads the path of the page on screen, so change both:
 
 ```text
 /setup
@@ -92,25 +101,23 @@ Admins get the same destinations plus Admin (`/admin` and its user routes). On
 Phone, which has no Admin tab, they open it from the Settings page, and the
 Settings tab stays current there.
 
-### Boot And Pane Plan
+### Boot And Panes
 
-`panePlanForRoute` gives each pane its key, order, role, skeleton and
-`requiresToday`. `Page.panesForRoute` uses it for the loaded workspace, and
-`Page.bootstrapView` for the same shape before the page exists. A plan that
-needs the local date produces no panes until the date arrives. A page with its
-own loading body overrides the neutral skeleton with `withSkeleton`.
+The core decides which pages are open and which one stays beside the current
+page (`ViewModel.side`). `Page.visiblePanes` shows both on a desktop and only the
+current one on smaller screens.
 
-- `Page.bootShell` runs before the session is known, so it shows only the
-  neutral skeleton. It must not guess Diary, Admin or Login.
-- `Page.isBusy` is the source of truth for page-level `aria-busy`: the date gate
-  and first loads, not settled failures.
-- Chrome reserves the phone bottom-nav space from the route and session, not
+- `Page.bootShell` runs before the first view, so it shows only the neutral
+  skeleton. It must not guess Diary, Admin or Login.
+- `Page.isBusy` is the source of truth for page-level `aria-busy`: first loads,
+  not settled failures.
+- Chrome reserves the phone bottom-nav space from the route and account, not
   from loading, so the nav doesn't jump.
 
 ## Runtime Shape
 
-`src/index.js` starts Elm and owns the ports: local date and timezone, theme and
-language, page reload, camera scanning (`barcodeScanner.js`), shrinking
+`src/index.js` starts the core and Elm and owns the ports: core events and views, local
+date and timezone, theme and language, page reload, camera scanning (`barcodeScanner.js`), shrinking
 photos (`photoShrinker.js`) and clipboard copy.
 
 Theme and language load from `localStorage` through flags and are saved through
@@ -133,8 +140,7 @@ scan completes or is cancelled.
 
 ### Auth
 
-- `Page.Users.BootstrapSetup`
-- `Page.Users.Login`
+- `Page.Users.SignIn` (login and first-run setup)
 - `Page.Users.Dashboard`
 - `Page.Users.CreateUser`
 - `Page.Users.EditUser`
@@ -180,8 +186,10 @@ destination in the navigation.
 
 Users set calories, protein and fat; carbs are read-only and take the calories
 those leave, so a goal always adds up. The exact carbs are saved and shown
-rounded to a gram. When protein and fat already use more than the calories, the
-page says so and Save is disabled. `Ui.Stepper` renders each −/+ number field.
+rounded to a gram. Save is enabled only for valid edits, with positive calories
+and enough calories for protein and fat; it stays disabled for clean, invalid or
+overspent goals. When protein and fat already use more than the calories, the
+page says so. `Ui.Stepper` renders each −/+ number field.
 
 ### Library
 
@@ -218,32 +226,22 @@ one-time secret reveal with Copy and Done. The chrome behind both dialogs is
 inert; leaving the page discards the raw token. If clipboard access fails, the
 token stays selectable. Anonymous visitors go to login.
 
-`Data.ApiKey` owns key metadata types, creation payloads, and decoding.
-`Api.ApiKeys` owns list, create, and revoke requests through `Api.Client`.
-Copying is a request/result port pair: the create page returns `CopyText`, `Main`
-sends a `copyText` request (generation, request id, text), `index.js` uses
-`navigator.clipboard.writeText`, and `Main` subscribes to `copyTextResult` before
-forwarding `CopyTextResult` back to the active pane.
-
 ### Foods
 
 - `Page.Food.Search`
 - `Page.Food.Show`
 - `Page.CustomFood.List`
-- `Page.CustomFood.Create`
 - `Page.CustomFood.Show`
-- `Page.CustomFood.Edit`
+- `Page.FoodEditor` (new and edited foods, and one-off logs)
 
 Food search supports manual barcode lookup and camera scanning on compatible
 devices. Both use the same local-first API: a local match opens immediately,
 while a catalog miss is fetched from Open Food Facts, persisted, and then
 opened. The food detail page displays the API-provided import note for a newly
-fetched product. Barcode lookup responses decode to
-`Api.Foods.BarcodeLookupMeta`. If neither source has the barcode, the existing
+fetched product. If neither source has the barcode, the existing
 not-found state offers the one-off log form and passes the barcode in its URL.
 That form then starts with saving the food turned on, because only a saved food
-keeps a barcode. Leaving a page that uses the camera stops it: `Main` compares
-`Page.usesCamera` before and after a route change. A `404` gets a barcode-specific
+keeps a barcode. Leaving a page that uses the camera stops it. A `404` gets a barcode-specific
 not-found message; other failures retain the API error message in the error
 banner, while the custom-food action remains available.
 
@@ -255,7 +253,7 @@ portion when there is no history. A history response that arrives late never
 replaces an amount the user has changed. Everything else nutritional follows the
 Log button.
 
-`View.Nutrients.composition` is the one calories-and-macros block; every screen
+`View.Nutrients.compositionCard` is the one calories-and-macros block; every screen
 that shows a food's nutrition uses it.
 
 ### Logs
@@ -273,7 +271,7 @@ logs; [Backend](backend.md) has the contract. The server saves nothing from a
 chat: the user saves the card, and the page calls the normal food and log
 endpoints.
 
-- The chat model lives in `Page.Model`, not in its pane, so the conversation, an
+- The core keeps the chat when its page closes, so the conversation, an
   unsaved card and a save in progress survive a visit to another page. Reloading
   the page or signing out clears them.
 - Rows save one at a time, foods first. Once a food is saved, its logs use the
@@ -287,26 +285,23 @@ endpoints.
 - `Component.ChatRowEditor` edits a row in place of the card, because
   `Ui.Feedback.modalOverlay` can't scroll a long form.
 - Model and web text is shown as plain text. Only `https` source pages become
-  links (`Data.Food.sourcePage`). A food saved with one shows **Found online** on
+  links. A food saved with one shows **Found online** on
   its page, and editing the food keeps it.
 - `Component.ChatAttachments` holds the photos and barcode for the next message, up
   to 4 photos a message and 8 a chat. The browser shrinks photos first
-  (`photoShrinker.js`). Sent photos stay in memory until **New chat**, because every
-  request carries all of them; `Main` revokes a preview once no page shows it.
+  (`photoShrinker.js`). `index.js` keeps the files and the core knows them by
+  id. Sent photos stay in memory until **New chat**, because every request carries all
+  of them.
 - A message the server refuses (bad photo, too large) comes back to the composer,
   before anything typed since. Left in the chat, it would make every later request fail too.
 - An edit of a saved food lists only what changes, and saving it sends the version
   the chat read. A `409` asks the user to ask again.
-- The `requestChatCtx`/`chatCtxReceived` ports supply the date, local time, time
-  zone, country and a fresh conversation id when a message is sent.
 
 ### Meals
 
 - `Page.Meal.List`
 - `Page.Meal.Show`
-- `Page.Meal.Create`
-- `Page.Meal.Edit`
-- `Page.Meal.Form`
+- `Page.Meal.Editor`
 
 Components are edited inside the meal form.
 
@@ -353,8 +348,7 @@ Tokens (`Ui.Theme.Theme`, light and dark):
 - Progress levels: `levelFar`, `levelMid`, `levelAlmost`, `levelMet`; over
   target `over1`, `over2`, `over3` and `overText`.
 
-`Ui.Level` owns the level thresholds, calorie status and Ringo's over-target
-body. `restingPose` in `Page/Diary/Day.elm` picks his mood for the day.
+The core owns the level thresholds, calorie status and Ringo's mood for the day.
 Selected states (chips, option rows, theme choice, search scope) use
 `accentSoft` as the fill and `accentInk` as the text.
 
@@ -390,13 +384,9 @@ Loading skeletons have two layers:
   bar/button helpers. They only describe geometry; they never fetch data or
   know a route.
 - Page and component modules own their `skeletonView` recipe. The page's own
-  loading branch and `Page.bootstrapView` call the same public function, so the
-  boot skeleton cannot drift from the in-page one. The one in-place exception is
-  `/search`: its boot skeleton and initial recents body share the
-  `searchControlsSkeleton`/`recentsSectionSkeleton` recipes, but the page has no
+  loading branch uses it. The one in-place exception is `/search`: it has no
   page-level pending state, so `isBusy` is always `False` and the sub-skeletons
-  stay non-announcing. The food and meal editor recipes live in
-  `Component.FoodEditor` and `Component.Meal.Form`; the reusable nutrition card
+  stay non-announcing. The reusable nutrition card
   lives in `View.Nutrients.skeletonCard`.
 
 Dependency direction is `Ui.Skeleton -> Ui.Page`: the skeleton module may call

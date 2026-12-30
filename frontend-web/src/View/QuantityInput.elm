@@ -1,11 +1,9 @@
 module View.QuantityInput exposing (dropdown, dropdownSkeleton, unitOptions)
 
-import Data.Food exposing (UnitItem)
-import Data.Nutrition as Nutrition exposing (Quantity, defaultCode)
+import Core.Quantity exposing (Quantity)
+import Core.QuickAmount exposing (QuickAmount)
+import Core.UnitView exposing (UnitView)
 import Element exposing (Element)
-import I18n
-import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
@@ -26,11 +24,11 @@ dropdown :
         , onAmountChange : String -> msg
         , unitLabel : String
         , unit : String
-        , units : List UnitItem
+        , units : List UnitView
         , onUnitChange : String -> msg
         , unitOpen : Bool
         , onUnitToggle : msg
-        , quickAmounts : List Quantity
+        , quickAmounts : List QuickAmount
         , onQuickAmount : Quantity -> msg
         }
     -> Element msg
@@ -51,7 +49,7 @@ dropdown env config =
                     env.language
                     { label = config.unitLabel
                     , selected = config.unit
-                    , options = unitOptions env.language config.unit config.units
+                    , options = unitOptions config.units
                     , onChange = config.onUnitChange
                     , isOpen = config.unitOpen
                     , onToggle = config.onUnitToggle
@@ -62,13 +60,13 @@ dropdown env config =
         quickAmounts : List (Element msg)
         quickAmounts =
             List.map
-                (\quantity ->
+                (\quick ->
                     Button.textButton env.device
                         env.theme
                         { tone = Button.Soft
                         , width = Button.ContentWidth
-                        , label = Nutrition.displayQuantityText quantity
-                        , onPress = config.onQuickAmount quantity
+                        , label = quick.label
+                        , onPress = config.onQuickAmount quick.quantity
                         , submitState = Nothing
                         , submittingLabel = Nothing
                         , trailing = Nothing
@@ -111,34 +109,10 @@ dropdownSkeleton theme =
         ]
 
 
-unitOptions : Language -> String -> List UnitItem -> List ( String, String )
-unitOptions language selected units =
-    units |> ensureSelected selected |> options language
-
-
-ensureSelected : String -> List UnitItem -> List UnitItem
-ensureSelected selectedUnit units =
-    if String.isEmpty selectedUnit || List.any (\unit -> unit.code == selectedUnit) units then
-        units
+unitOptions : List UnitView -> List ( String, String )
+unitOptions units =
+    if List.isEmpty units then
+        [ ( "g", "g" ) ]
 
     else
-        { code = selectedUnit, name = selectedUnit, kind = "" } :: units
-
-
-options : Language -> List UnitItem -> List ( String, String )
-options language units =
-    case units of
-        [] ->
-            [ ( defaultCode, defaultCode ) ]
-
-        _ ->
-            List.map (\unit -> ( unit.code, label language unit )) units
-
-
-label : Language -> UnitItem -> String
-label language unit =
-    if unit.name == unit.code then
-        unit.code
-
-    else
-        I18n.t language (TidUiUnitWithCode unit.name unit.code)
+        List.map (\unit -> ( unit.code, unit.label )) units

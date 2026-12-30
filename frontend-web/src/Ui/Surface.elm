@@ -24,7 +24,7 @@ import Html.Attributes
 import I18n
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
-import Ui.Common exposing (minWidthZero, testId, toCssColor, uiClass)
+import Ui.Common exposing (minWidthZero, stableColumn, testId, toCssColor, uiClass)
 import Ui.DesignTokens
     exposing
         ( plateRadiusLarge
@@ -291,7 +291,7 @@ panel theme config =
 
     else
         surfaceShell theme
-            [ Element.column
+            [ stableColumn
                 [ Element.width Element.fill, Element.padding space16, Element.spacing space12 ]
                 bodySlot
             ]

@@ -2,7 +2,6 @@ module Page.Settings.Landing exposing
     ( Model
     , Msg(..)
     , OutMsg(..)
-    , dismissTransient
     , init
     , menuPlacementFor
     , subscriptions

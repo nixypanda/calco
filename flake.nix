@@ -29,6 +29,13 @@
               "rust-analyzer"
               "llvm-tools"
             ];
+            targets = [
+              "wasm32-unknown-unknown"
+            ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              "aarch64-apple-ios"
+              "aarch64-apple-ios-sim"
+            ];
           };
 
           rustPlatform = pkgs.makeRustPlatform {
@@ -50,8 +57,11 @@
             rustToolchain = toolchain;
           };
 
+          packages.web-core = pkgs.callPackage ./nix/web-core.nix { inherit rustPlatform; };
+
           packages.frontend = pkgs.callPackage ./nix/frontend.nix {
             inherit frontendVersion;
+            webCore = self.packages.${system}.web-core;
           };
 
           packages.default = self.packages.${system}.backend;
@@ -79,6 +89,9 @@
                 elmPackages.elm-format
                 elmPackages.elm-review
                 elmPackages.elm-test
+                # The same version as `wasm-bindgen` in frontend-core/Cargo.toml.
+                wasm-bindgen-cli_0_2_130
+                binaryen
 
                 # Native frontend formatting and linting
                 swiftformat

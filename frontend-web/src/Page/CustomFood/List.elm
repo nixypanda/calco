@@ -1,23 +1,15 @@
-module Page.CustomFood.List exposing
-    ( Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , contentView
-    , init
-    , isBusy
-    , skeletonView
-    , update
-    )
+module Page.CustomFood.List exposing (view)
 
-import Api.Client as Client
-import Api.Foods as Foods exposing (ProductDetail)
-import Data.Nutrition as Nutrition
-import Data.Route exposing (Route(..))
+import Action exposing (Action(..))
+import Core.LibraryItemView exposing (LibraryItemView)
+import Core.LibraryListEvent as LibraryListEvent exposing (LibraryListEvent)
+import Core.LibraryListView exposing (LibraryListView)
+import Core.Status as Status
+import Data.Route as Route
 import Element exposing (Element)
 import I18n
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Chip as Chip
 import Ui.DesignTokens as DesignTokens
@@ -27,198 +19,76 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
-import View.Nutrients
+import View.Nutrients as Nutrients
+import View.Problem as Problem
 
 
-
--- MODEL
-
-
-type Model
-    = Loading
-    | LoadFailed Client.ApiError
-    | Loaded (List ProductDetail)
-
-
-type OutMsg
-    = NoOp
-    | RequestFoods
-    | Navigate Route
-    | SessionExpired
-
-
-init : ( Model, OutMsg )
-init =
-    ( Loading, RequestFoods )
-
-
-{-| Only the initial fetch is busy; `LoadFailed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading ->
-            True
-
-        _ ->
-            False
-
-
-
--- UPDATE
-
-
-type Msg
-    = FoodsLoaded (Result Client.ApiError Foods.CustomFoodListResponse)
-    | OpenFoodClicked String
-    | CreateClicked
-    | BackClicked
-    | RetryClicked
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        FoodsLoaded result ->
-            case result of
-                Ok response ->
-                    ( Loaded response.items, Cmd.none, NoOp )
-
-                Err error ->
-                    failure error model
-
-        OpenFoodClicked id ->
-            ( model, Cmd.none, Navigate (CustomFoodShow id) )
-
-        CreateClicked ->
-            ( model, Cmd.none, Navigate CustomFoodCreate )
-
-        BackClicked ->
-            ( model, Cmd.none, Navigate Library )
-
-        RetryClicked ->
-            ( Loading, Cmd.none, RequestFoods )
-
-
-failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure error =
-    Client.failure
-        { noOp = NoOp
-        , sessionExpired = SessionExpired
-        , applyError = \_ _ -> LoadFailed error
-        }
-        error
-
-
-
--- VIEW
-
-
-contentView : Env -> Model -> Element Msg
-contentView env model =
+view : Env -> LibraryListView -> Element (Action LibraryListEvent)
+view env page =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ UiPage.titledHeader env
             { back =
                 Just
                     { title = I18n.t env.language TidNavBack
-                    , onPress = BackClicked
+                    , onPress = Open Route.Library
                     }
             , title = I18n.t env.language TidTitleMyFoods
             , actions = []
             }
-        , case model of
-            Loaded _ ->
-                Element.none
+        , case page.status of
+            Status.Failed problem ->
+                Problem.retry env problem
 
-            LoadFailed error ->
-                Feedback.errorRetry env.theme
-                    env.language
-                    env.device
-                    { message = Client.displayError env.language error
-                    , pose = ApiProblem.pose error
-                    , title = ApiProblem.title env.language error
-                    , onRetry = RetryClicked
-                    }
+            Status.Loading ->
+                Skeleton.busy
+                    { label = I18n.t env.language TidCommonLoading }
+                    [ skeletonView env ]
 
-            Loading ->
-                Element.none
-        , bodyView env model
+            Status.Ready ->
+                listView env page.rows
         ]
 
 
-bodyView : Env -> Model -> Element Msg
-bodyView env model =
-    case model of
-        Loaded foods ->
-            Surface.section env.theme
-                { header =
-                    Just (createActions env)
-                , body =
-                    if List.isEmpty foods then
-                        [ Feedback.emptyState env.theme
-                            (I18n.t env.language TidCustomFoodListEmpty)
-                        ]
+listView : Env -> List LibraryItemView -> Element (Action LibraryListEvent)
+listView env rows =
+    Surface.section env.theme
+        { header = Just (createButton env)
+        , body =
+            if List.isEmpty rows then
+                [ Feedback.emptyState env.theme (I18n.t env.language TidCustomFoodListEmpty) ]
 
-                    else
-                        List.intersperse (Surface.hairline env.theme) (List.map (foodRow env) foods)
-                , footer = Nothing
-                }
-
-        LoadFailed _ ->
-            Element.none
-
-        Loading ->
-            Skeleton.busy
-                { label = I18n.t env.language TidCommonLoading }
-                [ skeletonView env ]
+            else
+                List.intersperse (Surface.hairline env.theme) (List.map (foodRow env) rows)
+        , footer = Nothing
+        }
 
 
-createActions : Env -> Element Msg
-createActions env =
+createButton : Env -> Element (Action LibraryListEvent)
+createButton env =
     Button.textButton env.device
         env.theme
         { tone = Button.Primary
         , width = Button.FullWidth
         , label = I18n.t env.language TidTitleCreateFood
-        , onPress = CreateClicked
+        , onPress = Send LibraryListEvent.Create
         , submitState = Nothing
         , submittingLabel = Nothing
         , trailing = Nothing
         }
 
 
-foodRow : Env -> ProductDetail -> Element Msg
+foodRow : Env -> LibraryItemView -> Element (Action LibraryListEvent)
 foodRow env food =
-    let
-        macroDot : Element Msg
-        macroDot =
-            View.Nutrients.macroDot env
-                (food.nutritionSummary.per100g |> Nutrition.summaryToNutrients)
-    in
     Surface.listRow
-        { onSelect = OpenFoodClicked food.id
-        , leading = [ macroDot ]
+        { onSelect = Send (LibraryListEvent.Open food.id)
+        , leading = [ Nutrients.macroDot env food.dominant ]
         , title = Typography.wrappedListItemTitle env.theme food.name
         , subtitle =
-            [ Typography.mutedBodyParagraph env.theme (foodSummaryText env.language food)
-            , Chip.chips env.theme food.categories
+            [ Typography.mutedBodyParagraph env.theme (Text.dotSeparated [ food.brand, food.kcal ])
+            , Chip.chips env.theme food.tags
             ]
         , trailing = []
         }
-
-
-foodSummaryText : Language -> ProductDetail -> String
-foodSummaryText language food =
-    [ food.brand
-    , Maybe.map
-        (\kcal ->
-            I18n.t language
-                (TidSearchKcalPer100g (String.fromInt (round (Nutrition.safeAmount kcal))))
-        )
-        food.nutritionSummary.per100g.energyKcal
-    ]
-        |> Text.dotSeparated
 
 
 {-| The page body below `contentView`'s column. The caller owns the single

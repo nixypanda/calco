@@ -1,14 +1,8 @@
+import CalCoCore
 import SwiftUI
 
-struct NutritionTableRow: Identifiable {
-    let id: String
-    let name: String
-    let amount: String
-    let unit: String
-}
-
 struct NutritionTable: View {
-    let rows: [NutritionTableRow]
+    let rows: [NutrientAmountView]
     var accessibilityScope: String?
     /// The text style for amount cells; hosts that render the table small
     /// (for example an assistant draft) pass their own.
@@ -30,9 +24,9 @@ struct NutritionTable: View {
     private func table(scope: String?) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: Spacing.m) {
-                ForEach(rows) { row in
+                ForEach(rows, id: \.code) { row in
                     if let scope {
-                        stackedCells(row, prefix: "\(scope).\(row.id)")
+                        stackedCells(row, prefix: "\(scope).\(row.code)")
                     } else {
                         stackedCells(row, prefix: nil)
                             .accessibilityElement(children: .combine)
@@ -47,9 +41,9 @@ struct NutritionTable: View {
 
     private func grid(scope: String?) -> some View {
         Grid(alignment: .leading, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.s) {
-            ForEach(rows) { row in
+            ForEach(rows, id: \.code) { row in
                 if let scope {
-                    cells(row, prefix: "\(scope).\(row.id)")
+                    cells(row, prefix: "\(scope).\(row.code)")
                 } else {
                     cells(row, prefix: nil)
                         .accessibilityElement(children: .combine)
@@ -59,7 +53,12 @@ struct NutritionTable: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func cells(_ row: NutritionTableRow, prefix: String?) -> some View {
+    /// iOS calls energy "Calories" wherever a food's nutrition is shown.
+    private func title(_ row: NutrientAmountView) -> String {
+        row.code == "ENERGY_KCAL" ? String(localized: "meals.nutrient.energy") : row.label
+    }
+
+    private func cells(_ row: NutrientAmountView, prefix: String?) -> some View {
         GridRow(alignment: .firstTextBaseline) {
             name(row, prefix: prefix)
             amount(row, prefix: prefix)
@@ -70,7 +69,7 @@ struct NutritionTable: View {
     }
 
     /// Three columns leave no room for the name at accessibility sizes.
-    private func stackedCells(_ row: NutritionTableRow, prefix: String?) -> some View {
+    private func stackedCells(_ row: NutrientAmountView, prefix: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             name(row, prefix: prefix)
             ViewThatFits(in: .horizontal) {
@@ -86,22 +85,22 @@ struct NutritionTable: View {
         }
     }
 
-    private func name(_ row: NutritionTableRow, prefix: String?) -> some View {
-        identified(Text(row.name), by: prefix.map { "\($0).name" })
+    private func name(_ row: NutrientAmountView, prefix: String?) -> some View {
+        identified(Text(title(row)), by: prefix.map { "\($0).name" })
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func amount(_ row: NutritionTableRow, prefix: String?) -> some View {
+    private func amount(_ row: NutrientAmountView, prefix: String?) -> some View {
         identified(
-            Text(DisplayNumberFormat.decimal(row.amount, fixed: true)).numeral(numeralStyle),
+            Text(DisplayNumberFormat.decimal(row.value, fixed: true)).numeral(numeralStyle),
             by: prefix.map { "\($0).amount" },
         )
         .fixedSize()
         .foregroundStyle(.secondary)
     }
 
-    private func unit(_ row: NutritionTableRow, prefix: String?) -> some View {
+    private func unit(_ row: NutrientAmountView, prefix: String?) -> some View {
         identified(Text(row.unit), by: prefix.map { "\($0).unit" })
             .fixedSize()
             .foregroundStyle(.secondary)

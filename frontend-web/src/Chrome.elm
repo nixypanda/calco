@@ -13,7 +13,7 @@ module Chrome exposing
     , viewFrame
     )
 
-import Data.Auth as Auth exposing (Session)
+import Data.Account exposing (Account)
 import Data.Route exposing (Route)
 import Element exposing (Device, Element)
 import Element.Region as Region
@@ -186,13 +186,13 @@ closeOnLayoutChange previous next model =
 
 bottomNavLayoutAttrs :
     Env
-    -> Session
+    -> Maybe Account
     -> Route
     -> Bool
     -> (Msg -> msg)
     -> List (Element.Attribute msg)
-bottomNavLayoutAttrs env session route chromeSuppressed toMsg =
-    if showBottomNav env session chromeSuppressed route then
+bottomNavLayoutAttrs env account route chromeSuppressed toMsg =
+    if showBottomNav env account chromeSuppressed route then
         [ Element.inFront
             (Element.el [ Element.width Element.fill, Element.alignBottom ]
                 (View.Chrome.bottomNavBar env route (toMsg << NavigateClicked))
@@ -206,7 +206,7 @@ bottomNavLayoutAttrs env session route chromeSuppressed toMsg =
 viewFrame :
     Env
     -> Model
-    -> Session
+    -> Maybe Account
     -> Route
     -> Bool
     -> Bool
@@ -214,21 +214,21 @@ viewFrame :
     -> Element msg
     -> (Msg -> msg)
     -> Element msg
-viewFrame env model session route chromeSuppressed pageBusy updateBanner page toMsg =
+viewFrame env model account route chromeSuppressed pageBusy updateBanner page toMsg =
     let
         reserveBottomNav : Bool
         reserveBottomNav =
-            View.Chrome.shouldReserveBottomNav env session route
+            View.Chrome.shouldReserveBottomNav env account route
 
         profileMenuEl : Maybe (Element msg)
         profileMenuEl =
             if
                 isMenuOpen ProfileMenu model
-                    && View.Chrome.showsAppChrome session chromeSuppressed route
+                    && View.Chrome.showsAppChrome account chromeSuppressed route
             then
                 Just
                     (View.Chrome.profileMenu env
-                        session
+                        account
                         { onSettings = toMsg (NavigateClicked Data.Route.Settings)
                         , onLogout = toMsg LogoutClicked
                         , onClose = toMsg ProfileMenuClosed
@@ -254,7 +254,7 @@ viewFrame env model session route chromeSuppressed pageBusy updateBanner page to
             , UiCommon.testId "app-shell-content"
             ]
             (View.Chrome.topBarView env
-                session
+                account
                 route
                 chromeSuppressed
                 { open = isMenuOpen ThemeMenu model
@@ -265,7 +265,7 @@ viewFrame env model session route chromeSuppressed pageBusy updateBanner page to
                 (toMsg ProfileClicked)
                 (toMsg << LanguageClicked)
                 (toMsg << NavigateClicked)
-                { profileLabel = profileLetter session
+                { profileLabel = profileLetter account
                 , profileMenu = profileMenuEl
                 , onClose = toMsg ProfileMenuClosed
                 }
@@ -275,9 +275,9 @@ viewFrame env model session route chromeSuppressed pageBusy updateBanner page to
         ]
 
 
-showBottomNav : Env -> Session -> Bool -> Route -> Bool
-showBottomNav env session chromeSuppressed route =
-    View.Chrome.showBottomNav env session chromeSuppressed route
+showBottomNav : Env -> Maybe Account -> Bool -> Route -> Bool
+showBottomNav env account chromeSuppressed route =
+    View.Chrome.showBottomNav env account chromeSuppressed route
 
 
 pageAttrs : Bool -> Bool -> List (Element.Attribute msg)
@@ -315,11 +315,6 @@ bottomNavClearance =
     56
 
 
-profileLetter : Session -> String
-profileLetter session =
-    case session of
-        Auth.Authenticated identity ->
-            Text.initial identity.username
-
-        _ ->
-            "?"
+profileLetter : Maybe Account -> String
+profileLetter account =
+    account |> Maybe.map (Text.initial << .username) |> Maybe.withDefault "?"

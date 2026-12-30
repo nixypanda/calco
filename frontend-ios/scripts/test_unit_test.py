@@ -11,14 +11,8 @@ import unit_test as runner
 
 class UnitTestRunnerTests(unittest.TestCase):
     def test_defaults_to_whole_unit_target(self):
-        command = runner.test_command("UDID", [], False)
+        command = runner.test_command("UDID", [])
         self.assertIn("-only-testing:CalCoTests", command)
-        self.assertNotIn(native.MACRO_SKIP_FLAG, command)
-
-    def test_macro_bypass_travels_with_locked_resolution(self):
-        command = runner.test_command("UDID", [], True)
-        self.assertIn(native.MACRO_SKIP_FLAG, command)
-        self.assertIn(native.LOCKFILE_FLAG, command)
 
     def test_selectors_stay_inside_the_unit_target(self):
         self.assertEqual(runner.selector("MealsTests"), "CalCoTests/MealsTests")

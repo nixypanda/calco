@@ -1,10 +1,5 @@
-module View.DeleteModal exposing
-    ( DeleteState(..)
-    , confirmModalView
-    , deleteModalView
-    )
+module View.DeleteModal exposing (confirmModalView)
 
-import Api.Client as Client
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
@@ -15,46 +10,6 @@ import Ui.Feedback as Feedback
 import Ui.Typography as Typography
 
 
-type DeleteState
-    = DeleteIdle
-    | DeleteConfirming
-    | Deleting
-    | DeleteFailed Client.ApiError
-
-
-deleteModalView :
-    Env
-    ->
-        { title : String
-        , description : String
-        , confirmLabel : String
-        , pendingLabel : String
-        , onCancel : msg
-        , onConfirm : msg
-        }
-    -> DeleteState
-    -> Maybe (Element msg)
-deleteModalView env config deleteState =
-    case deleteState of
-        DeleteConfirming ->
-            Just (confirmModalView env config { pending = False, error = Nothing })
-
-        Deleting ->
-            Just (confirmModalView env config { pending = True, error = Nothing })
-
-        DeleteFailed error ->
-            Just
-                (confirmModalView env
-                    config
-                    { pending = False, error = Just (Client.displayError env.language error) }
-                )
-
-        DeleteIdle ->
-            Nothing
-
-
-{-| Shared confirmation dialog for destructive actions that are not deletes.
--}
 confirmModalView :
     Env
     ->

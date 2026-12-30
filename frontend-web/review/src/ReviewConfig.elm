@@ -35,10 +35,7 @@ config =
     , NoExposingEverything.rule
     , NoInconsistentAliases.config
         [ ( "Browser.Navigation", "Nav" )
-        , ( "Data.Auth", "Auth" )
-        , ( "Data.ItemNameLookup", "ItemNameLookup" )
         , ( "Data.Search", "Search" )
-        , ( "Data.User", "User" )
         , ( "Element.Background", "Background" )
         , ( "Element.Border", "Border" )
         , ( "Element.Font", "Font" )
@@ -47,8 +44,6 @@ config =
         , ( "Json.Decode", "Decode" )
         , ( "Json.Encode", "Encode" )
         , ( "Lib.Date", "LocalDate" )
-        , ( "Lib.Json", "Json" )
-        , ( "Lib.ListExtra", "ListExtra" )
         , ( "Lib.Number", "Number" )
         , ( "Lib.Text", "Text" )
         , ( "Url.Builder", "Builder" )
@@ -74,6 +69,7 @@ config =
     , NoUnused.Variables.rule
     , Simplify.rule Simplify.defaults
     , NoMissingSubscriptionsCall.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "tests/" ]
     , NoRawDesignValues.rule
         |> Review.Rule.ignoreErrorsForFiles
             [ "src/Ui/DesignTokens.elm", "src/Ui/Ringo.elm", "src/Ui/Typography.elm" ]
@@ -81,4 +77,4 @@ config =
     , NoRecursiveUpdate.rule
     , NoUselessSubscriptions.rule
     ]
-        |> List.map (Review.Rule.ignoreErrorsForDirectories [ "generated" ])
+        |> List.map (Review.Rule.ignoreErrorsForDirectories [ "generated", "core" ])

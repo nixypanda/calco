@@ -124,15 +124,10 @@ class ParsingTests(unittest.TestCase):
                 with self.assertRaises(dv.UsageError):
                     ui.assign_ports(base, count)
 
-    def test_build_and_test_vectors_couple_macro_flags(self):
-        plain = ui.build_command("/r", False)
-        audited = ui.build_command("/r", True)
-        self.assertNotIn(dv.LOCKFILE_FLAG, plain)
-        self.assertNotIn(dv.MACRO_SKIP_FLAG, plain)
-        self.assertEqual(plain[plain.index("-derivedDataPath") + 1], "/r")
-        self.assertIn(dv.LOCKFILE_FLAG, audited)
-        self.assertIn(dv.MACRO_SKIP_FLAG, audited)
-        self.assertEqual(audited[-1], "build-for-testing")
+    def test_build_and_test_vectors_use_the_shared_build(self):
+        build = ui.build_command("/r")
+        self.assertEqual(build[build.index("-derivedDataPath") + 1], "/r")
+        self.assertEqual(build[-1], "build-for-testing")
         run = ui.DeviceRun(
             "ios:mini",
             "ios",

@@ -2,21 +2,11 @@ module Data.Calendar exposing
     ( dayKey
     , monthCells
     , monthEnd
-    , monthKey
-    , monthLabel
     , monthStart
     , shiftMonth
     )
 
-import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
-import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
-
-
-monthKey : LocalDate -> String
-monthKey date =
-    String.left 7 (LocalDate.format date)
 
 
 shiftMonth : Int -> String -> String
@@ -79,16 +69,6 @@ monthEnd period =
 dayKey : String -> Int -> String
 dayKey period day =
     period ++ "-" ++ String.padLeft 2 '0' (String.fromInt day)
-
-
-monthLabel : Language -> String -> String
-monthLabel language period =
-    case parseMonth period of
-        Just ( year, month ) ->
-            I18n.t language (TidCalendarMonthYear (monthName language month) (String.fromInt year))
-
-        Nothing ->
-            period
 
 
 parseMonth : String -> Maybe ( Int, Int )
@@ -169,46 +149,3 @@ dayOfWeek year month day =
                 + floor (toFloat adjustedYear / 400)
     in
     modBy 7 (zeroSunday + 6)
-
-
-monthName : Language -> Int -> String
-monthName language month =
-    case month of
-        1 ->
-            I18n.t language TidCalendarMonthJanuary
-
-        2 ->
-            I18n.t language TidCalendarMonthFebruary
-
-        3 ->
-            I18n.t language TidCalendarMonthMarch
-
-        4 ->
-            I18n.t language TidCalendarMonthApril
-
-        5 ->
-            I18n.t language TidCalendarMonthMay
-
-        6 ->
-            I18n.t language TidCalendarMonthJune
-
-        7 ->
-            I18n.t language TidCalendarMonthJuly
-
-        8 ->
-            I18n.t language TidCalendarMonthAugust
-
-        9 ->
-            I18n.t language TidCalendarMonthSeptember
-
-        10 ->
-            I18n.t language TidCalendarMonthOctober
-
-        11 ->
-            I18n.t language TidCalendarMonthNovember
-
-        12 ->
-            I18n.t language TidCalendarMonthDecember
-
-        _ ->
-            ""

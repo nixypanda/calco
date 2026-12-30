@@ -1,24 +1,13 @@
+import CalCoCore
 import SwiftUI
 
-extension SessionCoordinator.Failure {
-    /// Ringo's face for a failed restore: transport failures are unreachable,
-    /// and every other failure (including a server message) is a server error.
-    var restorePose: RingoPose {
-        switch self {
-        case .networkUnavailable, .timedOut: .unreachable
-        case .invalidCredentials, .invalidServer, .cancelled, .unknown, .server: .serverError
-        }
-    }
-}
-
 struct AuthRestoreFailure: View {
-    let failure: SessionCoordinator.Failure
-    let onRetry: () -> Void
-    let onReturnToLogin: () -> Void
+    @Environment(AppCore.self) private var core
+    let problem: Problem
 
     var body: some View {
         VStack(spacing: Spacing.l) {
-            RingoView(pose: failure.restorePose, size: 120)
+            RingoView(pose: problem.pose.ringo, size: 120)
 
             Text(
                 String(localized: "auth.session.restoreFailed.title",
@@ -28,7 +17,7 @@ struct AuthRestoreFailure: View {
             .fontWeight(.semibold)
             .multilineTextAlignment(.center)
 
-            Text(restoreFailureMessage(failure))
+            Text(problem.message)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
@@ -36,7 +25,7 @@ struct AuthRestoreFailure: View {
                 String(localized: "auth.session.retry",
                        comment: "Retries restoring the session after a transport failure"),
             ) {
-                onRetry()
+                core.send(.retry)
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("auth.session.retry")
@@ -45,31 +34,12 @@ struct AuthRestoreFailure: View {
                 String(localized: "auth.session.changeServer",
                        comment: "Returns to login from a failed restore so the server can be changed"),
             ) {
-                onReturnToLogin()
+                core.send(.changeServer)
             }
             .accessibilityIdentifier("auth.session.changeServer")
         }
         .padding()
         .centeredContentWidth(480)
         .accessibilityIdentifier("auth.session.restoreFailed")
-    }
-
-    private func restoreFailureMessage(
-        _ failure: SessionCoordinator.Failure,
-    ) -> String {
-        switch failure {
-        case .networkUnavailable, .timedOut:
-            return String(localized: "auth.session.restoreFailed.message",
-                          comment: "Explains that session restore failed while offline")
-        case let .server(message):
-            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty
-                ? String(localized: "auth.session.restoreFailed.message",
-                         comment: "Explains that session restore failed")
-                : trimmed
-        case .invalidCredentials, .invalidServer, .cancelled, .unknown:
-            return String(localized: "auth.session.restoreFailed.message",
-                          comment: "Explains that session restore failed")
-        }
     }
 }

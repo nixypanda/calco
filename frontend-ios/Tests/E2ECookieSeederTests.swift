@@ -3,32 +3,6 @@
     import Foundation
     import Testing
 
-    private struct CookieBackedSessionService: SessionServicing, @unchecked Sendable {
-        let baseURL: URL
-        let storage: HTTPCookieStorage
-        let cookieValue: String
-
-        func updateBaseURL(_: URL) {}
-
-        func restoreSession() async throws -> SessionRestoreOutcome {
-            let cookies = storage.cookies(for: baseURL) ?? []
-            let cookieHeader = HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
-            guard cookieHeader == "calco_session=\(cookieValue)" else {
-                return .unauthenticated(.signedOut)
-            }
-            return .authenticated(LoginSession(
-                identity: AuthIdentity(id: "qa-user", username: "native-qa", role: .user),
-                profile: AuthProfile(id: "qa-profile", displayName: "Native QA"),
-            ))
-        }
-
-        func login(username _: String, password _: String) async throws -> LoginSession {
-            throw CalCoAPIError.unauthorized(nil)
-        }
-
-        func logout(sessionCookies _: [HTTPCookie]) async throws {}
-    }
-
     @MainActor
     final class E2ECookieSeederTests {
         private let baseURL = URL(string: "http://127.0.0.1:3932")!
@@ -52,6 +26,8 @@
             #expect(sessionCookie.domain == "127.0.0.1")
             #expect(sessionCookie.path == "/")
             #expect(sessionCookie.isHTTPOnly)
+            #expect(HTTPCookie.requestHeaderFields(with: storage.cookies(for: baseURL) ?? [])["Cookie"]?
+                .contains("calco_session=fresh") == true)
             let remaining = storage.cookies ?? []
             #expect(remaining.contains { $0.name == "preferences" && $0.value == "dark" })
             #expect(remaining.contains { $0.name == "calco_session" && $0.value == "other-host" })
@@ -96,41 +72,6 @@
                 storage: storage,
             ) == .rejected(.invalidCookie))
             #expect((storage.cookies ?? []).contains { $0.value == "still-present" })
-        }
-
-        @Test func seededCookieFlowsThroughNormalSessionRestore() async {
-            let storage = makeStorage()
-            let cookieValue = "restore-session"
-            #expect(CalCoE2ECookieSeeder.prepare(
-                baseURL: baseURL,
-                cookieValue: cookieValue,
-                freshSession: false,
-                storage: storage,
-            ) == .seeded)
-            let session = SessionCoordinator(
-                service: CookieBackedSessionService(
-                    baseURL: baseURL,
-                    storage: storage,
-                    cookieValue: cookieValue,
-                ),
-                cookieBaseURL: baseURL,
-                cookieClearer: HostCookieSessionClearer(storage: storage),
-            )
-
-            let phase = await session.start()
-
-            #expect(phase == .signedIn(AuthUser(
-                id: "qa-user",
-                username: "native-qa",
-                role: .user,
-                displayName: "Native QA",
-            )))
-            #expect(
-                HTTPCookie
-                    .requestHeaderFields(with: storage.cookies(for: baseURL) ?? [])["Cookie"] ==
-                    "calco_session=\(cookieValue)",
-                "The normal restore path did not receive a request-ready seeded cookie.",
-            )
         }
 
         private func makeStorage() -> HTTPCookieStorage {

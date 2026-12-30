@@ -1,691 +1,108 @@
-import ComposableArchitecture
-import Foundation
+import CalCoCore
 import SwiftUI
-import UIKit
 
-/// Serving grams are stored at full wire precision (up to six decimals) and
-/// shown rounded to two decimals only while the field is unfocused.
-enum ServingAmountText {
-    /// Preserves stored or drafted grams as canonical wire text for state.
-    /// Parseable values are canonicalized at six decimals; invalid text is
-    /// returned trimmed but otherwise unchanged so validation still blocks
-    /// the save. Display formatting never mutates this stored value.
-    static func preservedLoaded(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = CatalogDecimal.parseNonNegative(trimmed) else { return trimmed }
-        return CatalogDecimal.canonical(value)
-    }
+struct FoodEditor: View {
+    let view: FoodEditorView
+    let title: String
+    let page: PageContext
+    let send: @MainActor (FoodEditorEvent) -> Void
 
-    /// Validates a proposed serving-grams edit, keeping one typed decimal
-    /// separator and at most six fractional digits. Invalid characters or a
-    /// second separator reject the whole edit; separators such as ".5" and "1."
-    /// are preserved. Empty text stays empty.
-    static func sanitizedInput(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        var result = ""
-        var hasSeparator = false
-        var fractionDigits = 0
-        for character in trimmed {
-            if character.isASCII, character.isNumber {
-                if hasSeparator {
-                    guard fractionDigits < 6 else { continue }
-                    fractionDigits += 1
-                }
-                result.append(character)
-            } else if character == "." || character == "," {
-                guard !hasSeparator else { return nil }
-                hasSeparator = true
-                result.append(character)
-            } else {
-                return nil
+    var body: some View {
+        Form {
+            LoadedSections(
+                status: view.status,
+                identifier: "library.editor",
+                loading: String(localized: "library.editor.loading"),
+            ) {
+                editorContent
+                    .disabled(view.busy || view.conflict)
+                    .listRowBackground(FamilyPalette.card)
             }
         }
-        return result
-    }
-}
-
-@Reducer
-public struct FoodEditor {
-    public struct LoadPayload: Equatable, Sendable {
-        public let definitions: [NutrientDefinition]
-        public let food: CustomFood?
-    }
-
-    @ObservableState
-    public struct State: Equatable, Sendable {
-        public let mode: CustomFoodEditorMode
-        public let accountID: String
-        public let sessionGeneration: UInt64
-        public let presentationID: UUID
-
-        public var loadPhase: LibraryLoadState = .loading
-        public var isSaving = false
-        public var submitError: String?
-        public var isChangedElsewhere = false
-        public var savedFoodID: String?
-        public var isDirty = false
-        public var hasAttemptedSubmit = false
-        public var loadRequestID: UUID?
-        public var saveRequestID: UUID?
-
-        public var name = ""
-        public var brand = ""
-        public var categoriesText = ""
-        public var defaultQuantity = ""
-        public var defaultUnit = ""
-        public var servings: [ServingEditorRow] = []
-        public var sourceURL: String?
-        public var barcode: String?
-        var updatedAt: String?
-        public var nutrientEditor = NutrientEditorState(definitions: [])
-        var savedValues: CustomFoodFormValues?
-
-        public init(
-            mode: CustomFoodEditorMode,
-            accountID: String,
-            generation: UInt64,
-            presentationID: UUID = UUID(),
-        ) {
-            self.mode = mode
-            self.accountID = accountID
-            sessionGeneration = generation
-            self.presentationID = presentationID
-        }
-
-        public var foodID: String? {
-            mode.foodID
-        }
-
-        public var titleKey: String {
-            mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
-        }
-
-        public var isLeaveGuarded: Bool {
-            hasUnsavedChanges || isSaving || savedFoodID != nil
-        }
-
-        public var isFormEditable: Bool {
-            if case .loaded = loadPhase {
-                !isSaving && savedFoodID == nil
-            } else {
-                false
-            }
-        }
-
-        public var hasUnsavedChanges: Bool {
-            isDirty && savedFoodID == nil && !isSaving
-        }
-
-        public var canSubmit: Bool {
-            isFormEditable && !isSaving
-        }
-
-        public var requestContext: RequestContext {
-            RequestContext(
-                accountID: accountID,
-                generation: sessionGeneration,
-                presentationID: presentationID,
-            )
-        }
-
-        public func formValues() -> CustomFoodFormValues {
-            CustomFoodFormValues(
-                name: name,
-                brand: brand,
-                categoriesText: categoriesText,
-                defaultQuantity: defaultQuantity,
-                defaultUnit: defaultUnit,
-                servings: servings.map {
-                    CustomFoodServingInput(unit: $0.unit, gramsPerUnit: $0.gramsPerUnit)
-                },
-                nutrientEditor: nutrientEditor,
-                sourceURL: sourceURL,
-                barcode: barcode,
-            )
-        }
-    }
-
-    public enum Action: Equatable, Sendable {
-        case load
-        case loadCompleted(requestID: UUID, context: RequestContext, result: Result<LoadPayload, LibraryFailure>)
-        case submit
-        case discardTapped
-        case saveCompleted(
-            requestID: UUID,
-            context: RequestContext,
-            generation: UInt64,
-            result: Result<String, LibraryFailure>,
+        .scrollContentBackground(.hidden)
+        .background(FamilyPalette.paper)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .leavable(
+            page,
+            identifier: page.presentation.usesCancel ? "library.editor.cancel" : "library.editor.back",
+            isBusy: view.busy,
         )
-        case nameChanged(String)
-        case brandChanged(String)
-        case categoriesChanged(String)
-        case defaultQuantityChanged(String)
-        case defaultUnitChanged(String)
-        case servingAdded
-        case servingRemoved(id: String)
-        case servingUpdated(id: String, unit: String?, gramsPerUnit: String?)
-        case nutrientAmountChanged(code: String, amount: String)
-        case nutrientAdded(code: String)
-        case nutrientRemoved(code: String)
-        case clearSubmitError
-        case delegate(Delegate)
-    }
-
-    public enum Delegate: Equatable, Sendable {
-        case discarded
-        case saved(id: String, generation: UInt64, presentationID: UUID)
-        case sessionExpired(generation: UInt64)
-    }
-
-    public struct Client: Sendable {
-        public var definitions: @Sendable (RequestContext) async throws -> [NutrientDefinition]
-        public var customFood: @Sendable (RequestContext, String) async throws -> CustomFood
-        public var create: @Sendable (RequestContext, CustomFoodWriteRequest) async throws -> String
-        public var update: @Sendable (RequestContext, String, CustomFoodWriteRequest) async throws -> String
-        public static func live(
-            service: any LibraryServicing,
-            isCurrent: @escaping RequestContextGuard,
-        ) -> Self {
-            @Sendable func guardContext(_ context: RequestContext) async throws {
-                guard await isCurrent(context) else { throw RequestContextError.stale }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button { send(.submit) } label: {
+                    SaveButtonLabel(title: String(localized: "library.editor.save"), isBusy: view.busy)
+                }
+                .disabled(view.status != .ready || view.busy || view.conflict)
+                .accessibilityIdentifier("library.editor.save")
             }
-            return Self(
-                definitions: { context in
-                    try await guardContext(context)
-                    return try await service.nutrientDefinitions()
-                },
-                customFood: { context, id in
-                    try await guardContext(context)
-                    return try await service.customFood(id: id)
-                },
-                create: { context, request in
-                    try await guardContext(context)
-                    return try await service.createCustomFood(request)
-                },
-                update: { context, id, request in
-                    try await guardContext(context)
-                    return try await service.updateCustomFood(id: id, request: request)
-                },
-            )
-        }
-    }
-
-    @Dependency(\.customFoodEditorClient) private var client
-    @Dependency(\.uuid) private var uuid
-
-    public init() {}
-
-    public var body: some Reducer<State, Action> {
-        Reduce { state, action in
-            switch action {
-            case .load:
-                guard !state.isSaving, state.savedFoodID == nil else { return .none }
-                let requestID = uuid()
-                state.loadRequestID = requestID
-                state.loadPhase = .loading
-                state.submitError = nil
-                state.isChangedElsewhere = false
-                let context = state.requestContext
-                let client = client
-                let foodID = state.foodID
-                return .run { send in
-                    do {
-                        async let definitions = client.definitions(context)
-                        let food: CustomFood? = if let foodID {
-                            try await client.customFood(context, foodID)
-                        } else {
-                            nil
-                        }
-                        let payload = try await (definitions, food)
-                        await send(.loadCompleted(
-                            requestID: requestID,
-                            context: context,
-                            result: .success(LoadPayload(
-                                definitions: payload.0, food: payload.1,
-                            )),
-                        ))
-                    } catch {
-                        await send(.loadCompleted(
-                            requestID: requestID,
-                            context: context,
-                            result: .failure(LibraryFailure.map(error)),
-                        ))
-                    }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(String(localized: "library.common.done")) {
+                    UIApplication.shared.hideKeyboard()
                 }
-            case let .loadCompleted(requestID, context, result):
-                guard state.loadRequestID == requestID,
-                      context == state.requestContext else { return .none }
-                state.loadRequestID = nil
-                switch result {
-                case let .success(payload):
-                    if let food = payload.food {
-                        state.name = food.name
-                        state.brand = food.brand ?? ""
-                        state.categoriesText = food.categories.joined(separator: ", ")
-                        state.defaultQuantity = food.defaultQuantity ?? ""
-                        state.defaultUnit = food.defaultUnit ?? ""
-                        state.sourceURL = food.sourceURL
-                        state.barcode = food.barcode
-                        state.updatedAt = food.updatedAt
-                        state.servings = food.servings.map {
-                            ServingEditorRow(
-                                id: uuid().uuidString.lowercased(),
-                                unit: $0.unit,
-                                gramsPerUnit: ServingAmountText.preservedLoaded($0.gramsPerUnit),
-                            )
-                        }
-                        state.nutrientEditor = NutrientEditorState(
-                            definitions: payload.definitions,
-                            initial: food.nutrientsPer100g,
-                        )
-                        state.savedValues = state.formValues()
-                    } else {
-                        state.nutrientEditor = NutrientEditorState(
-                            definitions: payload.definitions,
-                        )
-                    }
-                    state.isDirty = false
-                    state.hasAttemptedSubmit = false
-                    state.loadPhase = .loaded
-
-                case let .failure(failure):
-                    if case .unauthorized = failure {
-                        return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
-                    }
-                    state.loadPhase = .failed(failure.message, pose: .from(failure))
-                }
-                return .none
-            case .discardTapped:
-                guard !state.isSaving, state.savedFoodID == nil else { return .none }
-                return .send(.delegate(.discarded))
-            case .submit:
-                guard state.canSubmit, case .loaded = state.loadPhase else { return .none }
-                state.hasAttemptedSubmit = true
-                state.submitError = nil
-                state.isChangedElsewhere = false
-                let values = state.formValues()
-                let request: CustomFoodWriteRequest
-                switch values.validate(saved: state.savedValues) {
-                case let .failure(error):
-                    state.submitError = values.errorMessage(
-                        error, definitions: state.nutrientEditor.definitions,
-                    )
-                    return .none
-                case let .success(validated):
-                    request = validated.expecting(state.updatedAt)
-                }
-
-                state.isSaving = true
-                let requestID = uuid()
-                state.saveRequestID = requestID
-                let context = state.requestContext
-                let client = client
-                let foodID = state.foodID
-                let generation = state.sessionGeneration
-                return .run { send in
-                    do {
-                        let id: String = if let foodID {
-                            try await client.update(context, foodID, request)
-                        } else {
-                            try await client.create(context, request)
-                        }
-                        await send(.saveCompleted(
-                            requestID: requestID, context: context,
-                            generation: generation, result: .success(id),
-                        ))
-                    } catch {
-                        await send(.saveCompleted(
-                            requestID: requestID,
-                            context: context,
-                            generation: generation,
-                            result: .failure(LibraryFailure.map(error)),
-                        ))
-                    }
-                }
-            case let .saveCompleted(requestID, context, generation, result):
-                guard requestID == state.saveRequestID,
-                      context == state.requestContext,
-                      generation == state.sessionGeneration else { return .none }
-                state.saveRequestID = nil
-                state.isSaving = false
-                var savedDelegate: Action?
-                switch result {
-                case let .success(id):
-                    state.savedFoodID = id
-                    state.isDirty = false
-                    savedDelegate = .delegate(.saved(
-                        id: id, generation: generation,
-                        presentationID: state.presentationID,
-                    ))
-                case let .failure(failure):
-                    if case .unauthorized = failure {
-                        return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
-                    }
-                    if case .conflict = failure {
-                        state.isChangedElsewhere = true
-                        return .none
-                    }
-                    if case .uncertain = failure, state.mode.isCreate {
-                        state.submitError = String(
-                            localized: "library.editor.create.uncertain",
-                            defaultValue: """
-                            CalCo couldn't confirm whether this food was saved. \
-                            Check the library before trying again.
-                            """,
-                        )
-                    } else {
-                        state.submitError = failure.message
-                    }
-                }
-                return savedDelegate.map { .send($0) } ?? .none
-            case let .nameChanged(value):
-                guard state.isFormEditable else { return .none }
-                markDirty(&state)
-                state.name = value
-            case let .brandChanged(value):
-                guard state.isFormEditable else { return .none }
-                markDirty(&state)
-                state.brand = value
-            case let .categoriesChanged(value):
-                guard state.isFormEditable else { return .none }
-                markDirty(&state)
-                state.categoriesText = value
-            case let .defaultQuantityChanged(value):
-                guard state.isFormEditable else { return .none }
-                markDirty(&state)
-                state.defaultQuantity = value
-            case let .defaultUnitChanged(value):
-                guard state.isFormEditable else { return .none }
-                markDirty(&state)
-                state.defaultUnit = value
-            case .servingAdded:
-                guard state.isFormEditable else { return .none }
-                state.servings.append(ServingEditorRow(id: uuid().uuidString.lowercased()))
-                markDirty(&state)
-            case let .servingRemoved(id):
-                guard state.isFormEditable else { return .none }
-                state.servings.removeAll { $0.id == id }
-                markDirty(&state)
-            case let .servingUpdated(id, unit, gramsPerUnit):
-                guard state.isFormEditable,
-                      let index = state.servings.firstIndex(where: { $0.id == id })
-                else { return .none }
-                var didChange = false
-                if let unit, unit != state.servings[index].unit {
-                    state.servings[index].unit = unit
-                    didChange = true
-                }
-                if let gramsPerUnit,
-                   let sanitized = ServingAmountText.sanitizedInput(gramsPerUnit),
-                   sanitized != state.servings[index].gramsPerUnit
-                {
-                    state.servings[index].gramsPerUnit = sanitized
-                    didChange = true
-                }
-                guard didChange else { return .none }
-                markDirty(&state)
-            case let .nutrientAmountChanged(code, amount):
-                guard state.isFormEditable else { return .none }
-                state.nutrientEditor.setAmount(amount, for: code)
-                markDirty(&state)
-            case let .nutrientAdded(code):
-                guard state.isFormEditable else { return .none }
-                state.nutrientEditor.addOptional(code: code)
-                markDirty(&state)
-            case let .nutrientRemoved(code):
-                guard state.isFormEditable else { return .none }
-                state.nutrientEditor.remove(code: code)
-                markDirty(&state)
-            case .clearSubmitError:
-                if case .failed = state.loadPhase {
-                    state.loadPhase = .loaded
-                }
-                state.submitError = nil
-                state.isChangedElsewhere = false
-            case .delegate:
-                return .none
+                .accessibilityIdentifier("library.editor.keyboard.done")
             }
-            return .none
         }
+        .accessibilityIdentifier("library.editor")
+        // Outside the identifier above, which would replace the ones on its buttons.
+        .safeAreaInset(edge: .bottom) { saveProblemBar }
     }
 
-    private func markDirty(_ state: inout State) {
-        guard !state.isSaving else { return }
-        state.isDirty = true
-        state.submitError = nil
-        state.isChangedElsewhere = false
-    }
-}
-
-public extension DependencyValues {
-    var customFoodEditorClient: FoodEditor.Client {
-        get { self[CustomFoodEditorClientKey.self] }
-        set { self[CustomFoodEditorClientKey.self] = newValue }
-    }
-}
-
-private enum CustomFoodEditorClientKey: DependencyKey {
-    static let liveValue: FoodEditor.Client = .init(
-        definitions: { _ in [] },
-        customFood: { _, _ in throw CustomFoodServiceError.notFound("unimplemented") },
-        create: { _, _ in throw CustomFoodServiceError.failed("unimplemented") },
-        update: { _, _, _ in throw CustomFoodServiceError.failed("unimplemented") },
-    )
-    static let testValue = liveValue
-}
-
-public extension FoodEditor {
-    struct Content: View {
-        @Bindable public var store: StoreOf<FoodEditor>
-        @SwiftUI.State private var isDiscardPresented = false
-        @FocusState private var focusedServingID: String?
-        @FocusState private var isDefaultQuantityFocused: Bool
-        private let presentation: EditorPresentation
-
-        public init(store: StoreOf<FoodEditor>, presentation: EditorPresentation = .page) {
-            self.store = store
-            self.presentation = presentation
+    @ViewBuilder
+    private var editorContent: some View {
+        Section {
+            TextField(String(localized: "library.editor.name"), text: Binding(
+                get: { view.name },
+                set: { send(.name($0)) },
+            ))
+            .accessibilityIdentifier("library.editor.name")
+            TextField(String(localized: "library.editor.brand"), text: Binding(
+                get: { view.brand },
+                set: { send(.brand($0)) },
+            ))
+            CategoriesField(categories: view.categories, send: send)
         }
 
-        public var body: some View {
-            Form {
-                Group {
-                    switch store.loadPhase {
-                    case .loading:
-                        ContentState(
-                            kind: .loading(message: String(localized: "library.editor.loading")),
-                            placement: .row,
-                        )
-                    case let .failed(message, pose):
-                        ContentState.loadFailure(
-                            message: message,
-                            pose: pose,
-                            retry: UiAction(String(localized: "foodDetail.retry")) { store.send(.load) },
-                        )
-                    case .loaded:
-                        editorContent
-                    }
-                }
-                .listRowBackground(FamilyPalette.card)
-            }
-            .scrollContentBackground(.hidden)
-            .background(FamilyPalette.paper)
-            .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(presentation.usesCancel || store.isLeaveGuarded)
-            .toolbar {
-                // Sheets and panes have no parent to go back to, so Cancel
-                // reuses the same dirty-discard flow as the guarded Back.
-                if presentation.usesCancel {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "diary.common.cancel")) { requestClose() }
-                            .disabled(store.isSaving || store.savedFoodID != nil)
-                            .accessibilityIdentifier("library.editor.cancel")
-                    }
-                }
-                if !presentation.usesCancel, store.isLeaveGuarded {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { requestClose() } label: {
-                            Label(String(localized: "library.common.back"), systemImage: "chevron.left")
-                        }
-                        .disabled(store.isSaving || store.savedFoodID != nil)
-                        .accessibilityIdentifier("library.editor.back")
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { store.send(.submit) } label: {
-                        HStack(spacing: Spacing.s) {
-                            if store.isSaving {
-                                ProgressView().controlSize(.small)
-                            }
-                            Text(String(localized: store.isSaving ? "diary.editor.saving" : "library.editor.save"))
-                        }
-                    }
-                    .disabled(!store.canSubmit)
-                    .accessibilityIdentifier("library.editor.save")
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(String(localized: "library.common.done")) {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil,
-                        )
-                    }
-                    .accessibilityIdentifier("library.editor.keyboard.done")
+        Section {
+            Picker(String(localized: "library.editor.unit"), selection: Binding(
+                get: { view.defaultUnit },
+                set: { send(.defaultUnit($0)) },
+            )) {
+                ForEach(view.defaultUnits, id: \.code) { unit in
+                    Text(unit.label).tag(unit.code)
                 }
             }
-            .interactiveDismissDisabled(store.isLeaveGuarded)
-            .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
-                Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
-                    store.send(.discardTapped)
-                }
-                Button(String(localized: "diary.common.cancel"), role: .cancel) {}
-            } message: {
-                Text(String(localized: "editor.discard.message"))
-            }
-            .onAppear {
-                guard case .loading = store.loadPhase, store.loadRequestID == nil else { return }
-                store.send(.load)
-            }
-            .accessibilityIdentifier("library.editor")
-            // Outside the identifier above, which would replace the ones on its buttons.
-            .safeAreaInset(edge: .bottom) { saveProblemBar }
-        }
-
-        private func requestClose() {
-            guard !store.isSaving, store.savedFoodID == nil else { return }
-            if store.hasUnsavedChanges {
-                isDiscardPresented = true
-            } else {
-                store.send(.discardTapped)
+            .accessibilityIdentifier("library.editor.unit")
+            if !view.defaultUnit.isEmpty {
+                AmountField(
+                    label: String(localized: "library.editor.quantity"),
+                    value: view.defaultQuantity,
+                ) { send(.defaultQuantity($0)) }
+                    .accessibilityIdentifier("library.editor.quantity")
             }
         }
 
-        @ViewBuilder
-        private var editorContent: some View {
-            Section {
-                TextField(String(localized: "library.editor.name"), text: Binding(
-                    get: { store.name },
-                    set: { store.send(.nameChanged($0)) },
-                ))
-                .disabled(!store.isFormEditable)
-                .accessibilityIdentifier("library.editor.name")
-                TextField(String(localized: "library.editor.brand"), text: Binding(
-                    get: { store.brand },
-                    set: { store.send(.brandChanged($0)) },
-                ))
-                .disabled(!store.isFormEditable)
-                TextField(String(localized: "library.editor.categories"), text: Binding(
-                    get: { store.categoriesText },
-                    set: { store.send(.categoriesChanged($0)) },
-                ))
-                .disabled(!store.isFormEditable)
+        ServingsEditor(rows: view.servings, isDisabled: false, send: send)
+
+        NutrientEditor(
+            title: String(localized: "library.editor.nutrients"),
+            rows: view.nutrients,
+            choices: view.nutrientChoices,
+            isDisabled: view.busy || view.conflict,
+            send: send,
+        )
+    }
+
+    @ViewBuilder
+    private var saveProblemBar: some View {
+        if view.conflict {
+            PinnedActionBar {
+                EditConflictNotice(identifierPrefix: "library.editor") { send(.reload) }
             }
-
-            Section {
-                TextField(String(localized: "library.editor.quantity"), text: Binding(
-                    get: {
-                        FocusAwareAmountText.display(
-                            store.defaultQuantity,
-                            isFocused: isDefaultQuantityFocused,
-                        )
-                    },
-                    set: {
-                        if FocusAwareAmountText.shouldStore(
-                            incoming: $0, current: store.defaultQuantity,
-                            isFocused: isDefaultQuantityFocused,
-                        ) {
-                            store.send(.defaultQuantityChanged($0))
-                        }
-                    },
-                ))
-                .focused($isDefaultQuantityFocused)
-                .accessibilityIdentifier("library.editor.quantity")
-                .keyboardType(.decimalPad)
-                .disabled(!store.isFormEditable)
-                TextField(String(localized: "library.editor.unit"), text: Binding(
-                    get: { store.defaultUnit },
-                    set: { store.send(.defaultUnitChanged($0)) },
-                ))
-                .disabled(!store.isFormEditable)
-            }
-
-            if !store.mode.isCreate {
-                Section {
-                    ForEach(store.servings) { row in
-                        ServingRowEditor(
-                            row: row,
-                            isEditable: store.isFormEditable,
-                            focusedServingID: $focusedServingID,
-                            onUnitChange: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
-                            onGramsChange: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
-                            onRemove: { store.send(.servingRemoved(id: row.id)) },
-                        )
-                    }
-                    Button(String(localized: "library.editor.serving.add")) {
-                        store.send(.servingAdded)
-                    }
-                    .disabled(!store.isFormEditable)
-                } header: {
-                    Text(String(localized: "library.editor.servings"))
-                }
-            }
-
-            NutrientEditor(
-                title: String(localized: "library.editor.nutrients"),
-                state: store.nutrientEditor,
-                isDisabled: !store.isFormEditable,
-                onAmountChange: { amount, code in
-                    store.send(.nutrientAmountChanged(code: code, amount: amount))
-                },
-                onAddOptional: { store.send(.nutrientAdded(code: $0)) },
-                onRemove: { store.send(.nutrientRemoved(code: $0)) },
-            )
-
-            if store.savedFoodID != nil {
-                Section {
-                    Text(String(localized: "library.editor.saved"))
-                }
-            }
-        }
-
-        @ViewBuilder
-        private var saveProblemBar: some View {
-            if let error = store.submitError {
-                PinnedActionBar {
-                    Notice(
-                        message: error,
-                        tone: .error,
-                        font: .body,
-                        messageIdentifier: "library.editor.error",
-                    )
-                }
-            } else if store.isChangedElsewhere {
-                PinnedActionBar {
-                    EditConflictNotice(identifierPrefix: "library.editor") { store.send(.load) }
-                }
+        } else if let error = view.error {
+            PinnedActionBar {
+                Notice(message: error, tone: .error, font: .body, messageIdentifier: "library.editor.error")
             }
         }
     }

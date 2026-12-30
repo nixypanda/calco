@@ -10,7 +10,7 @@ module View.Chrome exposing
     , updateBanner
     )
 
-import Data.Auth as Auth exposing (Session)
+import Data.Account exposing (Account)
 import Data.MealSlot as MealSlot
 import Data.Route exposing (Route(..), primaryRoute)
 import Element exposing (Element)
@@ -50,12 +50,17 @@ type alias Destination =
 -- CHROME VISIBILITY
 
 
+isSignedIn : Maybe Account -> Bool
+isSignedIn =
+    (/=) Nothing
+
+
 {-| The app chrome is hidden only during an auth transition (boot or logout),
 not while a page is fetching data.
 -}
-showsAppChrome : Session -> Bool -> Route -> Bool
-showsAppChrome session chromeSuppressed route =
-    Auth.isAuthenticated session
+showsAppChrome : Maybe Account -> Bool -> Route -> Bool
+showsAppChrome account chromeSuppressed route =
+    isSignedIn account
         && not chromeSuppressed
         && (case route of
                 AuthLogin ->
@@ -74,19 +79,19 @@ routes outside login and setup. This is the shared placement predicate; the
 page padding is retained while the nav is temporarily hidden by chrome
 suppression or a modal.
 -}
-shouldReserveBottomNav : Env -> Session -> Route -> Bool
-shouldReserveBottomNav env session route =
+shouldReserveBottomNav : Env -> Maybe Account -> Route -> Bool
+shouldReserveBottomNav env account route =
     UiCommon.isSmall env.device
-        && Auth.isAuthenticated session
+        && isSignedIn account
         && route
         /= AuthLogin
         && route
         /= BootstrapSetup
 
 
-showBottomNav : Env -> Session -> Bool -> Route -> Bool
-showBottomNav env session chromeSuppressed route =
-    shouldReserveBottomNav env session route && not chromeSuppressed
+showBottomNav : Env -> Maybe Account -> Bool -> Route -> Bool
+showBottomNav env account chromeSuppressed route =
+    shouldReserveBottomNav env account route && not chromeSuppressed
 
 
 
@@ -100,7 +105,7 @@ bar carries no title.
 -}
 topBarView :
     Env
-    -> Session
+    -> Maybe Account
     -> Route
     -> Bool
     ->
@@ -114,15 +119,15 @@ topBarView :
     -> (Route -> msg)
     -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
     -> Element msg
-topBarView env session route hidden themeMenu onProfile onLang onNavigate profile =
-    if not (showsAppChrome session hidden route) then
-        authBar env session themeMenu onLang
+topBarView env account route hidden themeMenu onProfile onLang onNavigate profile =
+    if not (showsAppChrome account hidden route) then
+        authBar env account themeMenu onLang
 
     else if UiCommon.isSmall env.device then
         phoneBar env route
 
     else
-        desktopBar env session route themeMenu onProfile onNavigate profile
+        desktopBar env account route themeMenu onProfile onNavigate profile
 
 
 barAttrs : Env -> List (Element.Attribute msg)
@@ -166,17 +171,17 @@ brandLink env onNavigate =
 
 authBar :
     Env
-    -> Session
+    -> Maybe Account
     -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
     -> (Language -> msg)
     -> Element msg
-authBar env session themeMenu onLang =
+authBar env account themeMenu onLang =
     Element.row (barAttrs env)
         ([ brandImage
          , Element.el [ Element.width Element.fill, Element.clip ]
             (Typography.screenTitle env.theme "CalCo")
          ]
-            ++ (if offersLanguageSwitch session then
+            ++ (if offersLanguageSwitch account then
                     [ languageToggle env onLang ]
 
                 else
@@ -188,19 +193,19 @@ authBar env session themeMenu onLang =
 
 desktopBar :
     Env
-    -> Session
+    -> Maybe Account
     -> Route
     -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
     -> msg
     -> (Route -> msg)
     -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
     -> Element msg
-desktopBar env session route themeMenu onProfile onNavigate profile =
+desktopBar env account route themeMenu onProfile onNavigate profile =
     -- No stacking context on the bar itself: page dialogs render at the
     -- layout root above it, and the popover anchors carry their own z-index.
     Element.row (barAttrs env)
         [ brandLink env onNavigate
-        , navLinks env session route onNavigate
+        , navLinks env account route onNavigate
         , appThemeMenuCluster env themeMenu
         , profileCluster env onProfile profile
         ]
@@ -216,24 +221,24 @@ phoneBar env route =
         ]
 
 
-navLinks : Env -> Session -> Route -> (Route -> msg) -> Element msg
-navLinks env session route onNavigate =
+navLinks : Env -> Maybe Account -> Route -> (Route -> msg) -> Element msg
+navLinks env account route onNavigate =
     Element.row
         [ Element.width Element.fill
         , Region.navigation
         , UiCommon.testId "app-nav"
         ]
-        (List.map (navLink env route onNavigate) (navDestinations session)
+        (List.map (navLink env route onNavigate) (navDestinations account)
             ++ [ Element.el [ Element.alignRight ] (aiNavLink env route onNavigate) ]
         )
 
 
-navDestinations : Session -> List Destination
-navDestinations session =
+navDestinations : Maybe Account -> List Destination
+navDestinations account =
     [ { route = DiaryDay Nothing Nothing, label = TidNavDiary, navTarget = "diary" }
     , { route = Library, label = TidNavLibrary, navTarget = "library" }
     ]
-        ++ (if Auth.isAdmin session then
+        ++ (if Maybe.withDefault False (Maybe.map .isAdmin account) then
                 [ { route = AdminDashboard, label = TidNavAdmin, navTarget = "admin" } ]
 
             else
@@ -580,9 +585,9 @@ profileTrigger env expanded onPress onClose label =
 {-| The top bar's theme menu is the only theme control on signed-out screens
 and a shortcut everywhere else; Phone users reach it through Settings.
 -}
-offersLanguageSwitch : Session -> Bool
-offersLanguageSwitch session =
-    not (Auth.isAuthenticated session)
+offersLanguageSwitch : Maybe Account -> Bool
+offersLanguageSwitch account =
+    not (isSignedIn account)
 
 
 boolString : Bool -> String
@@ -846,21 +851,20 @@ bottomNavTab theme config =
 
 profileMenu :
     Env
-    -> Session
+    -> Maybe Account
     -> { onSettings : msg, onLogout : msg, onClose : msg }
     -> Element msg
-profileMenu env session actions =
+profileMenu env account actions =
     menuCard env.theme
         { width = 240
         , onClose = actions.onClose
         , children =
             [ Typography.mutedCaption env.theme
-                (case session of
-                    Auth.Authenticated identity ->
-                        I18n.t env.language (TidCommonSignedInAs identity.username)
-
-                    _ ->
-                        I18n.t env.language TidCommonSignedIn
+                (I18n.t env.language
+                    (account
+                        |> Maybe.map (TidCommonSignedInAs << .username)
+                        |> Maybe.withDefault TidCommonSignedIn
+                    )
                 )
             , profileMenuRow env
                 { icon = Icon.Gear

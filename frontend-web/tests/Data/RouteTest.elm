@@ -7,7 +7,6 @@ import Lib.Date exposing (LocalDate)
 import Support.Fixtures as Fixtures
 import Support.Fuzz as Support
 import Test exposing (Test, describe, fuzz, test)
-import Url
 
 
 {-| `Support.Fuzz.segment` never produces `""`, `"."`, or `".."`: backend
@@ -18,9 +17,16 @@ slashes, unicode, and the reserved words "new"/"custom" are all generated.
 tests : Test
 tests =
     describe "Data.Route"
-        [ fuzz Support.route "routeToPath then fromUrl is the identity" <|
+        [ fuzz Support.route "every route but the bare address survives a trip through its path" <|
             \route ->
-                route |> Route.routeToPath |> parsePath |> Expect.equal (Just route)
+                Route.fromPath (Route.routeToPath route)
+                    |> Expect.equal
+                        (if route == Root then
+                            NotFound
+
+                         else
+                            route
+                        )
         , fuzz Support.route "primaryRoute is idempotent" <|
             \route ->
                 Route.primaryRoute (Route.primaryRoute route)
@@ -58,8 +64,8 @@ tests =
             \_ ->
                 Expect.all
                     [ \_ ->
-                        parsePath "/settings/goals"
-                            |> Expect.equal (Just (GoalSettings Nothing Nothing))
+                        Route.fromPath "/settings/goals"
+                            |> Expect.equal (GoalSettings Nothing Nothing)
                     , \_ ->
                         Route.routeToPath (GoalSettings Nothing Nothing)
                             |> Expect.equal "/settings/goals"
@@ -71,9 +77,7 @@ tests =
           -}
           test "an unrecognized URL parses to NotFound" <|
             \_ ->
-                Url.fromString "http://localhost/definitely-not-a-route"
-                    |> Maybe.map Route.fromUrl
-                    |> Expect.equal (Just NotFound)
+                Route.fromPath "/definitely-not-a-route" |> Expect.equal NotFound
         ]
 
 
@@ -115,11 +119,6 @@ destinationGroups =
 expectAll : List Expect.Expectation -> Expect.Expectation
 expectAll expectations =
     Expect.all (List.map (\expectation _ -> expectation) expectations) ()
-
-
-parsePath : String -> Maybe Route
-parsePath path =
-    Url.fromString ("http://localhost" ++ path) |> Maybe.map Route.fromUrl
 
 
 date : LocalDate

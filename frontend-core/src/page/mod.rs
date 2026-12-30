@@ -1,0 +1,14 @@
+pub mod calendar;
+pub mod chat;
+pub mod details;
+pub mod diary;
+pub mod food;
+pub mod food_editor;
+pub mod goals;
+pub mod library;
+pub mod log_entry;
+pub mod meal;
+pub mod meal_editor;
+pub mod search;
+pub mod settings;
+pub mod users;

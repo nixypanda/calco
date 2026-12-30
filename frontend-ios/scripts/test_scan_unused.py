@@ -5,27 +5,19 @@ import unittest
 from unittest.mock import patch
 
 import scan_unused as audit
-import dev_simulator as native
 
 
 class ScanUnusedTests(unittest.TestCase):
     def test_builds_test_configuration_without_running_or_launching(self):
         for _, destination in audit.VARIANTS:
-            command = audit.build_command(destination, Path("/audit/derived"), False)
+            command = audit.build_command(destination, Path("/audit/derived"))
             self.assertEqual(command[-1], "build-for-testing")
             self.assertIn("CalCo-E2E", command)
             self.assertIn("Test", command)
             self.assertIn(destination, command)
-            self.assertIn(native.LOCKFILE_FLAG, command)
             self.assertIn("COMPILER_INDEX_STORE_ENABLE=YES", command)
-            self.assertNotIn(native.MACRO_SKIP_FLAG, command)
             self.assertNotIn("test", command)
             self.assertNotIn("simctl", command)
-
-    def test_macro_bypass_requires_audit_and_preserves_locked_resolution(self):
-        command = audit.build_command("generic/platform=iOS Simulator", Path("/audit"), True)
-        self.assertIn(native.MACRO_SKIP_FLAG, command)
-        self.assertIn(native.LOCKFILE_FLAG, command)
 
     def test_scan_merges_both_platforms_without_excluding_tests(self):
         command = audit.scan_command(Path("/tool/outskirts"), Path("/audit/results.json"))

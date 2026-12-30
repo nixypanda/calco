@@ -1,25 +1,14 @@
 module Support.Fuzz exposing
-    ( amountString
-    , apiError
-    , device
-    , foodLogList
-    , interiorLocalDate
+    ( device
     , invalidCanonicalDateStrings
     , localDate
-    , maybeMealSlot
-    , mealSlotList
     , monthBoundaryCases
     , monthPeriod
-    , nonNegativeAmountString
     , route
-    , segment
     , year
     )
 
-import Api.Client exposing (ApiError(..))
-import Data.FoodLog exposing (FoodLog, LogItem(..))
 import Data.MealSlot as MealSlot exposing (MealSlot)
-import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element exposing (DeviceClass(..), Orientation(..))
 import Fuzz exposing (Fuzzer)
@@ -59,11 +48,6 @@ generator miss.
 localDate : Fuzzer LocalDate
 localDate =
     Fuzz.frequency [ ( 2, arbitraryLocalDate ), ( 1, edgeCaseLocalDate ) ]
-
-
-interiorLocalDate : Fuzzer LocalDate
-interiorLocalDate =
-    interiorYearFuzzer |> Fuzz.andThen dateInYear
 
 
 year : Fuzzer Int
@@ -161,56 +145,9 @@ maybeMealSlot =
     Fuzz.oneOf [ Fuzz.constant Nothing, Fuzz.map Just mealSlot ]
 
 
-mealSlotList : Fuzzer (List MealSlot)
-mealSlotList =
-    Fuzz.listOfLengthBetween 0 8 mealSlot
-
-
 maybeLocalDate : Fuzzer (Maybe LocalDate)
 maybeLocalDate =
     Fuzz.oneOf [ Fuzz.constant Nothing, Fuzz.map Just localDate ]
-
-
-{-| Decimal strings, including blank, non-numeric, negative, zero, and large
-finite values. `NaN` and `Infinity` are deliberately absent: the properties
-that consume this fuzzer model finite amounts, and `safeAmount` has no defined
-policy for non-finite input yet.
--}
-amountString : Fuzzer String
-amountString =
-    Fuzz.oneOf
-        [ Fuzz.constant ""
-        , Fuzz.constant " "
-        , Fuzz.constant "nope"
-        , Fuzz.constant "-1"
-        , Fuzz.constant "-0.5"
-        , Fuzz.constant "0"
-        , Fuzz.constant "100"
-        , Fuzz.map String.fromFloat (Fuzz.floatRange -100000 100000)
-        , Fuzz.map2
-            (\whole fraction ->
-                String.fromInt whole ++ "." ++ pad2 (modBy 100 fraction)
-            )
-            (Fuzz.intRange 0 100000)
-            (Fuzz.intRange 0 99)
-        ]
-
-
-{-| Finite, non-negative decimal strings for arithmetic properties.
--}
-nonNegativeAmountString : Fuzzer String
-nonNegativeAmountString =
-    Fuzz.oneOf
-        [ Fuzz.constant "0"
-        , Fuzz.constant "100"
-        , Fuzz.map String.fromFloat (Fuzz.floatRange 0 100000)
-        , Fuzz.map2
-            (\whole fraction ->
-                String.fromInt whole ++ "." ++ pad2 (modBy 100 fraction)
-            )
-            (Fuzz.intRange 0 10000)
-            (Fuzz.intRange 0 99)
-        ]
 
 
 {-| A non-empty arbitrary URL path segment.
@@ -318,28 +255,6 @@ maybeSegment =
     Fuzz.oneOf [ Fuzz.constant Nothing, Fuzz.map Just segment ]
 
 
-apiError : Fuzzer ApiError
-apiError =
-    Fuzz.oneOf
-        [ Fuzz.constant BadUrl
-        , Fuzz.constant Timeout
-        , Fuzz.constant NetworkError
-        , Fuzz.map3 BadStatus statusCode Fuzz.string Fuzz.string
-        , Fuzz.map RateLimited
-            (Fuzz.oneOf
-                [ Fuzz.constant Nothing
-                , Fuzz.map Just (Fuzz.intRange 0 3600)
-                ]
-            )
-        , Fuzz.constant BadBody
-        ]
-
-
-statusCode : Fuzzer Int
-statusCode =
-    Fuzz.frequency [ ( 2, Fuzz.oneOfValues [ 401, 403, 429 ] ), ( 3, Fuzz.intRange 100 599 ) ]
-
-
 deviceClass : Fuzzer DeviceClass
 deviceClass =
     Fuzz.oneOfValues [ Phone, Tablet, Desktop, BigDesktop ]
@@ -350,74 +265,6 @@ device =
     Fuzz.map2 (\class orientation -> { class = class, orientation = orientation })
         deviceClass
         (Fuzz.oneOfValues [ Portrait, Landscape ])
-
-
-foodLogList : Fuzzer (List FoodLog)
-foodLogList =
-    Fuzz.listOfLengthBetween 0 10 foodLog
-
-
-{-| A food log whose date, slot, item shape, quantity, nutrients, and notes are
-all arbitrary. Filter properties use this rather than hand-built records so a
-regression in any bucket field is exercised.
--}
-foodLog : Fuzzer FoodLog
-foodLog =
-    Fuzz.map2 (\base notes -> { base | notes = notes })
-        baseFoodLog
-        (Fuzz.oneOf [ Fuzz.constant Nothing, Fuzz.map Just segment ])
-
-
-baseFoodLog : Fuzzer FoodLog
-baseFoodLog =
-    Fuzz.map7
-        (\id logDate deviceTimezone mealSlotValue item quantityValue nutrients ->
-            { id = id
-            , logDate = logDate
-            , deviceTimezone = deviceTimezone
-            , mealSlot = mealSlotValue
-            , item = item
-            , quantity = quantityValue
-            , nutrients = nutrients
-            , notes = Nothing
-            , updatedAt = "2026-08-18T10:00:00.123456Z"
-            }
-        )
-        (Fuzz.map (\value -> "log-" ++ String.fromInt value) (Fuzz.intRange 0 100000))
-        localDate
-        (Fuzz.oneOf [ Fuzz.constant Nothing, Fuzz.map Just segment ])
-        maybeMealSlot
-        logItem
-        quantity
-        (Fuzz.listOfLengthBetween 0 5 nutrientAmount)
-
-
-logItem : Fuzzer LogItem
-logItem =
-    Fuzz.oneOf
-        [ Fuzz.map3
-            (\id name brand -> ProductLogItem { id = id, name = name, brand = brand })
-            segment
-            segment
-            maybeSegment
-        , Fuzz.map2 (\id name -> MealLogItem { id = id, name = name }) segment segment
-        , Fuzz.map2 (\name brand -> AdHocLogItem { name = name, brand = brand })
-            segment
-            maybeSegment
-        ]
-
-
-quantity : Fuzzer Nutrition.Quantity
-quantity =
-    Fuzz.map2 (\amount unit -> { amount = amount, unit = unit }) nonNegativeAmountString segment
-
-
-nutrientAmount : Fuzzer Nutrition.NutrientAmount
-nutrientAmount =
-    Fuzz.map3 (\code amount unit -> { code = code, amount = amount, unit = unit })
-        segment
-        amountString
-        segment
 
 
 arbitraryLocalDate : Fuzzer LocalDate
@@ -461,17 +308,6 @@ edgeCaseParts =
     , ( 100, 2, 28 )
     , ( 400, 2, 29 )
     ]
-
-
-interiorYearFuzzer : Fuzzer Int
-interiorYearFuzzer =
-    Fuzz.frequency
-        [ ( 6, Fuzz.intRange 100 9900 )
-        , ( 2
-          , Fuzz.oneOfValues
-                [ 100, 101, 400, 1899, 1900, 2000, 2001, 2400, 9899, 9900 ]
-          )
-        ]
 
 
 monthFuzzer : Fuzzer Int

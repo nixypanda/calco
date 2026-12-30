@@ -4,13 +4,14 @@ import Element exposing (Device, Element)
 import Element.Background as Background
 import Element.Border as Border
 import Element.Font as Font
-import Element.Input as Input
+import Element.Input
 import Html.Attributes
 import Lib.Number as Number
 import Ui.Button as Button
 import Ui.Common exposing (minWidthZero, testId, uiClass)
 import Ui.DesignTokens exposing (minimumTargetSize, radiusControl, space12, space8)
 import Ui.Icon as Icon exposing (Icon)
+import Ui.Input as Input
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
 
@@ -119,7 +120,7 @@ field theme config =
                     ]
                         ++ Typography.numeral Typography.sizeCardTitle
     in
-    Input.text
+    Element.Input.text
         ([ Background.color theme.card
          , Border.width 1
          , Border.color theme.divider
@@ -129,11 +130,12 @@ field theme config =
          , Element.htmlAttribute (Html.Attributes.attribute "inputmode" "decimal")
          , uiClass "ui-motion"
          , testId "field-control"
+         , Input.onInput (config.onChange << Number.normalizeDecimalSeparator)
          ]
             ++ sizeAttrs
         )
         { onChange = config.onChange << Number.normalizeDecimalSeparator
         , text = config.value
         , placeholder = Nothing
-        , label = Input.labelHidden config.label
+        , label = Element.Input.labelHidden config.label
         }

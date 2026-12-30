@@ -32,3 +32,6 @@ timeline.xctimeline
 # Re-include iOS data sources shadowed by root data/ ignore under case-insensitive matching
 !Data/
 !Data/*.swift
+
+# Built from ../frontend-core by scripts/build_core.py
+/Core/

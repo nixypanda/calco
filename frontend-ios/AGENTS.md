@@ -6,8 +6,11 @@ Read the root `AGENTS.md`, then `../../co-design/ios.md`
 
 ## Must follow
 
-- A page's reducer and its `Content` view live in **one file**. No `Feature` or
-  `View` suffixes. Source basenames are unique in a target.
+- Behaviour lives in the shared core ([frontend-core/README.md](../frontend-core/README.md)). A page
+  is one SwiftUI view that takes the core's view struct, a `PageContext` and
+  `send`; keep only presentation state (focus, open alerts) in Swift. This
+  replaces the reducer rules in `co-design/ios.md`.
+- No `Feature` or `View` suffixes. Source basenames are unique in a target.
 - `Ui/` has no domain types. Accessibility identifiers are test API.
 - Create and Edit share a form where they do today; don't split them. Renames
   must not change navigation or behaviour.

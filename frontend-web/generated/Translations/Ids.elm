@@ -349,6 +349,7 @@ type TranslationId
     | TidFoodSearchScopeCustom
     | TidFoodSearchScopeHistory
     | TidFoodSearchSearching
+    | TidFoodSearchShowMore
     | TidFoodSearchStarting
     | TidFoodSearchStartingCamera
     | TidFoodShowLogging

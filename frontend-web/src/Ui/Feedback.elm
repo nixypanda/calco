@@ -3,6 +3,7 @@ module Ui.Feedback exposing
     , emptyState
     , emptyStateWithIcon
     , errorBanner
+    , errorBanners
     , errorRetry
     , infoBanner
     , linearProgress
@@ -80,6 +81,18 @@ maybeErrorBanner theme maybeError =
     Maybe.withDefault Element.none (Maybe.map (errorBanner theme) maybeError)
 
 
+{-| For a list of page sections, where an absent banner must leave no gap.
+-}
+errorBanners : Theme -> Maybe String -> List (Element msg)
+errorBanners theme maybeError =
+    case maybeError of
+        Just message ->
+            [ errorBanner theme message ]
+
+        Nothing ->
+            []
+
+
 errorBanner : Theme -> String -> Element msg
 errorBanner theme message =
     Element.paragraph
@@ -130,8 +143,8 @@ statePanel :
     -> Language
     ->
         { pose : Ringo.Pose
-        , title : TranslationId
-        , body : TranslationId
+        , title : String
+        , body : String
         , action : Maybe { label : TranslationId, onPress : msg }
         }
     -> Element msg
@@ -145,13 +158,13 @@ statePanel theme language config =
             [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
                 (Ringo.view theme (Ringo.config config.pose 120))
             , Element.el [ Element.centerX ]
-                (subsectionTitle theme (I18n.t language config.title))
+                (subsectionTitle theme config.title)
             , Element.paragraph
                 [ Font.color theme.muted
                 , Font.center
                 , Element.width Element.fill
                 ]
-                [ Element.text (I18n.t language config.body) ]
+                [ Element.text config.body ]
             , case config.action of
                 Just action ->
                     Element.el [ Element.centerX, uiClass "ui-state-action" ]

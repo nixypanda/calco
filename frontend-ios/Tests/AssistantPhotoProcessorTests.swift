@@ -1,4 +1,5 @@
 @testable import CalCo
+import CalCoCore
 import Foundation
 import Testing
 import UIKit
@@ -127,13 +128,12 @@ final class AssistantPhotoProcessorTests {
             ("jpeg", #require(image.jpegData(compressionQuality: 1))),
         ]
         for (label, input) in inputs {
-            let photo = try AssistantPhotoTranscoder.transcode(input, id: UUID(0))
-            #expect(photo.id == UUID(0), Comment(rawValue: label))
+            let photo = try AssistantPhotoTranscoder.transcode(input)
             assertJPEG(photo.jpegData)
             assertJPEG(photo.thumbnail)
             try assertSize(photo.jpegData, width: 1600, height: 1200)
             try assertSize(photo.thumbnail, width: 240, height: 180)
-            #expect(photo.jpegData.count <= AssistantPhotoLimits.maxBytesPerPhoto, Comment(rawValue: label))
+            #expect(photo.jpegData.count <= AssistantPhoto.maxBytes, Comment(rawValue: label))
         }
     }
 
@@ -206,10 +206,6 @@ final class AssistantPhotoProcessorTests {
                 try AssistantPhotoTranscoder.transcode(input)
             }
         }
-        let good = try #require(makeImage(width: 10, height: 10).pngData())
-        #expect(throws: AssistantPhotoError.unreadable) {
-            try AssistantPhotoTranscoder.process([good, Data("bad".utf8)])
-        }
     }
 
     @Test func transcodeFailsWithTooLargeWhenBudgetCannotBeMet() throws {
@@ -247,40 +243,22 @@ final class AssistantPhotoProcessorTests {
         assertJPEG(budgeted)
     }
 
-    @Test func liveProcessorProcessesMultipleInputsInOrder() async throws {
-        let firstInput = try #require(makeImage(width: 400, height: 200).pngData())
-        let secondInput = try #require(makeImage(width: 100, height: 100).pngData())
-        let photos = try await AssistantPhotoProcessor.live.process([firstInput, secondInput])
+    @Test @MainActor func chosenPhotosKeepTheirOrderAndCountTheUnreadable() async throws {
+        let first = try #require(makeImage(width: 400, height: 200).pngData())
+        let second = try #require(makeImage(width: 100, height: 100).pngData())
+        let device = DeviceEffects()
+        device.choosePhotos([{ first }, { Data([0x00, 0x01]) }, { second }])
+        let reply = await withCheckedContinuation { done in
+            device.perform(.preparePhotos(limit: 3), network: Network()) { done.resume(returning: $0) }
+        }
+        guard case let .photos(ids, unreadable) = reply else {
+            Issue.record("Unexpected reply \(reply)")
+            return
+        }
+        #expect(unreadable == 1)
+        let photos = try ids.map { try #require(device.photos[$0]) }
         #expect(photos.count == 2)
         try assertSize(photos[0].jpegData, width: 400, height: 200)
         try assertSize(photos[1].jpegData, width: 100, height: 100)
-        for photo in photos {
-            assertJPEG(photo.jpegData)
-            assertJPEG(photo.thumbnail)
-            let thumbnailSize = try cgSize(of: photo.thumbnail)
-            #expect(max(thumbnailSize.width, thumbnailSize.height) <= 240)
-        }
-        #expect(photos[0].id != photos[1].id)
-    }
-
-    @Test func liveProcessorPropagatesUnreadableForBadInput() async throws {
-        let good = try #require(makeImage(width: 20, height: 20).pngData())
-        let bad = Data([0x00, 0x01, 0x02])
-        do {
-            _ = try await AssistantPhotoProcessor.live.process([good, bad])
-            Issue.record("Expected unreadable")
-        } catch {
-            #expect(error as? AssistantPhotoError == .unreadable)
-        }
-    }
-
-    @Test func valueProcessorThrowsUnreadable() async throws {
-        let good = try #require(makeImage(width: 20, height: 20).jpegData(compressionQuality: 0.8))
-        do {
-            _ = try await AssistantPhotoProcessor.testValue.process([good])
-            Issue.record("testValue must throw")
-        } catch {
-            #expect(error as? AssistantPhotoError == .unreadable)
-        }
     }
 }

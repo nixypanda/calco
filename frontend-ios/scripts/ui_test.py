@@ -26,13 +26,10 @@ from dataclasses import dataclass
 import dev_simulator as dv
 from dev_simulator import (
     DEVICE_LABELS,
-    LOCKFILE_FLAG,
-    MACRO_SKIP_FLAG,
     PROJECT,
     REPO_ROOT,
     UsageError,
     apple_env,
-    audited_pins_match,
     developer_dir,
     env_flag_is_true,
     resolve_device,
@@ -166,8 +163,8 @@ def assign_ports(base_port: int, count: int) -> list[int]:
     return ports
 
 
-def build_command(derived_data: str, skip: bool) -> list[str]:
-    command = [
+def build_command(derived_data: str) -> list[str]:
+    return [
         "/usr/bin/xcodebuild",
         "-project",
         PROJECT,
@@ -179,10 +176,8 @@ def build_command(derived_data: str, skip: bool) -> list[str]:
         "generic/platform=iOS Simulator",
         "-derivedDataPath",
         derived_data,
+        "build-for-testing",
     ]
-    if skip:
-        command += [LOCKFILE_FLAG, MACRO_SKIP_FLAG]
-    return command + ["build-for-testing"]
 
 
 def test_command(
@@ -644,7 +639,6 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         dev_dir = developer_dir()
-        skip = audited_pins_match()
         if args.shards_per_device is not None and args.shards_per_device < 1:
             raise UsageError("--shards-per-device must be at least 1.")
         parsed_tokens = [parse_token(token) for token in args.devices]
@@ -682,7 +676,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(f"Result directory: {result_dir}")
         print(f"UI test cache: {UI_TESTS_CACHE}")
-        build = build_command(UI_TESTS_CACHE, skip)
+        build = build_command(UI_TESTS_CACHE)
         print(f"Build: {render(build)}")
         if not dry_run:
             cache_lock = lock_ui_cache(group)

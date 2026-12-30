@@ -19,6 +19,14 @@
         public static let freshSessionEnvironmentKey = "CALCO_E2E_FRESH_SESSION"
         public static let cookieName = "calco_session"
 
+        static func prepareFromEnvironment() {
+            let environment = ProcessInfo.processInfo.environment
+            let cookie = environment[cookieEnvironmentKey]
+            let isFresh = environment[freshSessionEnvironmentKey] == "1"
+            guard cookie != nil || isFresh else { return }
+            prepare(baseURL: LoginServer.current, cookieValue: cookie, freshSession: isFresh)
+        }
+
         @discardableResult
         public static func prepare(
             baseURL: URL?,
@@ -64,10 +72,16 @@
             guard let host = baseURL.host else { return }
             for cookie in storage.cookies ?? []
                 where cookie.name == cookieName
-                && HostCookieSessionClearer.domainMatches(cookie.domain, host: host)
+                && domainMatches(cookie.domain, host: host)
             {
                 storage.deleteCookie(cookie)
             }
+        }
+
+        private static func domainMatches(_ domain: String, host: String) -> Bool {
+            let domain = domain.lowercased()
+            let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+            return host.lowercased() == bare || (domain.hasPrefix(".") && host.lowercased().hasSuffix(domain))
         }
 
         private static func isLoopback(_ url: URL) -> Bool {

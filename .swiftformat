@@ -7,4 +7,4 @@
 # Plain identifiers keep `-only-testing:CalCoTests/Suite/test()` selectors easy to type.
 --test-case-name-format standard-identifiers
 # Build products include generated code and third-party package checkouts.
---exclude frontend-ios/build
+--exclude frontend-ios/build,frontend-ios/Core

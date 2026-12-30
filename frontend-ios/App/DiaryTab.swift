@@ -1,656 +1,100 @@
-import ComposableArchitecture
-import OrderedCollections
+import CalCoCore
 import SwiftUI
 
-@Reducer
-public struct DiaryTab {
-    @Reducer
-    public enum Path {
-        case addFood(FoodSearch)
-        case logEditor(FoodLogEntry)
-        case nutrition(NutritionDetails)
+struct DiaryTab: View {
+    @Environment(AppCore.self) private var core
+    @Environment(\.paneLayout) private var paneLayout
+
+    /// Room under the last row, so the floating button never covers it.
+    private static let searchButtonClearance = FloatingBar.height + Spacing.l * 2
+
+    private var panes: [PaneView] {
+        core.stacks[.diary] ?? []
     }
 
-    @ObservableState
-    public struct State: Equatable {
-        public let sessionGeneration: UInt64
-        public let accountID: String
-        public var today: LocalDiaryDate
-        public var diary: DiaryDay.State
-        public var path = StackState<Path.State>()
-        @Presents public var sheet: WindowSheet.State?
-        /// The trailing pane is on screen. Set by the view; false in single-column layouts.
-        public var isContextPaneVisible = false
-        /// The day the open context belongs to, to notice day changes.
-        var contextPaneDate: LocalDiaryDate?
-        var pendingFoodLogFeedback: FoodLog?
-
-        public init(
-            sessionGeneration: UInt64,
-            accountID: String,
-            today: LocalDiaryDate,
-            diary: DiaryDay.State? = nil,
-        ) {
-            self.sessionGeneration = sessionGeneration
-            self.accountID = accountID
-            self.today = today
-            self.diary = diary ?? DiaryDay.State(
-                date: today,
-                today: today,
-                sessionGeneration: sessionGeneration,
-                accountID: accountID,
-            )
+    var body: some View {
+        let (stack, sheet) = Array(panes.dropFirst()).splitAtSheet {
+            switch $0 {
+            case .calendar, .food, .foodEditor, .meal, .mealEditor: true
+            default: false
+            }
         }
-    }
-
-    public enum Action: Sendable {
-        case diary(DiaryDay.Action)
-        case path(StackActionOf<Path>)
-        case sheet(PresentationAction<WindowSheet.Action>)
-        case sheetDidDismiss
-        case stopAddFoodBarcode(workID: UUID)
-        case openNutrition
-        case searchTapped
-        case openMeals(
-            date: LocalDiaryDate,
-            mealSlot: MealSlot?,
-            initialMealID: String? = nil,
-            initialPortion: NutritionQuantity? = nil,
-            initialMealName: String? = nil,
-        )
-        case todayChanged(LocalDiaryDate)
-        case applyAuthoritativeMutation(DiaryMutationDelivery)
-        case applySavedGoal(targets: DiaryGoalTargets, effectiveDate: LocalDiaryDate)
-        case applySavedPreferences(DiaryPrefs)
-        case openSettingsTapped(SettingsDestination)
-        case contextPaneVisibilityChanged(Bool)
-        case delegate(Delegate)
-    }
-
-    public enum Delegate: Equatable, Sendable {
-        case sessionExpired(selectedDate: LocalDiaryDate)
-        case openSettings(SettingsDestination)
-    }
-
-    @Dependency(\.uuid) var uuid
-    @Dependency(\.widgetSummaryClient) var widgetSummaryClient
-
-    public var body: some ReducerOf<Self> {
-        Scope(state: \.diary, action: \.diary) {
-            DiaryDay()
-        }
-        Reduce { state, action in
-            let effect = core(state: &state, action: action)
-            // Keep DiaryDay row mutations blocked exactly while a
-            // leave-guarded log editor exists anywhere in the path, so the
-            // editor can never save over a log deleted/moved/copied beneath it.
-            let blocked = Self.hasLeaveGuardedLogEditor(state)
-            if blocked != state.diary.rowMutationsBlocked {
-                state.diary.rowMutationsBlocked = blocked
-            }
-            return .merge(effect, Self.syncContextPane(&state))
-        }
-        .forEach(\.path, action: \.path)
-        .ifLet(\.$sheet, action: \.sheet)
-    }
-
-    private func core(state: inout State, action: Action) -> Effect<Action> {
-        let selected = state.diary.selectedDate
-        let expired = state.diary.diary.isSessionExpired
-        switch action {
-        case let .diary(.delegate(.deletionCommitted(_, intent))):
-            guard !expired, !state.diary.rowWorkStopped else { return .none }
-            return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                generation: state.sessionGeneration,
-                editor: .deleted(id: intent.logID, date: intent.date),
-            )))
-
-        case let .diary(.delegate(.logMoved(log, _))):
-            guard !expired, !state.diary.rowWorkStopped else { return .none }
-            var effects: [Effect<Action>] = [
-                .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    logs: [log],
-                ))),
-            ]
-            if log.logDate == selected {
-                effects.append(.send(.diary(.highlightLog(id: log.id, date: log.logDate))))
-            }
-            return .concatenate(effects)
-
-        case let .diary(.delegate(.logCopied(log))):
-            guard !expired, !state.diary.rowWorkStopped else { return .none }
-            return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                generation: state.sessionGeneration,
-                logs: [log],
-            )))
-
-        case let .diary(.delegate(.addFood(slot, date, _))):
-            Self.openFoodSearch(date: date, mealSlot: slot, in: &state)
-            return .none
-
-        case .searchTapped:
-            Self.openFoodSearch(date: selected, mealSlot: nil, in: &state)
-            return .none
-
-        case let .diary(.delegate(.openLogEditor(id, date, _))):
-            guard !expired, !state.diary.rowWorkStopped, !state.diary.busyLogIDs.contains(id),
-                  !Self.hasLeaveGuardedLogEditor(state)
-            else { return .none }
-            if let last = state.path.last,
-               case let .logEditor(editor) = last,
-               editor.logID == id
-            {
-                return .none
-            }
-            guard let log = state.diary.diary.visibleDay?.logs.first(where: { $0.id == id }) else {
-                return .none
-            }
-            // Beside the day there is one context slot, so a new context
-            // replaces the open one instead of stacking behind it.
-            if state.isContextPaneVisible {
-                state.path.removeAll()
-            }
-            state.path.append(.logEditor(FoodLogEntry.State(
-                log: log,
-                date: date,
-                accountID: state.accountID,
-                sessionGeneration: state.sessionGeneration,
-                presentationID: uuid(),
-            )))
-            return .none
-
-        case let .diary(.delegate(.openMeals(date, slot, _))):
-            guard !expired else { return .none }
-            return .send(.openMeals(date: date, mealSlot: slot))
-
-        case let .openMeals(date, slot, mealID, portion, mealName):
-            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
-            state.sheet = .meals(MealFlow.State(
-                context: MealsCaptureContext(
-                    id: uuid(),
-                    date: date,
-                    mealSlot: slot,
-                    accountID: state.accountID,
-                    generation: state.sessionGeneration,
-                    origin: .sheet,
-                ),
-                initialMealID: mealID,
-                initialPortion: portion,
-                initialMealName: mealName,
-            ))
-            return Self.stopBarcodeWork(&state)
-
-        case let .stopAddFoodBarcode(workID):
-            return Self.stopBarcodeWork(&state, matching: workID)
-
-        case let .diary(.delegate(.sessionExpired(selectedDate, _))):
-            return .send(.delegate(.sessionExpired(selectedDate: selectedDate)))
-
-        case .openNutrition:
-            guard !Self.hasLeaveGuardedLogEditor(state) else { return .none }
-            // Beside the day there is one context slot, so a new context
-            // replaces the open one instead of stacking behind it.
-            if state.isContextPaneVisible {
-                state.path.removeAll()
-            }
-            state.path.append(.nutrition(NutritionDetails.State(
-                date: selected,
-                today: state.today,
-                sessionGeneration: state.sessionGeneration,
-            )))
-            return .none
-
-        case let .path(.element(id, childAction)):
-            // The stack reduces its element before this parent handles the action.
-            switch childAction {
-            case let .addFood(.delegate(.selectedFood(
-                foodID,
-                date,
-                slot,
-                generation,
-                initialQuantity,
-                shortcuts,
-                lookupNote,
-            ))):
-                guard generation == state.sessionGeneration,
-                      id == state.path.ids.last, !expired,
-                      state.sheet == nil,
-                      state.pendingFoodLogFeedback == nil
-                else {
-                    return .none
+        Group {
+            if paneLayout == .twoPane {
+                // The day uses the whole screen until something is opened beside it.
+                TwoPane(leadingWidth: 480, showsTrailing: !stack.isEmpty) {
+                    NavigationStack { day(isCovered: !sheet.isEmpty, editing: stack.last) }
+                } trailing: {
+                    PaneStack(below: panes.first?.id, panes: stack, isDetail: true) { Color.clear }
                 }
-                state.sheet = .foodLog(FoodLogCreate.State(
-                    foodID: foodID,
-                    date: date,
-                    slot: slot,
-                    generation: generation,
-                    accountID: state.accountID,
-                    presentationID: uuid(),
-                    initialQuantity: initialQuantity,
-                    shortcuts: shortcuts,
-                    lookupNote: lookupNote,
-                ))
-                return Self.stopBarcodeWork(&state)
-            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation, barcode))):
-                guard id == state.path.ids.last, !expired else { return .none }
-                return openAdHoc(
-                    .adHocLog, date: date, slot: slot, generation: generation, barcode: barcode, state: &state,
-                )
-            case let .addFood(.delegate(.selectedMeal(mealID, mealName, date, slot, quantity, _))):
-                return .send(.openMeals(
-                    date: date,
-                    mealSlot: slot,
-                    initialMealID: mealID,
-                    initialPortion: quantity,
-                    initialMealName: mealName,
-                ))
-            case .addFood(.delegate(.sessionExpired)),
-                 .logEditor(.delegate(.sessionExpired)),
-                 .nutrition(.delegate(.sessionExpired)):
-                return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            case let .logEditor(.delegate(.saved(_, logID, date, log, _))):
-                state.path.pop(from: id)
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    editor: .saved(originalID: logID, date: date, log: log),
-                )))
-            case let .logEditor(.delegate(.deleted(_, logID, date, _))):
-                state.path.pop(from: id)
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    editor: .deleted(id: logID, date: date),
-                )))
-            case let .logEditor(.delegate(.reloaded(date))):
-                let invalidate = Effect<Action>.send(.diary(.diary(.invalidateCachedDay(
-                    generation: state.sessionGeneration, date: date,
-                ))))
-                guard date == selected else { return invalidate }
-                return .concatenate(invalidate, .send(.diary(.diary(.refresh))))
-            case .logEditor(.delegate(.dismiss)):
-                state.path.pop(from: id)
-            default:
-                break
-            }
-            return .none
-
-        case let .sheet(.presented(action)):
-            switch action {
-            case let .meals(.delegate(.logged(payload))):
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    drafts: payload.drafts,
-                    logs: payload.logs,
-                )))
-            case .meals(.delegate(.close)):
-                state.sheet = nil
-            case .meals(.delegate(.sessionExpired)):
-                state.sheet = nil
-                return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            case let .foodLog(.delegate(.logged(_, _, generation, submission))):
-                guard generation == state.sessionGeneration,
-                      submission.accountID == state.accountID,
-                      case .foodLog? = state.sheet
-                else {
-                    return .none
-                }
-                state.pendingFoodLogFeedback = submission.log
-                state.sheet = nil
-                state.path = StackState()
-                let delivery = DiaryMutationDelivery(generation: generation, logs: [submission.log])
-                return .send(.applyAuthoritativeMutation(delivery))
-            case let .foodLog(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration,
-                      case .foodLog? = state.sheet
-                else {
-                    return .none
-                }
-                state.pendingFoodLogFeedback = nil
-                state.sheet = nil
-                return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            case let .foodCreation(.delegate(.logged(event))):
-                guard !expired, event.generation == state.sessionGeneration, event.accountID == state.accountID,
-                      case let .foodCreation(creation)? = state.sheet,
-                      creation.presentationID == event.presentationID else { return .none }
-                if let id = state.path.ids.last, case .addFood? = state.path[id: id] {
-                    state.path.pop(from: id)
-                }
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: event.generation,
-                    drafts: event.drafts,
-                    logs: event.logs,
-                )))
-            case let .foodCreation(.delegate(.finished(generation, presentationID))):
-                guard generation == state.sessionGeneration,
-                      case let .foodCreation(creation)? = state.sheet,
-                      creation.presentationID == presentationID else { return .none }
-                state.sheet = nil
-            case let .foodCreation(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration, case .foodCreation? = state.sheet else { return .none }
-                state.sheet = nil
-                return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            default:
-                break
-            }
-            return .none
-
-        case .sheetDidDismiss:
-            guard state.sheet == nil,
-                  let log = state.pendingFoodLogFeedback
-            else {
-                return .none
-            }
-            state.pendingFoodLogFeedback = nil
-            if log.logDate == selected {
-                return .send(.diary(.highlightLog(id: log.id, date: log.logDate)))
-            }
-            return .none
-
-        case let .todayChanged(today):
-            state.today = today
-            let nutritionEffects = state.path.ids.compactMap { id -> Effect<Action>? in
-                guard let element = state.path[id: id], case .nutrition = element else { return nil }
-                return .send(.path(.element(id: id, action: .nutrition(.todayChanged(today)))))
-            }
-            return .concatenate(
-                nutritionEffects + [.send(.diary(.diary(.foregroundRefresh(newToday: today))))],
-            )
-
-        case let .applyAuthoritativeMutation(delivery):
-            guard let plan = DiaryMutationFanoutPlan.make(
-                delivery: delivery,
-                visibleDate: selected,
-                sessionGeneration: state.sessionGeneration,
-            ) else { return .none }
-            let today = state.today
-            let generation = delivery.generation
-            let client = widgetSummaryClient
-            var effects = plan.actions.map { Effect<Action>.send(.diary($0)) }
-            if plan.invalidatesLatestSuggestions {
-                effects.insert(
-                    .send(.diary(.latest(.invalidateCachedSuggestions(generation: delivery.generation)))),
-                    at: 0,
-                )
-            }
-            guard delivery.affectedDates.contains(where: { Self.isOnWidget($0, today: today) }) else {
-                return .concatenate(effects)
-            }
-            return .merge(
-                .concatenate(effects),
-                .run { _ in await client.refresh(today, generation) },
-            )
-
-        case let .applySavedGoal(targets, effectiveDate):
-            let appliedGoal: Effect<Action> = .send(.diary(.diary(.applySavedGoal(
-                generation: state.sessionGeneration,
-                targets: targets,
-                effectiveDate: effectiveDate,
-            ))))
-            guard effectiveDate <= state.today else { return appliedGoal }
-            let today = state.today
-            let generation = state.sessionGeneration
-            let client = widgetSummaryClient
-            return .merge(
-                appliedGoal,
-                .run { _ in await client.refresh(today, generation) },
-            )
-
-        case let .applySavedPreferences(prefs):
-            return .send(.diary(.diary(.applySavedPreferences(
-                generation: state.sessionGeneration,
-                prefs: prefs,
-            ))))
-
-        case let .openSettingsTapped(destination):
-            return .send(.delegate(.openSettings(destination)))
-
-        case let .contextPaneVisibilityChanged(visible):
-            state.isContextPaneVisible = visible
-            // Rotation keeps `path`; the day anchor restarts with the pane.
-            if !visible {
-                state.contextPaneDate = nil
-            }
-            return .none
-
-        case let .diary(.deleteRow(id: rowID)):
-            Self.clearCleanLogEditor(forRowID: rowID, in: &state)
-            return .none
-
-        case let .diary(.moveRow(id: rowID, toSlot: _)):
-            Self.clearCleanLogEditor(forRowID: rowID, in: &state)
-            return .none
-
-        case let .diary(.delegate(.copied(_, destinationDate, _, sessionGeneration, _))):
-            guard sessionGeneration == state.sessionGeneration, !expired,
-                  Self.isOnWidget(destinationDate, today: state.today)
-            else { return .none }
-            let today = state.today
-            let generation = state.sessionGeneration
-            let client = widgetSummaryClient
-            return .run { _ in await client.refresh(today, generation) }
-
-        case .diary, .path, .sheet, .delegate:
-            return .none
-        }
-    }
-
-    /// The medium widget shows the last 7 days.
-    private static func isOnWidget(_ date: LocalDiaryDate, today: LocalDiaryDate) -> Bool {
-        date <= today && date >= today.addingDays(-6)
-    }
-
-    private static func openFoodSearch(date: LocalDiaryDate, mealSlot: MealSlot?, in state: inout State) {
-        guard !state.diary.diary.isSessionExpired, !hasLeaveGuardedLogEditor(state) else { return }
-        // Beside the day there is one context slot, so a new context
-        // replaces the open one instead of stacking behind it.
-        if state.isContextPaneVisible {
-            state.path.removeAll()
-        }
-        state.path.append(.addFood(FoodSearch.State(
-            date: date,
-            mealSlot: mealSlot,
-            generation: state.sessionGeneration,
-        )))
-    }
-
-    /// Keeps the context pane's nutrition in step with the visible Diary day.
-    /// Runs after every action; while the pane is hidden it never creates or
-    /// refreshes nutrition state, so single-column behaviour is unchanged.
-    private static func syncContextPane(_ state: inout State) -> Effect<Action> {
-        guard state.isContextPaneVisible, !state.diary.diary.isSessionExpired else { return .none }
-        let selected = state.diary.selectedDate
-
-        if state.contextPaneDate != selected {
-            let isDayChange = state.contextPaneDate != nil
-            state.contextPaneDate = selected
-            // Add Food and a clean editor captured the previous day. Beside another
-            // day they would log to a date the user is no longer looking at.
-            if isDayChange, state.sheet == nil, !hasLeaveGuardedLogEditor(state) {
-                state.path.removeAll()
-            }
-        }
-
-        return .none
-    }
-
-    /// Deleting or moving the row under a clean editor would leave the pane
-    /// editing a row that is gone or in another slot; a guarded editor stays.
-    private static func clearCleanLogEditor(forRowID rowID: String, in state: inout State) {
-        guard state.isContextPaneVisible else { return }
-        let editingRow = state.path.contains { element in
-            guard case let .logEditor(editor) = element else { return false }
-            return editor.logID == rowID && !editor.hasUnsavedChanges && !editor.isBusy
-        }
-        if editingRow {
-            state.path.removeAll()
-        }
-    }
-
-    /// A dirty or busy log editor anywhere in the path must not be buried by
-    /// a new context in the landscape split (unreachable while pushed compact).
-    static func hasLeaveGuardedLogEditor(_ state: State) -> Bool {
-        state.path.contains { element in
-            guard case let .logEditor(editor) = element else { return false }
-            return editor.hasUnsavedChanges || editor.isBusy
-        }
-    }
-
-    static func stopBarcodeWork(_ state: inout State, matching workID: UUID? = nil) -> Effect<Action> {
-        var effects: [Effect<Action>] = []
-        for id in state.path.ids {
-            guard var search = state.path[id: id, case: \.addFood],
-                  let activeID = search.barcode.activeWorkID,
-                  workID == nil || workID == activeID else { continue }
-            let effect = FoodSearch.stopBarcodeWork(&search)
-            state.path[id: id, case: \.addFood] = search
-            effects.append(effect.map { .path(.element(id: id, action: .addFood($0))) })
-        }
-        return .merge(effects)
-    }
-
-    private func openAdHoc(
-        _ entry: FoodCreationEntry,
-        date: LocalDiaryDate,
-        slot: MealSlot?,
-        generation: UInt64,
-        barcode: String?,
-        state: inout State,
-    ) -> Effect<Action> {
-        guard generation == state.sessionGeneration,
-              state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
-        state.sheet = .foodCreation(CustomFoodCreate.State(
-            entry: entry,
-            accountID: state.accountID,
-            generation: generation,
-            today: state.today,
-            logContext: LibraryLogContext(date: date, mealSlot: slot),
-            presentationID: uuid(),
-            barcode: barcode,
-        ))
-        return Self.stopBarcodeWork(&state)
-    }
-}
-
-extension DiaryTab.Path.State: Equatable {}
-extension DiaryTab.Path.State: Sendable {}
-extension DiaryTab.Path.Action: Sendable {}
-
-public extension DiaryTab {
-    struct Content: View {
-        @Bindable private var store: StoreOf<DiaryTab>
-        @Environment(\.paneLayout) private var paneLayout
-
-        public init(store: StoreOf<DiaryTab>) {
-            self.store = store
-        }
-
-        public var body: some View {
-            Group {
-                if paneLayout == .twoPane {
-                    split
-                } else {
-                    NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                        diaryRoot(selectedLogID: nil)
-                            .adaptiveContentWidth(720)
-                    } destination: { pathStore in
-                        destinationView(pathStore, contentWidth: 720, presentation: .page)
-                    }
+            } else {
+                PaneStack(below: panes.first?.id, panes: stack, contentWidth: 720) {
+                    day(isCovered: !sheet.isEmpty, editing: nil)
                 }
             }
-            .sheet(
-                item: $store.scope(state: \.sheet, action: \.sheet),
-                onDismiss: { store.send(.sheetDidDismiss) },
-                content: { WindowSheet.Content(store: $0) },
-            )
         }
+        .modifier(PaneSheet(below: stack.last?.id ?? panes.first?.id, panes: sheet))
+    }
 
-        private func diaryRoot(selectedLogID: String?) -> some View {
-            DiaryDay.Content(
-                store: store.scope(state: \.diary, action: \.diary),
-                onOpenSettings: { store.send(.openSettingsTapped($0)) },
-                // In the two-pane layout the trailing pane already shows
-                // nutrition, so the leading column needs no toolbar button.
-                onOpenNutrition: { store.send(.openNutrition) },
-                selectedLogID: selectedLogID,
+    @ViewBuilder
+    private func day(isCovered: Bool, editing: PaneView?) -> some View {
+        if let pane = panes.first, case let .diary(view) = pane.page {
+            DiaryDay(
+                view: view,
+                isCovered: isCovered,
+                selectedLogID: editing.flatMap(logID),
+                onOpenSettings: openSettings,
+                onOpenNutrition: { core.send(pane.id, .diary(.openDetails)) },
+                send: { open($0, from: pane) },
             )
             .contentMargins(.bottom, Self.searchButtonClearance, for: .scrollContent)
-            .overlay(alignment: .bottomTrailing) { searchButton }
+            .overlay(alignment: .bottomTrailing) { searchButton(pane) }
+            .adaptiveContentWidth(720)
         }
+    }
 
-        /// Room under the last row, so the floating button never covers it.
-        private static let searchButtonClearance = FloatingBar.height + Spacing.l * 2
+    private func logID(_ pane: PaneView) -> String? {
+        guard case let .logEntry(view) = pane.page else { return nil }
+        return view.id
+    }
 
-        private var searchButton: some View {
-            Button {
-                store.send(.searchTapped)
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .floatingBarButton()
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, FloatingBar.sideMargin)
-            .padding(.vertical, Spacing.l)
-            .accessibilityLabel(String(localized: "diary.search"))
-            .accessibilityIdentifier("diary.search")
-        }
-
-        /// The row open in the log editor on top of the context stack.
-        private var editedLogID: String? {
-            guard let last = store.path.last,
-                  case let .logEditor(editor) = last
-            else { return nil }
-            return editor.logID
-        }
-
-        /// Landscape: Diary column beside a context column. Only the
-        /// trailing stack is path-bound, so rotation into portrait restores
-        /// the identical pushed context. TwoPane keeps both panes on paper.
-        private var split: some View {
-            // The day uses the whole screen until a context (Add Food, an
-            // editor, Nutrition) is opened.
-            TwoPane(leadingWidth: 480, showsTrailing: !store.path.isEmpty) {
-                NavigationStack {
-                    diaryRoot(selectedLogID: editedLogID)
-                        .adaptiveContentWidth(720)
+    /// Beside the day there is one place for what it opens, and unsaved changes keep it.
+    private func open(_ event: DiaryEvent, from pane: PaneView) {
+        if paneLayout == .twoPane, panes.count > 1 {
+            switch event {
+            case .addFood, .openLog, .openDetails, .previousDay, .nextDay, .pickDate:
+                if panes.contains(where: \.dirty) {
+                    return
                 }
-            } trailing: {
-                NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                    Color.clear
-                } destination: { pathStore in
-                    destinationView(pathStore, contentWidth: 560, presentation: .pane)
-                }
+                core.send(.back(pane.id))
+            default:
+                break
             }
-            .onAppear { store.send(.contextPaneVisibilityChanged(true)) }
-            .onDisappear { store.send(.contextPaneVisibilityChanged(false)) }
         }
+        core.send(pane.id, .diary(event))
+    }
 
-        @ViewBuilder
-        private func destinationView(
-            _ pathStore: StoreOf<Path>,
-            contentWidth: CGFloat,
-            presentation: EditorPresentation,
-        ) -> some View {
-            switch pathStore.case {
-            case let .addFood(searchStore):
-                FoodSearch.Content(
-                    store: searchStore,
-                    onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
-                )
-                .adaptiveContentWidth(contentWidth, background: FamilyPalette.paper)
-            case let .logEditor(editorStore):
-                FoodLogEntry.Content(
-                    store: editorStore,
-                    presentation: presentation,
-                )
-                .adaptiveContentWidth(contentWidth)
-            case let .nutrition(nutritionStore):
-                // Grouped page + white GroupBox cards, matching Diary's
-                // grouped page with white section cards.
-                NutritionDetails.Content(store: nutritionStore)
-                    .adaptiveContentWidth(contentWidth)
-            }
+    private func openSettings(_ target: SettingsTarget) {
+        core.select(.settings)
+        let panes = core.stacks[.settings] ?? []
+        guard !panes.contains(where: \.dirty), let root = panes.first else { return }
+        core.send(.back(root.id))
+        core.send(.openSettings(target))
+    }
+
+    private func searchButton(_ pane: PaneView) -> some View {
+        Button {
+            open(.addFood(nil), from: pane)
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.primary)
+                .floatingBarButton()
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, FloatingBar.sideMargin)
+        .padding(.vertical, Spacing.l)
+        .accessibilityLabel(String(localized: "diary.search"))
+        .accessibilityIdentifier("diary.search")
     }
 }

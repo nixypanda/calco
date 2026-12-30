@@ -1,27 +1,16 @@
-module Page.Settings.ApiKeys exposing
-    ( Dialog(..)
-    , LoadedModel
-    , Model(..)
-    , Msg(..)
-    , OutMsg(..)
-    , init
-    , isBusy
-    , modalView
-    , skeletonView
-    , update
-    , view
-    )
+module Page.Settings.ApiKeys exposing (modalView, view)
 
-import Api.Client as Client
-import Data.ApiKey exposing (ApiKey, ApiKeyScope(..))
+import Action exposing (Action(..))
+import Core.KeyView exposing (KeyView)
+import Core.KeysEvent as KeysEvent exposing (KeysEvent)
+import Core.KeysView exposing (KeysView)
+import Core.Status as Status
 import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import Element.Region as Region
 import I18n
-import Lib.Date as LocalDate
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Chip as Chip
 import Ui.Common as UiCommon
@@ -32,336 +21,53 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
-import View.ApiProblem as ApiProblem
 import View.DeleteModal
+import View.Problem as Problem
 
 
+view : Env -> KeysView -> Element (Action KeysEvent)
+view env page =
+    UiPage.pageContainer
+        (header env
+            :: (case page.status of
+                    Status.Loading ->
+                        [ Skeleton.busy
+                            { label = I18n.t env.language TidCommonLoading }
+                            [ skeletonView env ]
+                        ]
 
--- MODEL
+                    Status.Failed problem ->
+                        [ Problem.retry env problem ]
 
-
-type Model
-    = Loading
-    | LoadFailed Client.ApiError
-    | Loaded LoadedModel
-
-
-type alias LoadedModel =
-    { keys : List ApiKey
-    , dialog : Dialog
-    , nextRequestId : Int
-    }
-
-
-type Dialog
-    = NoDialog
-    | ConfirmRevoke ApiKey (Maybe Client.ApiError)
-    | Revoking Int ApiKey
-
-
-type OutMsg
-    = NoOp
-    | RequestList
-    | RequestRevoke Int ApiKey
-    | Navigate Route
-    | SessionExpired
-
-
-init : ( Model, OutMsg )
-init =
-    ( Loading, RequestList )
-
-
-{-| Only the initial fetch is busy; `LoadFailed` is a settled error state.
--}
-isBusy : Model -> Bool
-isBusy model =
-    case model of
-        Loading ->
-            True
-
-        _ ->
-            False
-
-
-
--- UPDATE
-
-
-type Msg
-    = ApiKeysLoaded (Result Client.ApiError (List ApiKey))
-    | RetryClicked
-    | CreateClicked
-    | RevokeClicked ApiKey
-    | RevokeCancelled
-    | RevokeConfirmed ApiKey
-    | RevokeCompleted Int ApiKey (Result Client.ApiError ())
-    | BackClicked
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        BackClicked ->
-            ( model, Cmd.none, Navigate Settings )
-
-        ApiKeysLoaded result ->
-            case result of
-                Ok keys ->
-                    case model of
-                        Loaded loaded ->
-                            ( Loaded
-                                { loaded
-                                    | keys = keys
-                                    , dialog = refreshDialog loaded.dialog keys
-                                }
-                            , Cmd.none
-                            , NoOp
+                    Status.Ready ->
+                        [ Element.el
+                            [ Element.width Element.fill
+                            , UiCommon.testId "api-keys-description"
+                            ]
+                            (Typography.mutedBodyParagraph env.theme
+                                (I18n.t env.language TidApiKeysDescription)
                             )
-
-                        _ ->
-                            ( Loaded { keys = keys, dialog = NoDialog, nextRequestId = 1 }
-                            , Cmd.none
-                            , NoOp
-                            )
-
-                Err error ->
-                    Client.failure
-                        { noOp = NoOp
-                        , sessionExpired = SessionExpired
-                        , applyError =
-                            \_ current ->
-                                case current of
-                                    Loaded _ ->
-                                        current
-
-                                    _ ->
-                                        LoadFailed error
-                        }
-                        error
-                        model
-
-        RetryClicked ->
-            case model of
-                LoadFailed _ ->
-                    ( Loading, Cmd.none, RequestList )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        CreateClicked ->
-            case model of
-                Loaded loaded ->
-                    case loaded.dialog of
-                        NoDialog ->
-                            ( model, Cmd.none, Navigate SettingsApiKeyCreate )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RevokeClicked key ->
-            case model of
-                Loaded loaded ->
-                    case loaded.dialog of
-                        NoDialog ->
-                            ( Loaded { loaded | dialog = ConfirmRevoke key Nothing }
-                            , Cmd.none
-                            , NoOp
-                            )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RevokeCancelled ->
-            case model of
-                Loaded loaded ->
-                    case loaded.dialog of
-                        ConfirmRevoke _ _ ->
-                            ( Loaded { loaded | dialog = NoDialog }, Cmd.none, NoOp )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RevokeConfirmed key ->
-            case model of
-                Loaded loaded ->
-                    case loaded.dialog of
-                        ConfirmRevoke current _ ->
-                            if current.id == key.id then
-                                let
-                                    requestId : Int
-                                    requestId =
-                                        loaded.nextRequestId
-                                in
-                                ( Loaded
-                                    { loaded
-                                        | dialog = Revoking requestId current
-                                        , nextRequestId = requestId + 1
-                                    }
-                                , Cmd.none
-                                , RequestRevoke requestId current
-                                )
-
-                            else
-                                ( model, Cmd.none, NoOp )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
-
-        RevokeCompleted requestId key result ->
-            case model of
-                Loaded loaded ->
-                    case loaded.dialog of
-                        Revoking pendingRequestId current ->
-                            if pendingRequestId == requestId && current.id == key.id then
-                                case result of
-                                    Ok _ ->
-                                        ( Loaded
-                                            { loaded
-                                                | keys =
-                                                    List.filter (\item -> item.id /= key.id)
-                                                        loaded.keys
-                                                , dialog = NoDialog
-                                            }
-                                        , Cmd.none
-                                        , NoOp
-                                        )
-
-                                    Err error ->
-                                        Client.failure
-                                            { noOp = NoOp
-                                            , sessionExpired = SessionExpired
-                                            , applyError = applyRevokeFailure requestId key.id
-                                            }
-                                            error
-                                            model
-
-                            else
-                                ( model, Cmd.none, NoOp )
-
-                        _ ->
-                            ( model, Cmd.none, NoOp )
-
-                _ ->
-                    ( model, Cmd.none, NoOp )
+                        , keysSection env page
+                        ]
+               )
+        )
 
 
-refreshDialog : Dialog -> List ApiKey -> Dialog
-refreshDialog dialog keys =
-    case dialog of
-        NoDialog ->
-            NoDialog
-
-        ConfirmRevoke key maybeError ->
-            case findKey key.id keys of
-                Just refreshed ->
-                    ConfirmRevoke refreshed maybeError
-
-                Nothing ->
-                    NoDialog
-
-        Revoking requestId key ->
-            case findKey key.id keys of
-                Just refreshed ->
-                    Revoking requestId refreshed
-
-                Nothing ->
-                    NoDialog
-
-
-findKey : String -> List ApiKey -> Maybe ApiKey
-findKey keyId keys =
-    keys |> List.filter (\key -> key.id == keyId) |> List.head
-
-
-applyRevokeFailure : Int -> String -> Client.ApiError -> Model -> Model
-applyRevokeFailure requestId keyId error model =
-    case model of
-        Loaded loaded ->
-            case loaded.dialog of
-                Revoking pendingRequestId current ->
-                    if pendingRequestId == requestId && current.id == keyId then
-                        Loaded { loaded | dialog = ConfirmRevoke current (Just error) }
-
-                    else
-                        model
-
-                _ ->
-                    model
-
-        _ ->
-            model
-
-
-
--- VIEW
-
-
-view : Env -> Model -> Element Msg
-view env model =
-    case model of
-        Loading ->
-            UiPage.pageContainer
-                [ header env
-                , Skeleton.busy
-                    { label = I18n.t env.language TidCommonLoading }
-                    [ skeletonView env ]
-                ]
-
-        LoadFailed error ->
-            UiPage.pageContainer
-                [ header env
-                , Feedback.errorRetry env.theme
-                    env.language
-                    env.device
-                    { message = Client.displayError env.language error
-                    , pose = ApiProblem.pose error
-                    , title = ApiProblem.title env.language error
-                    , onRetry = RetryClicked
-                    }
-                ]
-
-        Loaded loaded ->
-            UiPage.pageContainer
-                [ header env
-                , Element.el
-                    [ Element.width Element.fill
-                    , UiCommon.testId "api-keys-description"
-                    ]
-                    (Typography.mutedBodyParagraph env.theme
-                        (I18n.t env.language TidApiKeysDescription)
-                    )
-                , keysSection env loaded
-                ]
-
-
-header : Env -> Element Msg
+header : Env -> Element (Action event)
 header env =
     UiPage.titledHeader env
         { back =
             Just
                 { title = I18n.t env.language TidNavBack
-                , onPress = BackClicked
+                , onPress = Open Settings
                 }
         , title = I18n.t env.language TidTitleApiKeys
         , actions = []
         }
 
 
-keysSection : Env -> LoadedModel -> Element Msg
-keysSection env loaded =
+keysSection : Env -> KeysView -> Element (Action KeysEvent)
+keysSection env page =
     Surface.section env.theme
         { header =
             Just
@@ -370,41 +76,42 @@ keysSection env loaded =
                     { tone = Button.Primary
                     , width = Button.FullWidth
                     , label = I18n.t env.language TidApiKeysCreate
-                    , onPress = CreateClicked
+                    , onPress = Send KeysEvent.Create
                     , submitState = Nothing
                     , submittingLabel = Nothing
                     , trailing = Nothing
                     }
                 )
         , body =
-            if List.isEmpty loaded.keys then
+            if List.isEmpty page.keys then
                 [ Feedback.emptyState env.theme (I18n.t env.language TidApiKeysEmpty) ]
 
             else
-                List.intersperse (Surface.hairline env.theme) (List.map (keyRow env) loaded.keys)
+                List.intersperse (Surface.hairline env.theme) (List.map (keyRow env) page.keys)
         , footer = Nothing
         }
 
 
-keyRow : Env -> ApiKey -> Element Msg
+keyRow : Env -> KeyView -> Element (Action KeysEvent)
 keyRow env key =
     keyRowFrame env
         { rootAttrs = []
         , title = Typography.wrappedListItemTitle env.theme key.name
         , subtitle =
             [ Typography.mutedBodyParagraph env.theme
-                (I18n.t env.language (TidApiKeysHint key.tokenHint))
-            , Typography.mutedCaptionParagraph env.theme (keyMeta env.language key)
+                key.hint
+            , Typography.mutedCaptionParagraph env.theme
+                (Text.dotSeparated [ Just key.created, Just key.lastUsed, Just key.expires ])
             ]
         , trailing =
-            [ Chip.badge env.theme (scopeLabel env.language key.scope)
+            [ Chip.badge env.theme key.scope
             , Button.textButtonWithAttributes env.device
                 env.theme
                 [ Region.description (I18n.t env.language (TidApiKeysRevokeNamed key.name)) ]
                 { tone = Button.DestructiveGhost
                 , width = Button.ContentWidth
                 , label = I18n.t env.language TidApiKeysRevoke
-                , onPress = RevokeClicked key
+                , onPress = Send (KeysEvent.Revoke key.id)
                 , submitState = Nothing
                 , submittingLabel = Nothing
                 , trailing = Nothing
@@ -461,95 +168,25 @@ keyRowFrame env config =
         )
 
 
-keyMeta : Language -> ApiKey -> String
-keyMeta language key =
-    let
-        displayDate : String -> String
-        displayDate =
-            LocalDate.displayTimestamp language
-    in
-    Text.dotSeparated
-        [ Just
-            (I18n.t language
-                (TidApiKeysCreatedOn (displayDate key.createdAt))
+modalView : Env -> KeysView -> Maybe (Element (Action KeysEvent))
+modalView env page =
+    page.confirmText
+        |> Maybe.map
+            (\description ->
+                View.DeleteModal.confirmModalView env
+                    { title = I18n.t env.language TidApiKeysRevokeTitle
+                    , description = description
+                    , confirmLabel = I18n.t env.language TidApiKeysConfirmRevoke
+                    , pendingLabel = I18n.t env.language TidApiKeysRevoking
+                    , onCancel = Send KeysEvent.CancelRevoke
+                    , onConfirm = Send KeysEvent.ConfirmRevoke
+                    }
+                    { pending = page.revoking, error = page.error }
             )
-        , Just
-            (case key.lastUsedAt of
-                Just timestamp ->
-                    I18n.t language (TidApiKeysLastUsed (displayDate timestamp))
-
-                Nothing ->
-                    I18n.t language TidApiKeysNeverUsed
-            )
-        , Just
-            (case key.expiresAt of
-                Just timestamp ->
-                    I18n.t language (TidApiKeysExpires (displayDate timestamp))
-
-                Nothing ->
-                    I18n.t language TidApiKeysNeverExpires
-            )
-        ]
-
-
-scopeLabel : Language -> ApiKeyScope -> String
-scopeLabel language scope =
-    case scope of
-        Read ->
-            I18n.t language TidApiKeysScopeRead
-
-        ReadWrite ->
-            I18n.t language TidApiKeysScopeReadWrite
-
-        UnknownScope ->
-            I18n.t language TidApiKeysScopeUnknown
-
-
-modalView : Env -> Model -> Maybe (Element Msg)
-modalView env model =
-    case model of
-        Loaded loaded ->
-            case loaded.dialog of
-                NoDialog ->
-                    Nothing
-
-                ConfirmRevoke key maybeError ->
-                    Just
-                        (revokeModal env
-                            key
-                            { pending = False
-                            , error = Maybe.map (Client.displayError env.language) maybeError
-                            }
-                        )
-
-                Revoking _ key ->
-                    Just (revokeModal env key { pending = True, error = Nothing })
-
-        _ ->
-            Nothing
-
-
-revokeModal :
-    Env
-    -> ApiKey
-    -> { pending : Bool, error : Maybe String }
-    -> Element Msg
-revokeModal env key state =
-    View.DeleteModal.confirmModalView env
-        { title = I18n.t env.language TidApiKeysRevokeTitle
-        , description =
-            I18n.t env.language (TidApiKeysRevokeDescription key.name key.tokenHint)
-        , confirmLabel = I18n.t env.language TidApiKeysConfirmRevoke
-        , pendingLabel = I18n.t env.language TidApiKeysRevoking
-        , onCancel = RevokeCancelled
-        , onConfirm = RevokeConfirmed key
-        }
-        state
 
 
 {-| The page body below `UiPage.pageContainer`. The caller owns the single
-`Skeleton.busy` wrapper so the page view and `Page.bootstrapView` cannot nest
-status regions.
+`Skeleton.busy` wrapper.
 -}
 skeletonView : Env -> Element msg
 skeletonView env =

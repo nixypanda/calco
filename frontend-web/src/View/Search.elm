@@ -3,18 +3,16 @@ module View.Search exposing
     , searchInput
     )
 
-import Data.Food exposing (SearchResult)
-import Data.Nutrition as Nutrition
-import Data.Search as Search exposing (Completion(..))
+import Action exposing (Action(..))
+import Core.Completion exposing (Completion)
+import Core.ResultView exposing (ResultView)
+import Data.Search as Search
 import Element exposing (Device, Element)
 import Html
 import Html.Attributes
 import Html.Events
-import I18n
 import Json.Decode as Decode
 import Lib.Text as Text
-import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language)
 import Ui.CategoryTag as CategoryTag exposing (CategoryTag)
 import Ui.Chip as Chip
 import Ui.Common as UiCommon
@@ -27,53 +25,37 @@ import Ui.Typography as Typography
 import View.Nutrients
 
 
-completionDropdown :
-    Env
-    -> { id : String, activeIndex : Maybe Int, onSelect : Completion -> msg }
-    -> List Completion
-    -> Element msg
-completionDropdown env config options =
-    if List.isEmpty options then
-        Element.none
-
-    else
-        Element.el
-            [ Element.htmlAttribute (Html.Attributes.attribute "role" "listbox")
-            , Element.htmlAttribute (Html.Attributes.attribute "id" config.id)
-            ]
-            (UiInput.completionDropdown env.theme
-                { maxHeight = completionDropdownMaxHeight env.device
-                , rows = List.indexedMap (completionRow env.theme config) options
-                }
-            )
-
-
+{-| A search field with its completions. `highlighted` is the one the arrow keys
+are on.
+-}
 searchInput :
     Env
     ->
         { id : String
-        , onChange : String -> msg
+        , onChange : String -> event
         , text : String
         , label : UiInput.SearchLabel
         , completions : List Completion
-        , selection : Maybe Completion
-        , onSelectionChanged : Maybe Completion -> msg
-        , onTabComplete : msg
-        , onCompletionClick : Completion -> msg
+        , highlighted : Maybe String
+        , onComplete : String -> event
         }
-    -> Element msg
+    -> Element (Action event)
 searchInput env config =
     let
         hasCompletions : Bool
         hasCompletions =
             not (List.isEmpty config.completions)
 
+        options : List String
+        options =
+            List.map .text config.completions
+
         activeIndex : Maybe Int
         activeIndex =
-            config.selection
-                |> Maybe.andThen (\sel -> Search.completionIndex sel config.completions)
+            config.highlighted
+                |> Maybe.andThen (\text -> Search.completionIndex text options)
 
-        ariaAttributes : List (Element.Attribute msg)
+        ariaAttributes : List (Element.Attribute (Action event))
         ariaAttributes =
             [ Element.htmlAttribute (Html.Attributes.attribute "role" "combobox")
             , Element.htmlAttribute
@@ -107,18 +89,16 @@ searchInput env config =
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
         [ UiInput.searchInput env.theme
-            { onChange = config.onChange
+            { onChange = Send << config.onChange
             , text = config.text
             , label = config.label
             , extraAttrs =
                 ariaAttributes
                     ++ [ Element.htmlAttribute
                             (keydownHandler
-                                { selection = config.selection
-                                , completions = config.completions
-                                , onSelectionChanged = config.onSelectionChanged
-                                , onTabComplete = config.onTabComplete
-                                , onCompletionClick = config.onCompletionClick
+                                { highlighted = config.highlighted
+                                , options = options
+                                , onComplete = config.onComplete
                                 }
                             )
                        ]
@@ -126,64 +106,75 @@ searchInput env config =
         , completionDropdown env
             { id = config.id
             , activeIndex = activeIndex
-            , onSelect = config.onCompletionClick
+            , onSelect = Send << config.onComplete
             }
             config.completions
         ]
 
 
 keydownHandler :
-    { selection : Maybe Completion
-    , completions : List Completion
-    , onSelectionChanged : Maybe Completion -> msg
-    , onTabComplete : msg
-    , onCompletionClick : Completion -> msg
-    }
-    -> Html.Attribute msg
-keydownHandler config =
+    { highlighted : Maybe String, options : List String, onComplete : String -> event }
+    -> Html.Attribute (Action event)
+keydownHandler { highlighted, options, onComplete } =
+    let
+        handled : Maybe (Action event) -> Decode.Decoder ( Action event, Bool )
+        handled =
+            Maybe.map (\action -> Decode.succeed ( action, True ))
+                >> Maybe.withDefault (Decode.fail "not handled")
+    in
     Html.Events.preventDefaultOn "keydown"
         (Decode.field "key" Decode.string
             |> Decode.andThen
                 (\key ->
-                    if List.isEmpty config.completions then
-                        Decode.fail "no completions"
+                    if List.isEmpty options then
+                        handled Nothing
 
                     else
                         case key of
                             "Tab" ->
-                                Decode.succeed ( config.onTabComplete, True )
+                                handled (Maybe.map (Send << onComplete) (List.head options))
 
                             "ArrowDown" ->
-                                Decode.succeed
-                                    ( config.onSelectionChanged
-                                        (Search.nextCompletion config.selection config.completions)
-                                    , True
-                                    )
+                                handled
+                                    (Just (Highlight (Search.nextCompletion highlighted options)))
 
                             "ArrowUp" ->
-                                let
-                                    previous : Maybe Completion
-                                    previous =
-                                        Search.previousCompletion config.selection
-                                            config.completions
-                                in
-                                Decode.succeed ( config.onSelectionChanged previous, True )
+                                handled
+                                    (Just
+                                        (Highlight (Search.previousCompletion highlighted options))
+                                    )
 
                             "Enter" ->
-                                case config.selection of
-                                    Just completion ->
-                                        Decode.succeed ( config.onCompletionClick completion, True )
-
-                                    Nothing ->
-                                        Decode.fail "no active completion"
+                                handled (Maybe.map (Send << onComplete) highlighted)
 
                             "Escape" ->
-                                Decode.succeed ( config.onSelectionChanged Nothing, True )
+                                handled (Just (Highlight Nothing))
 
                             _ ->
-                                Decode.fail "unhandled key"
+                                handled Nothing
                 )
         )
+
+
+completionDropdown :
+    Env
+    -> { id : String, activeIndex : Maybe Int, onSelect : String -> msg }
+    -> List Completion
+    -> Element msg
+completionDropdown env config options =
+    if List.isEmpty options then
+        Element.none
+
+    else
+        Element.el
+            [ Element.htmlAttribute (Html.Attributes.attribute "role" "listbox")
+            , Element.htmlAttribute (Html.Attributes.attribute "id" config.id)
+            ]
+            (UiInput.completionDropdown env.theme
+                { maxHeight = completionDropdownMaxHeight env.device
+                , rows = List.indexedMap (completionRow env.theme config) options
+                }
+            )
 
 
 optionId : String -> Int -> String
@@ -191,13 +182,12 @@ optionId listboxId index =
     listboxId ++ "-option-" ++ String.fromInt index
 
 
-resultRow : Env -> { query : String, item : SearchResult, onSelect : String -> msg } -> Element msg
+resultRow : Env -> { query : String, item : ResultView, onSelect : msg } -> Element msg
 resultRow env config =
     let
         macroDot : Element msg
         macroDot =
-            View.Nutrients.macroDot env
-                (config.item.nutritionSummary.per100g |> Nutrition.summaryToNutrients)
+            View.Nutrients.macroDot env config.item.dominant
 
         searchItem : Element msg
         searchItem =
@@ -208,7 +198,7 @@ resultRow env config =
                   else
                     Typography.truncatedListItemTitle env.theme config.item.name
                 , Typography.mutedCaptionParagraph env.theme
-                    (metaText env.language config.query config.item)
+                    (metaText config.query config.item)
                 ]
 
         tagRows : List (List CategoryTag)
@@ -217,10 +207,10 @@ resultRow env config =
                 []
 
             else
-                CategoryTag.rows config.item.categories
+                CategoryTag.rows config.item.tags
     in
     Surface.listRow
-        { onSelect = config.onSelect config.item.id
+        { onSelect = config.onSelect
         , leading = [ macroDot ]
         , title = searchItem
         , subtitle = []
@@ -246,7 +236,7 @@ completionDropdownMaxHeight device =
 
 completionRow :
     Theme
-    -> { id : String, activeIndex : Maybe Int, onSelect : Completion -> msg }
+    -> { id : String, activeIndex : Maybe Int, onSelect : String -> msg }
     -> Int
     -> Completion
     -> Element msg
@@ -265,36 +255,31 @@ completionRow theme config index completion =
             )
         ]
         (UiInput.completionRow theme
-            { label = Search.completionLabel completion
+            { label = completion.text
             , trailing =
-                case completion of
-                    CategoryCompletion _ count ->
-                        Just (Chip.countBadge theme count)
-
-                    OperatorCompletion _ ->
-                        Nothing
-            , onPress = config.onSelect completion
+                Maybe.map (Chip.countBadge theme) completion.count
+            , onPress = config.onSelect completion.text
             }
         )
 
 
-metaText : Language -> String -> SearchResult -> String
-metaText language query item =
+metaText : String -> ResultView -> String
+metaText query item =
     [ item.brand
-    , if isBarcodeVisible query item then
-        item.barcode
-
-      else
-        Nothing
-    , item.nutritionSummary.per100g.energyKcal
-        |> Maybe.map (\kcal -> I18n.t language (TidSearchKcalPer100g kcal))
+    , item.ingredients
+    , item.barcode |> Maybe.andThen (shownWhen (isNumeric (String.trim query)))
+    , item.kcal
     ]
         |> Text.dotSeparated
 
 
-isBarcodeVisible : String -> SearchResult -> Bool
-isBarcodeVisible query item =
-    item.barcode /= Nothing && isNumeric (String.trim query)
+shownWhen : Bool -> a -> Maybe a
+shownWhen shown value =
+    if shown then
+        Just value
+
+    else
+        Nothing
 
 
 isNumeric : String -> Bool

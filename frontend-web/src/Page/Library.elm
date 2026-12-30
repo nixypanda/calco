@@ -1,12 +1,6 @@
-module Page.Library exposing
-    ( Model
-    , Msg(..)
-    , OutMsg(..)
-    , init
-    , update
-    , view
-    )
+module Page.Library exposing (view)
 
+import Action exposing (Action(..))
 import Data.Route exposing (Route(..))
 import Element exposing (Element)
 import I18n
@@ -18,48 +12,8 @@ import Ui.Surface as Surface
 import Ui.Typography as Typography
 
 
-
--- MODEL
-
-
-type alias Model =
-    ()
-
-
-init : Model
-init =
-    ()
-
-
-
--- UPDATE
-
-
-type Msg
-    = MyFoodsClicked
-    | MyMealsClicked
-
-
-type OutMsg
-    = Navigate Route
-
-
-update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
-update msg model =
-    case msg of
-        MyFoodsClicked ->
-            ( model, Cmd.none, Navigate CustomFoodList )
-
-        MyMealsClicked ->
-            ( model, Cmd.none, Navigate MealList )
-
-
-
--- VIEW
-
-
-view : Env -> Model -> Element Msg
-view env _ =
+view : Env -> Element (Action event)
+view env =
     UiPage.pageContainer
         [ UiPage.titledHeader env
             { back = Nothing
@@ -77,14 +31,14 @@ view env _ =
                     { icon = Icon.Box
                     , title = I18n.t env.language TidTitleMyFoods
                     , description = I18n.t env.language TidLibraryFoodsDescription
-                    , onPress = MyFoodsClicked
+                    , onPress = Open CustomFoodList
                     }
                 , Surface.hairline env.theme
                 , libraryRow env
                     { icon = Icon.Utensils
                     , title = I18n.t env.language TidTitleMyMeals
                     , description = I18n.t env.language TidLibraryMealsDescription
-                    , onPress = MyMealsClicked
+                    , onPress = Open MealList
                     }
                 ]
             , footer = Nothing
@@ -94,8 +48,8 @@ view env _ =
 
 libraryRow :
     Env
-    -> { icon : Icon, title : String, description : String, onPress : Msg }
-    -> Element Msg
+    -> { icon : Icon, title : String, description : String, onPress : Action event }
+    -> Element (Action event)
 libraryRow env config =
     Surface.listRow
         { onSelect = config.onPress

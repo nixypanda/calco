@@ -1,39 +1,34 @@
 port module Main exposing
-    ( BootOutcome(..)
-    , BootRequest(..)
-    , BootstrapState
-    , Flags
+    ( Flags
     , Model
     , Msg
-    , PageModel
     , ViewConfig
-    , bootDecision
-    , bootPanel
-    , bootRequests
     , classifyDevice
     , envForModel
-    , expiredNotice
-    , logoutStillApplies
     , main
     , reclassifyDevice
     , reclassifyViewport
-    , rendersOnePane
     , themeMenuImplicitFocusTarget
     )
 
-import Access
-import Api.Auth
-import Api.Client as Client
+{-| Draws what the Rust core decides, and tells it what the user did. What is
+only about drawing stays here: the theme, the window size and open menus.
+-}
+
 import Browser
 import Browser.Dom
 import Browser.Events
 import Browser.Navigation as Nav
 import Chrome
-import Data.AssistantChat as AssistantChat exposing (RawChatCtx, ShrunkPhotos)
-import Data.Auth as Auth exposing (Session)
-import Data.BarcodeScan exposing (ScannerEvent)
-import Data.LocalCtx as LocalCtx exposing (LocalCtx, RawLocalCtx)
-import Data.Route exposing (Route(..))
+import Core.AppTab as AppTab
+import Core.ErrorPose as ErrorPose
+import Core.Event as Event exposing (Event)
+import Core.Language
+import Core.PaneView exposing (PaneView)
+import Core.Problem exposing (Problem)
+import Core.ViewModel as ViewModel exposing (ViewModel)
+import Data.Account exposing (Account)
+import Data.Route as Route exposing (Route)
 import Element exposing (Element)
 import Element.Background as Background
 import Element.Font as Font
@@ -41,24 +36,23 @@ import Html
 import Html.Attributes
 import I18n
 import Json.Decode as Decode
-import Lib.Date as LocalDate exposing (LocalDate)
+import Json.Encode as Encode
 import Page
-import Process
 import Task
 import Translations.Ids exposing (TranslationId(..))
-import Translations.Util exposing (Language, parseLanguage)
+import Translations.Util exposing (Language(..), parseLanguage)
+import Ui.Button as Button
 import Ui.Common as UiCommon exposing (uiClass)
 import Ui.Css as Css
 import Ui.Env as Env exposing (Env)
 import Ui.Feedback as Feedback
-import Ui.Ringo as Ringo
 import Ui.Theme as Theme exposing (Theme)
 import Ui.ThemeChoice as ThemeChoice
 import Ui.Typography as Typography
-import Ui.Workspace as Workspace
 import Url exposing (Url)
 import Version
 import View.Chrome
+import View.Problem as Problem
 
 
 
@@ -75,15 +69,9 @@ type alias Flags =
 
 
 type alias Model =
-    { key : Nav.Key
-    , route : Route
-    , bootstrap : BootstrapState
-    , today : Maybe LocalDate
-    , page : PageModel
+    { core : Maybe ViewModel
+    , page : Page.Model
     , chrome : Chrome.Model
-    , loggingOut : Bool
-    , logoutGeneration : Int
-    , sessionExpired : Bool
     , themeState : Theme.State
     , viewConfig : ViewConfig
     , version : Version.Model
@@ -101,71 +89,26 @@ type alias ViewConfig =
     }
 
 
-type alias PageModel =
-    Page.Model
-
-
-type BootstrapState
-    = Bootstrapping BootstrapProgress
-    | UnreachableBoot
-    | Bootstrapped BootstrapModel
-
-
-type alias BootstrapProgress =
-    { session : Maybe (Result Client.ApiError Auth.LoginSession)
-    , status : Maybe (Result Client.ApiError Auth.BootstrapStatus)
-    }
-
-
-type alias BootstrapModel =
-    { session : Session, adminExists : Bool }
-
-
-type alias CopyTextRequest =
-    { generation : Int, requestId : Int, text : String }
-
-
-type alias CopyTextResult =
-    { generation : Int, requestId : Int, succeeded : Bool }
-
-
 init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
-init flags url key =
+init flags _ _ =
     let
         ( versionModel, versionCmd ) =
             Version.init
-
-        themeState : Theme.State
-        themeState =
-            Theme.fromFlags flags.themeMode flags.systemPrefersDark
-
-        viewConfig : ViewConfig
-        viewConfig =
+    in
+    ( { core = Nothing
+      , page = Page.init
+      , chrome = Chrome.init
+      , themeState = Theme.fromFlags flags.themeMode flags.systemPrefersDark
+      , viewConfig =
             { device = classifyDevice flags.windowWidth flags.windowHeight
             , viewport = Env.viewportForWidth flags.windowWidth
             , language =
                 parseLanguage flags.language
                     |> Result.withDefault I18n.defaultLanguage
             }
-    in
-    ( { key = key
-      , route = Data.Route.fromUrl url
-      , bootstrap =
-            Bootstrapping { session = Nothing, status = Nothing }
-      , today = Nothing
-      , page = Page.loading
-      , chrome = Chrome.init
-      , loggingOut = False
-      , logoutGeneration = 0
-      , sessionExpired = False
-      , themeState = themeState
-      , viewConfig = viewConfig
       , version = versionModel
       }
-    , Cmd.batch
-        [ Cmd.batch (List.map bootRequestCmd bootRequests)
-        , Cmd.map GotVersionMsg versionCmd
-        ]
+    , Cmd.map GotVersionMsg versionCmd
     )
 
 
@@ -189,22 +132,15 @@ envForModel model =
 
 type Msg
     = LinkClicked Browser.UrlRequest
-    | UrlChanged Url
-    | GotSession (Result Client.ApiError Auth.LoginSession)
-    | GotBootstrapStatus (Result Client.ApiError Auth.BootstrapStatus)
-    | BootRetryClicked
-    | LogoutCompleted Int
-    | LogoutTimedOut Int
+    | WentBack Url
+    | GotCoreView Decode.Value
     | ScrollToTopCompleted
     | FocusCompleted
-    | KeyPressed String
+    | EscapePressed
     | WindowResized Int Int
+    | BootRetryClicked
+    | ErrorDismissed
     | GotPageMsg Page.Msg
-    | GotLocalCtx RawLocalCtx
-    | GotChatCtx RawChatCtx
-    | GotShrunkPhotos ShrunkPhotos
-    | GotBarcodeScannerEvent ScannerEvent
-    | GotCopyTextResult CopyTextResult
     | GotSystemTheme Bool
     | GotChromeMsg Chrome.Msg
     | GotVersionMsg Version.Msg
@@ -213,63 +149,22 @@ type Msg
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        LinkClicked request ->
-            case request of
-                Browser.Internal url ->
-                    ( { model | chrome = Chrome.close model.chrome }
-                    , Nav.pushUrl model.key (Url.toString url)
-                    )
+        LinkClicked (Browser.Internal url) ->
+            ( { model | chrome = Chrome.close model.chrome }, openPath (pathOf url) )
 
-                Browser.External href ->
-                    ( model, Nav.load href )
+        LinkClicked (Browser.External href) ->
+            ( model, Nav.load href )
 
-        UrlChanged url ->
-            let
-                route : Route
-                route =
-                    Data.Route.fromUrl url
+        WentBack url ->
+            ( model, tell (Event.Navigated (pathOf url)) )
 
-                nextChrome : Chrome.Model
-                nextChrome =
-                    Chrome.close model.chrome
+        GotCoreView value ->
+            case Decode.decodeValue ViewModel.decoder value of
+                Ok view_ ->
+                    showView view_ model
 
-                ( nextModel, routeCmd ) =
-                    changeRouteTo route { model | route = route, chrome = nextChrome }
-            in
-            ( nextModel
-            , Cmd.batch
-                [ routeCmd
-                , themeMenuImplicitFocusCmd model.chrome nextChrome
-                ]
-            )
-
-        GotSession result ->
-            updateBootstrapProgress (\progress -> { progress | session = Just result }) model
-
-        GotBootstrapStatus result ->
-            updateBootstrapProgress (\progress -> { progress | status = Just result }) model
-
-        BootRetryClicked ->
-            ( { model | bootstrap = Bootstrapping { session = Nothing, status = Nothing } }
-            , Cmd.batch (List.map bootRequestCmd bootRequests)
-            )
-
-        LogoutCompleted generation ->
-            if logoutStillApplies model.loggingOut generation model.logoutGeneration then
-                clearLogoutState model
-
-            else
-                ( model, Cmd.none )
-
-        LogoutTimedOut generation ->
-            -- A hung logout must not suppress chrome or leave the local session
-            -- authenticated. Generation matching makes a stale timer harmless
-            -- after a newer logout or a fresh sign-in.
-            if logoutStillApplies model.loggingOut generation model.logoutGeneration then
-                clearLogoutState model
-
-            else
-                ( model, Cmd.none )
+                Err error ->
+                    ( model, reportError (Decode.errorToString error) )
 
         ScrollToTopCompleted ->
             ( model, Cmd.none )
@@ -277,131 +172,145 @@ update msg model =
         FocusCompleted ->
             ( model, Cmd.none )
 
-        KeyPressed key ->
-            if key == "Escape" then
-                stepChromeUpdate
-                    Chrome.EscapePressed
-                    (Chrome.update Chrome.EscapePressed model.chrome)
-                    model
-
-            else
-                ( model, Cmd.none )
+        EscapePressed ->
+            stepChromeUpdate Chrome.EscapePressed model
 
         WindowResized width height ->
             let
-                nextViewConfig : ViewConfig
-                nextViewConfig =
+                viewConfig : ViewConfig
+                viewConfig =
                     reclassifyViewConfig width height model.viewConfig
 
-                nextChrome : Chrome.Model
-                nextChrome =
+                chrome : Chrome.Model
+                chrome =
                     Chrome.closeOnLayoutChange
                         model.viewConfig.device
-                        nextViewConfig.device
+                        viewConfig.device
                         model.chrome
-
-                focusCmd : Cmd Msg
-                focusCmd =
-                    themeMenuImplicitFocusCmd model.chrome nextChrome
             in
-            if nextViewConfig == model.viewConfig && nextChrome == model.chrome then
+            if viewConfig == model.viewConfig && chrome == model.chrome then
                 ( model, Cmd.none )
 
             else
-                ( { model | viewConfig = nextViewConfig, chrome = nextChrome }, focusCmd )
+                ( { model | viewConfig = viewConfig, chrome = chrome }
+                , themeMenuImplicitFocusCmd model.chrome chrome
+                )
+
+        BootRetryClicked ->
+            ( model, tell Event.Retry )
+
+        ErrorDismissed ->
+            ( model, tell Event.DismissError )
+
+        GotPageMsg pageMsg ->
+            let
+                ( page, cmd, outMsg ) =
+                    Page.update pageMsg model.page
+
+                ( nextModel, outCmd ) =
+                    applyPageOutMsg outMsg { model | page = page }
+            in
+            ( nextModel, Cmd.batch [ Cmd.map GotPageMsg cmd, outCmd ] )
+
+        GotSystemTheme systemPrefersDark ->
+            let
+                themeState : Theme.State
+                themeState =
+                    Theme.setSystemPrefersDark systemPrefersDark model.themeState
+            in
+            if themeState == model.themeState then
+                ( model, Cmd.none )
+
+            else
+                ( { model | themeState = themeState }, Cmd.none )
+
+        GotChromeMsg chromeMsg ->
+            stepChromeUpdate chromeMsg model
 
         GotVersionMsg versionMsg ->
             let
-                ( newVersion, versionCmd, outMsg ) =
+                ( version, cmd, outMsg ) =
                     Version.update versionMsg model.version
             in
             case outMsg of
                 Version.NoOutMsg ->
-                    ( { model | version = newVersion }, Cmd.map GotVersionMsg versionCmd )
+                    ( { model | version = version }, Cmd.map GotVersionMsg cmd )
 
                 Version.ReloadPage ->
-                    ( { model | version = newVersion }, reloadPage () )
-
-        GotLocalCtx raw ->
-            case LocalCtx.fromRaw raw of
-                Nothing ->
-                    ( model, Cmd.none )
-
-                Just context ->
-                    let
-                        ( dated, dateCmd ) =
-                            adoptToday context model
-
-                        ( final, contextCmd ) =
-                            stepPageUpdate
-                                (Page.localCtxReceived (pageCtx dated) context dated.page)
-                                dated
-                    in
-                    ( final, Cmd.batch [ dateCmd, contextCmd ] )
-
-        GotChatCtx raw ->
-            stepPageUpdate
-                (AssistantChat.ctxFromRaw raw
-                    |> Maybe.map (\context -> Page.chatCtxReceived context model.page)
-                )
-                model
-
-        GotShrunkPhotos photos ->
-            stepPageResult (Page.photosShrunk photos model.page) model
-
-        GotBarcodeScannerEvent event ->
-            stepPageUpdate (Page.barcodeScannerEventReceived (pageCtx model) event model.page) model
-
-        GotCopyTextResult result ->
-            stepPageUpdate
-                (Page.update (pageCtx model)
-                    (Page.CopyTextResult result.generation
-                        result.requestId
-                        result.succeeded
-                    )
-                    model.page
-                )
-                model
-
-        GotSystemTheme systemPrefersDark ->
-            let
-                nextThemeState : Theme.State
-                nextThemeState =
-                    Theme.setSystemPrefersDark systemPrefersDark model.themeState
-            in
-            if nextThemeState == model.themeState then
-                ( model, Cmd.none )
-
-            else
-                ( { model | themeState = nextThemeState }, Cmd.none )
-
-        GotPageMsg pageMsg ->
-            stepPageUpdate (Page.update (pageCtx model) pageMsg model.page) model
-
-        GotChromeMsg chromeMsg ->
-            stepChromeUpdate chromeMsg (Chrome.update chromeMsg model.chrome) model
+                    ( { model | version = version }, reloadPage () )
 
 
-{-| A completion or timer may only tear down the logout that started it:
-`loggingOut` must still be set and its generation must still be current.
+{-| A new page closes the menus of the old one. With one pane on screen the
+document scrolls, so the page starts at its top; two panes each keep their own
+scroll. Back and forward follow the same rule, because `index.js` turns the
+browser's own restoration off.
 -}
-logoutStillApplies : Bool -> Int -> Int -> Bool
-logoutStillApplies loggingOut generation currentGeneration =
-    loggingOut && generation == currentGeneration
+showView : ViewModel -> Model -> ( Model, Cmd Msg )
+showView view_ model =
+    if Maybe.andThen currentPath model.core == currentPath view_ then
+        ( { model | core = Just view_ }, Cmd.none )
+
+    else
+        let
+            chrome : Chrome.Model
+            chrome =
+                Chrome.close model.chrome
+
+            scroll : Cmd Msg
+            scroll =
+                if List.length (Page.visiblePanes model.viewConfig.device view_) == 1 then
+                    Task.attempt (\_ -> ScrollToTopCompleted) (Browser.Dom.setViewport 0 0)
+
+                else
+                    Cmd.none
+        in
+        ( { model | core = Just view_, page = Page.init, chrome = chrome }
+        , Cmd.batch [ scroll, themeMenuImplicitFocusCmd model.chrome chrome ]
+        )
 
 
-{-| Shared local teardown for both a completed and a timed-out logout.
--}
-clearLogoutState : Model -> ( Model, Cmd Msg )
-clearLogoutState model =
-    ( { model
-        | bootstrap =
-            setSession (Auth.clearSession (currentSession model)) model.bootstrap
-        , page = Page.clearStore model.page
-        , loggingOut = False
-      }
-    , Nav.replaceUrl model.key (Data.Route.routeToPath AuthLogin)
-    )
+currentPath : ViewModel -> Maybe String
+currentPath view_ =
+    view_.panes |> List.reverse |> List.head |> Maybe.map .path
+
+
+pathOf : Url -> String
+pathOf url =
+    url.path
+        ++ (url.query |> Maybe.map ((++) "?") |> Maybe.withDefault "")
+
+
+tell : Event -> Cmd msg
+tell =
+    coreEvent << Event.encode
+
+
+applyPageOutMsg : Page.OutMsg -> Model -> ( Model, Cmd Msg )
+applyPageOutMsg outMsg model =
+    case outMsg of
+        Page.NoOutMsg ->
+            ( model, Cmd.none )
+
+        Page.Tell event ->
+            ( model, tell event )
+
+        Page.OpenPath path ->
+            ( model, openPath path )
+
+        Page.KeepPhotos { files, event } ->
+            ( model
+            , photosChosen
+                (Encode.object [ ( "files", files ), ( "event", Event.encode event ) ])
+            )
+
+        Page.SetThemePreference preference ->
+            setThemePreference preference model
+
+        Page.SetLanguage language ->
+            setLanguage language model
+
+        Page.Logout ->
+            ( model, tell Event.Logout )
 
 
 {-| A drag emits resize events continuously, but the app only renders from the
@@ -479,17 +388,16 @@ classifyDevice width height =
     }
 
 
-stepChromeUpdate : Chrome.Msg -> ( Chrome.Model, Chrome.OutMsg ) -> Model -> ( Model, Cmd Msg )
-stepChromeUpdate chromeMsg ( chrome, outMsg ) model =
+stepChromeUpdate : Chrome.Msg -> Model -> ( Model, Cmd Msg )
+stepChromeUpdate chromeMsg model =
     let
+        ( chrome, outMsg ) =
+            Chrome.update chromeMsg model.chrome
+
         ( nextModel, outCmd ) =
             applyChromeOutMsg outMsg { model | chrome = chrome }
-
-        focusCmd : Cmd Msg
-        focusCmd =
-            chromeFocusCmd chromeMsg model.chrome chrome
     in
-    ( nextModel, Cmd.batch [ outCmd, focusCmd ] )
+    ( nextModel, Cmd.batch [ outCmd, chromeFocusCmd chromeMsg model.chrome chrome ] )
 
 
 chromeFocusCmd : Chrome.Msg -> Chrome.Model -> Chrome.Model -> Cmd Msg
@@ -540,40 +448,16 @@ applyChromeOutMsg outMsg model =
             ( model, Cmd.none )
 
         Chrome.Navigate route ->
-            ( { model | page = Page.dismissTransient model.page }
-            , Nav.pushUrl model.key
-                (Data.Route.routeToPath route)
-            )
+            ( { model | page = Page.init }, openPath (Route.routeToPath route) )
 
         Chrome.Logout ->
-            beginLogout model
+            ( model, tell Event.Logout )
 
         Chrome.SetThemePreference preference ->
             setThemePreference preference model
 
         Chrome.SetLanguage language ->
             setLanguage language model
-
-
-beginLogout : Model -> ( Model, Cmd Msg )
-beginLogout model =
-    let
-        generation : Int
-        generation =
-            model.logoutGeneration + 1
-    in
-    ( { model
-        | page = Page.clearStore model.page
-        , loggingOut = True
-        , logoutGeneration = generation
-        , sessionExpired = False
-      }
-    , Cmd.batch
-        [ Api.Auth.logout (\_ -> LogoutCompleted generation)
-        , revokePhotoPreviewUrls (Page.photoPreviewUrls model.page)
-        , Process.sleep 5000 |> Task.perform (\_ -> LogoutTimedOut generation)
-        ]
-    )
 
 
 setThemePreference : Theme.Preference -> Model -> ( Model, Cmd Msg )
@@ -600,384 +484,20 @@ setLanguage language model =
             model.viewConfig
     in
     ( { model | viewConfig = { viewConfig | language = language } }
-    , persistLanguage (I18n.languageCode language)
+    , Cmd.batch
+        [ persistLanguage (I18n.languageCode language)
+        , tell
+            (Event.SetLanguage
+                (case language of
+                    EN_US ->
+                        Core.Language.English
+
+                    HI_IN ->
+                        Core.Language.Hindi
+                )
+            )
+        ]
     )
-
-
-{-| What the two bootstrap responses decide. Kept separate from `Model` so the
-decision is testable without a `Nav.Key`.
--}
-type BootOutcome
-    = BootWaiting
-    | BootUnreachable
-    | BootDone Session Bool
-
-
-{-| A session fetch that failed for transport reasons means the server cannot
-be reached at all; showing the login would be misleading. Every other failure
-keeps the old behaviour (an unauthenticated session, which `Access` sends to
-login or setup).
--}
-bootDecision :
-    Maybe (Result Client.ApiError Auth.LoginSession)
-    -> Maybe (Result Client.ApiError Auth.BootstrapStatus)
-    -> BootOutcome
-bootDecision maybeSessionResult maybeStatusResult =
-    case ( maybeSessionResult, maybeStatusResult ) of
-        ( Just sessionResult, Just statusResult ) ->
-            case sessionResult of
-                Err error ->
-                    if isUnreachable error then
-                        BootUnreachable
-
-                    else
-                        bootDone sessionResult statusResult
-
-                Ok _ ->
-                    bootDone sessionResult statusResult
-
-        _ ->
-            BootWaiting
-
-
-bootDone :
-    Result Client.ApiError Auth.LoginSession
-    -> Result Client.ApiError Auth.BootstrapStatus
-    -> BootOutcome
-bootDone sessionResult statusResult =
-    BootDone
-        (Auth.applyAuthResult sessionResult Auth.initSession)
-        (case statusResult of
-            Ok status ->
-                status.adminExists
-
-            Err _ ->
-                True
-        )
-
-
-isUnreachable : Client.ApiError -> Bool
-isUnreachable error =
-    case error of
-        Client.NetworkError ->
-            True
-
-        Client.Timeout ->
-            True
-
-        _ ->
-            False
-
-
-{-| The requests a cold start sends, and Retry re-sends. A list instead of a
-batch keeps the pair assertable in a pure test.
--}
-type BootRequest
-    = RequestSession
-    | RequestBootstrapStatus
-
-
-bootRequests : List BootRequest
-bootRequests =
-    [ RequestSession, RequestBootstrapStatus ]
-
-
-bootRequestCmd : BootRequest -> Cmd Msg
-bootRequestCmd request =
-    case request of
-        RequestSession ->
-            Api.Auth.session GotSession
-
-        RequestBootstrapStatus ->
-            Api.Auth.bootstrapStatus GotBootstrapStatus
-
-
-updateBootstrapProgress : (BootstrapProgress -> BootstrapProgress) -> Model -> ( Model, Cmd Msg )
-updateBootstrapProgress apply model =
-    case model.bootstrap of
-        Bootstrapping progress ->
-            resolveBootstrapProgress { model | bootstrap = Bootstrapping (apply progress) }
-
-        _ ->
-            ( model, Cmd.none )
-
-
-resolveBootstrapProgress : Model -> ( Model, Cmd Msg )
-resolveBootstrapProgress model =
-    case model.bootstrap of
-        Bootstrapping { session, status } ->
-            resolveBootstrapResults model session status
-
-        _ ->
-            ( model, Cmd.none )
-
-
-resolveBootstrapResults :
-    Model
-    -> Maybe (Result Client.ApiError Auth.LoginSession)
-    -> Maybe (Result Client.ApiError Auth.BootstrapStatus)
-    -> ( Model, Cmd Msg )
-resolveBootstrapResults model maybeSessionResult maybeStatusResult =
-    case bootDecision maybeSessionResult maybeStatusResult of
-        BootWaiting ->
-            ( model, Cmd.none )
-
-        BootUnreachable ->
-            ( { model | bootstrap = UnreachableBoot }, Cmd.none )
-
-        BootDone nextSession adminExists ->
-            changeRouteTo model.route
-                { model
-                    | bootstrap =
-                        Bootstrapped { session = nextSession, adminExists = adminExists }
-                }
-
-
-changeRouteTo : Route -> Model -> ( Model, Cmd Msg )
-changeRouteTo route model =
-    changeRouteToWithScroll True route model
-
-
-{-| The local-date rollover re-renders the current route, so it must not pull
-the user to the top of a pane they are already reading.
--}
-changeRouteToKeepingScroll : Route -> Model -> ( Model, Cmd Msg )
-changeRouteToKeepingScroll route model =
-    changeRouteToWithScroll False route model
-
-
-changeRouteToWithScroll : Bool -> Route -> Model -> ( Model, Cmd Msg )
-changeRouteToWithScroll resetScroll route model =
-    case Access.resolveRoute (currentSession model) (currentAdminExists model) route of
-        Access.Hold ->
-            ( model, Cmd.none )
-
-        Access.Render renderRoute ->
-            loadPage resetScroll renderRoute model
-
-        Access.Navigate target ->
-            ( model, Nav.replaceUrl model.key (Data.Route.routeToPath target) )
-
-
-{-| A rendered layout with exactly one visible pane scrolls the document, so a
-route change starts it at the top. Phone and Tablet contextual routes build two
-model panes but show only the detail pane; desktop two-pane layouts keep each
-pane's own scroll. This runs on popstate too, so back/forward follows the same
-top-reset policy as browser restoration is disabled in `index.js`.
--}
-loadPage : Bool -> Route -> Model -> ( Model, Cmd Msg )
-loadPage resetScroll route model =
-    let
-        ( page, pageCmd, outMsg ) =
-            Page.initPreserving
-                { route = route
-                , today = model.today
-                , sessionExpired = model.sessionExpired
-                }
-                model.page
-
-        scrollCmd : Cmd Msg
-        scrollCmd =
-            if resetScroll && rendersOnePane (envForModel model) route page then
-                Task.attempt (\_ -> ScrollToTopCompleted) (Browser.Dom.setViewport 0 0)
-
-            else
-                Cmd.none
-
-        ( finalModel, pageEffects ) =
-            stepPageResult ( page, pageCmd, outMsg ) model
-
-        cameraCmd : Cmd Msg
-        cameraCmd =
-            if Page.usesCamera model.page && not (Page.usesCamera page) then
-                requestBarcodeScanStop ()
-
-            else
-                Cmd.none
-    in
-    ( finalModel, Cmd.batch [ pageEffects, scrollCmd, cameraCmd ] )
-
-
-{-| The scroll decision uses the pane visibility rule the workspace actually
-renders, not the model pane count. A Phone/Tablet contextual route can hold two
-model panes while showing only one of them. While the local date is still
-missing, the boot body renders route-plan panes even though the model pane list
-is empty, so use the boot keys then.
--}
-rendersOnePane : Env -> Route -> Page.Model -> Bool
-rendersOnePane env route page =
-    let
-        paneKeys : List String
-        paneKeys =
-            if Page.isLoading page then
-                Page.bootPaneKeys route
-
-            else
-                Page.paneKeys page
-    in
-    Workspace.paneVisibility env.device paneKeys
-        |> List.filter Tuple.second
-        |> List.length
-        |> (==) 1
-
-
-stepPageUpdate : Maybe ( Page.Model, Cmd Page.Msg, Page.OutMsg ) -> Model -> ( Model, Cmd Msg )
-stepPageUpdate maybePageResult model =
-    case maybePageResult of
-        Just pageResult ->
-            stepPageResult pageResult model
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-stepPageResult : ( Page.Model, Cmd Page.Msg, Page.OutMsg ) -> Model -> ( Model, Cmd Msg )
-stepPageResult ( page, pageCmd, outMsg ) model =
-    let
-        ( finalModel, outCmd ) =
-            applyPageOutMsg outMsg { model | page = page }
-
-        removedPhotoUrls : List String
-        removedPhotoUrls =
-            Page.photoPreviewUrls model.page
-                |> List.filter
-                    (not
-                        << (\url ->
-                                List.member url (Page.photoPreviewUrls finalModel.page)
-                           )
-                    )
-    in
-    ( finalModel
-    , Cmd.batch [ Cmd.map GotPageMsg pageCmd, outCmd, revokePhotoPreviewUrls removedPhotoUrls ]
-    )
-
-
-{-| Reconciling the route is what turns a rolled-over day into the right set of
-panes: a diary route with no date param keys off `today`, so it becomes a new
-pane for the new day, while an explicitly dated route keeps the one it has.
--}
-adoptToday : LocalCtx -> Model -> ( Model, Cmd Msg )
-adoptToday context model =
-    case model.today of
-        Just current ->
-            if LocalDate.equals context.date current then
-                ( model, Cmd.none )
-
-            else
-                changeRouteToKeepingScroll model.route { model | today = Just context.date }
-
-        Nothing ->
-            changeRouteToKeepingScroll model.route { model | today = Just context.date }
-
-
-pageCtx : Model -> Page.InitCtx
-pageCtx model =
-    { route = model.route, today = model.today, sessionExpired = model.sessionExpired }
-
-
-{-| The one-shot notice carried to the next Login init. An expired session
-raises it; a user-initiated sign-out clears it; every other page message leaves
-it alone.
--}
-expiredNotice : Page.OutMsg -> Bool -> Bool
-expiredNotice outMsg current =
-    case outMsg of
-        Page.SessionExpired ->
-            True
-
-        Page.Logout ->
-            False
-
-        _ ->
-            current
-
-
-applyPageOutMsg : Page.OutMsg -> Model -> ( Model, Cmd Msg )
-applyPageOutMsg outMsg model =
-    let
-        nextModel : Model
-        nextModel =
-            { model | sessionExpired = expiredNotice outMsg model.sessionExpired }
-    in
-    case outMsg of
-        Page.NoOutMsg ->
-            ( nextModel, Cmd.none )
-
-        Page.Navigate route ->
-            ( nextModel, Nav.pushUrl nextModel.key (Data.Route.routeToPath route) )
-
-        Page.SetThemePreference preference ->
-            setThemePreference preference nextModel
-
-        Page.SetLanguage language ->
-            setLanguage language nextModel
-
-        Page.Logout ->
-            beginLogout nextModel
-
-        Page.SessionExpired ->
-            ( { nextModel
-                | bootstrap =
-                    setSession (Auth.clearSession (currentSession nextModel)) nextModel.bootstrap
-                , page = Page.clearStore nextModel.page
-                , loggingOut = False
-              }
-            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath AuthLogin)
-            )
-
-        Page.RequestLocalCtx ->
-            ( nextModel, requestLocalCtx () )
-
-        Page.RequestChatCtx ->
-            ( nextModel, requestChatCtx () )
-
-        Page.RequestBarcodeScanStart ->
-            ( nextModel, requestBarcodeScanStart () )
-
-        Page.RequestBarcodeScanStop ->
-            ( nextModel, requestBarcodeScanStop () )
-
-        Page.ShrinkPhotos request ->
-            ( nextModel, shrinkPhotos request )
-
-        Page.RevokePhotoPreviewUrls urls ->
-            ( nextModel, revokePhotoPreviewUrls urls )
-
-        Page.CopyText generation requestId text ->
-            ( nextModel
-            , copyText { generation = generation, requestId = requestId, text = text }
-            )
-
-        Page.LoginSucceeded loginSession ->
-            let
-                nextSession : Session
-                nextSession =
-                    Auth.applyAuthResult (Ok loginSession) (currentSession nextModel)
-            in
-            ( { nextModel
-                | bootstrap = setSession nextSession nextModel.bootstrap
-                , page = Page.clearStore nextModel.page
-                , loggingOut = False
-                , sessionExpired = False
-              }
-            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath Root)
-            )
-
-        Page.SetupSucceeded loginSession ->
-            let
-                nextSession : Session
-                nextSession =
-                    Auth.applyAuthResult (Ok loginSession) (currentSession nextModel)
-            in
-            ( { nextModel
-                | bootstrap =
-                    Bootstrapped { session = nextSession, adminExists = True }
-                , page = Page.clearStore nextModel.page
-                , loggingOut = False
-                , sessionExpired = False
-              }
-            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath Root)
-            )
 
 
 
@@ -991,21 +511,33 @@ view model =
         env =
             envForModel model
 
-        session : Session
-        session =
-            currentSession model
+        panes : List PaneView
+        panes =
+            visiblePanes model
+
+        account : Maybe Account
+        account =
+            model.core |> Maybe.andThen accountOf
+
+        route : Route
+        route =
+            model.core
+                |> Maybe.andThen currentPath
+                |> Maybe.map Route.fromPath
+                |> Maybe.withDefault Route.Root
 
         chromeSuppressed : Bool
         chromeSuppressed =
-            not (isBootstrapped model.bootstrap) || model.loggingOut
-
-        pageBusy : Bool
-        pageBusy =
-            not (isBootstrapped model.bootstrap) || Page.isBusy model.page
+            List.isEmpty panes
 
         modal : Maybe (Element Msg)
         modal =
-            Page.modalView env model.page |> Maybe.map (Element.map GotPageMsg)
+            case ( panes, model.core |> Maybe.andThen .startError ) of
+                ( _ :: _, Just problem ) ->
+                    Just (signOutFailed env problem)
+
+                _ ->
+                    Page.modalView env panes |> Maybe.map (Element.map GotPageMsg)
 
         updateBanner : Maybe (Element Msg)
         updateBanner =
@@ -1037,23 +569,98 @@ view model =
                 ]
             }
             (modalLayoutAttrs modal
-                ++ bottomNavAttrs modal env model.route session chromeSuppressed
+                ++ bottomNavAttrs modal env route account chromeSuppressed
             )
           <|
             uiLayout env.theme
                 (modalContentAttrs modal)
                 (Chrome.viewFrame env
                     model.chrome
-                    session
-                    model.route
+                    account
+                    route
                     chromeSuppressed
-                    pageBusy
+                    (List.isEmpty panes || List.any Page.isBusy panes)
                     updateBanner
-                    (pageView env model)
+                    (pageView env account panes model)
                     GotChromeMsg
                 )
         ]
     }
+
+
+visiblePanes : Model -> List PaneView
+visiblePanes model =
+    model.core
+        |> Maybe.map (Page.visiblePanes model.viewConfig.device)
+        |> Maybe.withDefault []
+
+
+accountOf : ViewModel -> Maybe Account
+accountOf view_ =
+    view_.username
+        |> Maybe.map
+            (\username ->
+                { username = username
+                , isAdmin = List.any (.tab >> (==) AppTab.Admin) view_.tabs
+                }
+            )
+
+
+pageView : Env -> Maybe Account -> List PaneView -> Model -> Element Msg
+pageView env account panes model =
+    case ( panes, model.core |> Maybe.andThen .startError ) of
+        ( [], Just problem ) ->
+            bootPanel env problem
+
+        ( [], Nothing ) ->
+            Page.bootShell env
+
+        _ ->
+            Page.view env
+                { isAdmin = account |> Maybe.map .isAdmin |> Maybe.withDefault False }
+                panes
+                model.page
+                |> Element.map GotPageMsg
+
+
+{-| Starting failed, so there is no page yet and no chrome around this.
+-}
+bootPanel : Env -> Problem -> Element Msg
+bootPanel env problem =
+    Feedback.statePanel env.theme
+        env.language
+        { pose = Problem.pose problem.pose
+        , title = problem.title
+        , body =
+            if problem.pose == ErrorPose.Unreachable then
+                I18n.t env.language TidRingoBodyUnreachable
+
+            else
+                problem.message
+        , action = Just { label = TidUiRetry, onPress = BootRetryClicked }
+        }
+
+
+{-| The server still holds the session, so the page stays as it was.
+-}
+signOutFailed : Env -> Problem -> Element Msg
+signOutFailed env problem =
+    Feedback.modalOverlay env.theme
+        { title = problem.title
+        , body = [ Feedback.errorBanner env.theme problem.message ]
+        , actions =
+            Button.textButton env.device
+                env.theme
+                { tone = Button.Primary
+                , width = Button.FullWidth
+                , label = I18n.t env.language TidCommonCancel
+                , onPress = ErrorDismissed
+                , submitState = Nothing
+                , submittingLabel = Nothing
+                , trailing = Nothing
+                }
+        , onBackgroundPress = Just ErrorDismissed
+        }
 
 
 {-| A page dialog is rendered as a root-level `inFront` sibling of the shell
@@ -1080,16 +687,16 @@ bottomNavAttrs :
     Maybe (Element Msg)
     -> Env
     -> Route
-    -> Session
+    -> Maybe Account
     -> Bool
     -> List (Element.Attribute Msg)
-bottomNavAttrs modal env route session chromeSuppressed =
+bottomNavAttrs modal env route account chromeSuppressed =
     case modal of
         Just _ ->
             []
 
         Nothing ->
-            Chrome.bottomNavLayoutAttrs env session route chromeSuppressed GotChromeMsg
+            Chrome.bottomNavLayoutAttrs env account route chromeSuppressed GotChromeMsg
 
 
 uiLayout : Theme -> List (Element.Attribute msg) -> Element msg -> Element msg
@@ -1118,87 +725,6 @@ modalLayoutAttrs modal =
             []
 
 
-pageView : Env -> Model -> Element Msg
-pageView env model =
-    case model.bootstrap of
-        UnreachableBoot ->
-            bootPanel env
-
-        _ ->
-            if not (isBootstrapped model.bootstrap) then
-                Page.bootShell env
-
-            else
-                Element.map GotPageMsg (Page.view env (currentSession model) model.route model.page)
-
-
-{-| The boot network-failure body: a full-page Ringo state instead of the login
-the old fallback would have shown. Chrome stays suppressed because the model is
-not bootstrapped.
--}
-bootPanel : Env -> Element Msg
-bootPanel env =
-    Feedback.statePanel env.theme
-        env.language
-        { pose = Ringo.Unreachable
-        , title = TidRingoTitleUnreachable
-        , body = TidRingoBodyUnreachable
-        , action = Just { label = TidUiRetry, onPress = BootRetryClicked }
-        }
-
-
-currentSession : Model -> Session
-currentSession model =
-    case model.bootstrap of
-        Bootstrapping _ ->
-            Auth.Loading
-
-        UnreachableBoot ->
-            Auth.Loading
-
-        Bootstrapped bootstrap ->
-            bootstrap.session
-
-
-currentAdminExists : Model -> Bool
-currentAdminExists model =
-    case model.bootstrap of
-        Bootstrapping _ ->
-            True
-
-        UnreachableBoot ->
-            True
-
-        Bootstrapped bootstrap ->
-            bootstrap.adminExists
-
-
-setSession : Session -> BootstrapState -> BootstrapState
-setSession session bootstrap =
-    case bootstrap of
-        Bootstrapping _ ->
-            Bootstrapped { session = session, adminExists = True }
-
-        UnreachableBoot ->
-            Bootstrapped { session = session, adminExists = True }
-
-        Bootstrapped model ->
-            Bootstrapped { model | session = session }
-
-
-isBootstrapped : BootstrapState -> Bool
-isBootstrapped bootstrap =
-    case bootstrap of
-        Bootstrapping _ ->
-            False
-
-        UnreachableBoot ->
-            False
-
-        Bootstrapped _ ->
-            True
-
-
 
 -- SUBSCRIPTIONS
 
@@ -1206,19 +732,24 @@ isBootstrapped bootstrap =
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
-        [ localCtxReceived GotLocalCtx
-        , chatCtxReceived GotChatCtx
-        , barcodeScannerEvent GotBarcodeScannerEvent
-        , photosShrunk GotShrunkPhotos
-        , copyTextResult GotCopyTextResult
+        [ coreView GotCoreView
         , systemThemeChanged GotSystemTheme
         , Browser.Events.onResize WindowResized
-        , Browser.Events.onKeyDown (Decode.map KeyPressed (Decode.field "key" Decode.string))
+        , Browser.Events.onKeyDown (Decode.field "key" Decode.string |> Decode.andThen escape)
         , themeMenuClickAway model.chrome
         , profileMenuClickAway model.chrome
         , Sub.map GotVersionMsg Version.subscriptions
-        , Sub.map GotPageMsg (Page.paneSubscriptions model.page)
+        , Sub.map GotPageMsg (Page.subscriptions (visiblePanes model) model.page)
         ]
+
+
+escape : String -> Decode.Decoder Msg
+escape key =
+    if key == "Escape" then
+        Decode.succeed EscapePressed
+
+    else
+        Decode.fail "another key"
 
 
 {-| The compact theme menu is a non-modal popover, so a full-screen scrim
@@ -1255,40 +786,22 @@ profileMenuClickAway chrome =
 -- PORTS
 
 
-port requestLocalCtx : () -> Cmd msg
+port coreEvent : Encode.Value -> Cmd msg
 
 
-port localCtxReceived : (RawLocalCtx -> msg) -> Sub msg
+port coreView : (Decode.Value -> msg) -> Sub msg
 
 
-port requestChatCtx : () -> Cmd msg
+{-| Adds the page to the browser's history, then tells the core. Elm's own
+`pushUrl` would report the core's moves back to it as new ones.
+-}
+port openPath : String -> Cmd msg
 
 
-port chatCtxReceived : (RawChatCtx -> msg) -> Sub msg
-
-
-port requestBarcodeScanStart : () -> Cmd msg
-
-
-port requestBarcodeScanStop : () -> Cmd msg
-
-
-port barcodeScannerEvent : (ScannerEvent -> msg) -> Sub msg
-
-
-port shrinkPhotos : { ticket : Int, files : Decode.Value } -> Cmd msg
-
-
-port photosShrunk : (ShrunkPhotos -> msg) -> Sub msg
-
-
-port revokePhotoPreviewUrls : List String -> Cmd msg
-
-
-port copyText : CopyTextRequest -> Cmd msg
-
-
-port copyTextResult : (CopyTextResult -> msg) -> Sub msg
+{-| The photos picked in the chat, kept in JavaScript because Elm can't shrink
+them, and the event the core gets once they are there.
+-}
+port photosChosen : Encode.Value -> Cmd msg
 
 
 port systemThemeChanged : (Bool -> msg) -> Sub msg
@@ -1303,6 +816,9 @@ port persistLanguage : String -> Cmd msg
 port reloadPage : () -> Cmd msg
 
 
+port reportError : String -> Cmd msg
+
+
 
 -- MAIN
 
@@ -1315,5 +831,5 @@ main =
         , update = update
         , subscriptions = subscriptions
         , onUrlRequest = LinkClicked
-        , onUrlChange = UrlChanged
+        , onUrlChange = WentBack
         }

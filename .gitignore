@@ -54,3 +54,7 @@ docs/images/skeleton-stability/
 data-fixed*/
 **/apps/*.csv
 **/apps/*.md
+
+# Rust core build output
+frontend-core/target/
+frontend-core/generated/

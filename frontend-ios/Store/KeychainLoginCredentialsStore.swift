@@ -5,7 +5,7 @@ import Security
 /// credential bundle is one generic-password item so server, username and
 /// password can never be partially updated. It is replaced on each successful
 /// sign-in and is intentionally not cleared by sign-out.
-public final class KeychainLoginCredentialsStore: LoginCredentialsStoring, @unchecked Sendable {
+public final class KeychainLoginCredentialsStore: @unchecked Sendable {
     public static let shared = KeychainLoginCredentialsStore()
 
     private let service: String

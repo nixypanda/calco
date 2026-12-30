@@ -1047,6 +1047,9 @@ enUsTranslations tid =
         TidFoodSearchSearching ->
             "Searching"
 
+        TidFoodSearchShowMore ->
+            "Show more"
+
         TidFoodSearchStarting ->
             "Starting"
 

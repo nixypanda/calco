@@ -1,8 +1,9 @@
 # CalCo native client (`frontend-ios`)
 
-SwiftUI + TCA for **iOS 26 and iPadOS 26**. Xcode version, folders, naming,
-package-macro policy and test rules are the
-[family iOS conventions](../../co-design/ios.md).
+SwiftUI for **iOS 26 and iPadOS 26**, on the shared Rust core in
+[`frontend-core/`](../frontend-core/README.md). Xcode version, folders, naming and test rules are
+the [family iOS conventions](../../co-design/ios.md); its reducer rules don't
+apply here.
 
 ## Requirements
 
@@ -10,6 +11,10 @@ package-macro policy and test rules are the
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` for direct
   `xcodebuild` calls, and use a clean environment.
 - iPadOS is built by the iOS target.
+- `frontend-ios/Core` is a generated, git-ignored Swift package. The `just`
+  recipes build it; before opening Xcode or calling `xcodebuild` in a fresh
+  checkout, run `just build-ios-core` inside `nix develop`, and again after
+  changing `frontend-core/`.
 - The `CalCoWidget` Home Screen widget extension shares an App Group with the
   app (`CALCO_APP_GROUP`: `group.dev.calco.CalCo`; `Test` uses
   `group.dev.calco.CalCo.Test`). The app target depends on and embeds it, and
@@ -57,12 +62,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 
 # Unit tests (derived data: frontend-ios/build/unit-tests)
 just test-frontend-ios
-just test-frontend-ios --only-testing MealsTests   # one suite; repeatable
+just test-frontend-ios --only-testing AppCoreTests   # one suite; repeatable
 just test-frontend-ios ipados:air                  # on the iPad simulator
 ```
 
-`just test-frontend-ios` applies the package macro audit policy below and exits
-with `xcodebuild`'s status. Pass `--raw` for unformatted output or `--dry-run`
+`just test-frontend-ios` exits with `xcodebuild`'s status. Pass `--raw` for unformatted output or `--dry-run`
 to print the command.
 
 If an incremental build has signing/linker issues or stale package intermediates,
@@ -90,22 +94,6 @@ Xcode account must be able to create or download the provisioning profile. iOS
 apps are packaged as `.ipa`. Use `--dry-run`
 (or `CALCO_IOS_IPA_DRY_RUN=1`) to inspect the archive and export commands
 without running them.
-
-## Package macros
-
-The `just` recipes apply the [shared macro policy](../../co-design/ios.md#tooling).
-For a direct audited build:
-
-```bash
-PYTHONPATH=frontend-ios/scripts python3 -c \
-  'import dev_simulator; raise SystemExit(0 if dev_simulator.audited_pins_match() else 1)' &&
-  /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
-    PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/xcodebuild \
-    -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
-    -configuration Debug -destination 'generic/platform=iOS Simulator' \
-    -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation build
-```
 
 ## API base URL configuration
 
@@ -151,13 +139,12 @@ Screen behaviour is in [Native Design](../docs/ios-design.md).
 ### Unit tests
 
 `Tests/` is a synchronized folder for `CalCoTests` (Swift Testing, hosted). Most
-tests use `@testable import CalCo`; no network or database required. Keep
+tests use `@testable import CalCo`; no network or database required. Page
+behaviour is tested in `frontend-core/tests`; `AppCoreTests` covers the bridge. Keep
 unit-test derived data separate from app-only builds.
 
 Tests run in parallel in one process, so:
 
-- Suites that use `TestStore` or `@Dependency` take
-  `@Suite(.isolatedDependencies)` (`Tests/DependencyIsolation.swift`).
 - Suites that stub a static `URLProtocol` handler are also `.serialized`.
 - Use `try #require(...)`, not `!`: a crash takes down the host app and every
   test still running.
