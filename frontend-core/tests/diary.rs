@@ -123,6 +123,48 @@ fn a_deleted_row_disappears_at_once_and_returns_if_that_fails() {
 }
 
 #[test]
+fn retrying_a_failed_move_resends_it_and_a_moving_row_stays_busy() {
+    let mut shell = diary(json!([log("a", "lunch", "100", "5")]));
+    act(
+        &mut shell,
+        Event::MoveLog {
+            id: "a".into(),
+            slot: MealSlot::Dinner,
+        },
+    );
+    let moving = today(&shell)
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id == "a")
+        .cloned()
+        .expect("still shown while moving");
+    assert!(moving.busy);
+    shell.fail("PUT /api/logs/a", 500, "internal");
+    assert!(!today(&shell).sections[1].rows[0].busy);
+    assert_eq!(
+        shown!(shell, Diary).row_error.as_deref(),
+        Some("Couldn't move Oats.")
+    );
+    act(&mut shell, Event::RetryRow);
+    assert!(shown!(shell, Diary).row_error.is_none());
+    assert!(today(&shell).sections[1].rows[0].busy);
+    assert_eq!(shell.waiting(), ["PUT /api/logs/a"]);
+    assert_eq!(
+        shell.body("PUT /api/logs/a"),
+        json!({ "meal_slot": "dinner" })
+    );
+    shell.reply("PUT /api/logs/a", log("a", "dinner", "100", "5"));
+    assert_eq!(
+        rows(&shell)[1..],
+        [
+            ("Lunch".into(), vec![]),
+            ("Dinner".into(), vec!["a".into()])
+        ]
+    );
+}
+
+#[test]
 fn a_moved_row_changes_meal_and_rows_do_not_wait_for_each_other() {
     let mut shell = diary(json!([
         log("a", "lunch", "100", "5"),
@@ -208,6 +250,7 @@ fn an_empty_meal_offers_its_latest_items_without_one_off_foods() {
     assert!(today(&shell).sections[0].copy_label.is_none());
     act(&mut shell, Event::CopyLatest(MealSlot::Lunch));
     act(&mut shell, Event::CopyLatest(MealSlot::Lunch));
+    assert!(today(&shell).sections[1].copying);
     assert_eq!(shell.waiting().len(), 1);
     let items = shell.body("POST /api/logs/batch")["items"].clone();
     assert_eq!(items.as_array().map(Vec::len), Some(1));
@@ -216,12 +259,17 @@ fn an_empty_meal_offers_its_latest_items_without_one_off_foods() {
         (&json!(TODAY), &json!({ "type": "product", "id": "oats" }))
     );
     shell.drop_connection("POST /api/logs/batch");
+    assert!(!today(&shell).sections[1].copying);
     assert!(
         shown!(shell, Diary)
             .error
             .expect("an error")
             .contains("couldn't confirm")
     );
+    act(&mut shell, Event::DismissError);
+    assert!(shown!(shell, Diary).error.is_none());
+    act(&mut shell, Event::CopyLatest(MealSlot::Lunch));
+    assert_eq!(shell.waiting().len(), 1);
 }
 
 #[test]

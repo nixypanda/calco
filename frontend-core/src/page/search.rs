@@ -1,6 +1,6 @@
 use crate::{
     amount,
-    api::{Cmd, Reply},
+    api::{ApiError, Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Problem, Shell, ShellOp, Status, after, shell},
     date::LocalDate,
@@ -62,18 +62,173 @@ impl Scope {
 enum Results {
     Idle,
     Loading,
-    Failed(crate::api::ApiError),
+    Failed(ApiError),
     Ready {
         items: Vec<SearchItem>,
         next: Option<u32>,
         more: More,
+        refreshing: bool,
     },
+}
+
+impl Results {
+    fn searching(&self) -> bool {
+        match self {
+            Self::Loading => true,
+            Self::Ready { refreshing, .. } => *refreshing,
+            Self::Idle | Self::Failed(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum More {
     Idle,
     Loading,
+    Failed(String),
+}
+
+#[derive(Debug, Default)]
+enum BarcodeState {
+    #[default]
+    Idle,
+    Entered(String),
+    LookingUp(String),
+    NotFound(String),
+    Failed {
+        code: String,
+        error: ApiError,
+    },
+}
+
+impl BarcodeState {
+    fn code(&self) -> &str {
+        match self {
+            Self::Idle => "",
+            Self::Entered(code)
+            | Self::LookingUp(code)
+            | Self::NotFound(code)
+            | Self::Failed { code, .. } => code,
+        }
+    }
+
+    fn entered(code: String) -> Self {
+        if code.is_empty() {
+            Self::Idle
+        } else {
+            Self::Entered(code)
+        }
+    }
+
+    fn clear_lookup(&mut self) {
+        let code = self.code().to_owned();
+        *self = Self::entered(code);
+    }
+
+    fn is_looking_up(&self) -> bool {
+        matches!(self, Self::LookingUp(_))
+    }
+
+    fn not_found(&self) -> bool {
+        matches!(self, Self::NotFound(_))
+    }
+
+    fn failed(&self) -> Option<&ApiError> {
+        match self {
+            Self::Failed { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Barcode {
+    state: BarcodeState,
+    ticket: u32,
+}
+
+impl Barcode {
+    fn bump_ticket(&mut self) -> u32 {
+        self.ticket += 1;
+        self.ticket
+    }
+}
+
+#[derive(Debug, Default)]
+enum ScannerMode {
+    #[default]
+    Closed,
+    Inline(Scanner),
+    Overlay(Scanner),
+}
+
+impl ScannerMode {
+    fn scanner(&self) -> Scanner {
+        match self {
+            Self::Closed => Scanner::Idle,
+            Self::Inline(scanner) | Self::Overlay(scanner) => scanner.clone(),
+        }
+    }
+
+    fn is_overlay(&self) -> bool {
+        matches!(self, Self::Overlay(_))
+    }
+
+    fn is_scanning(&self) -> bool {
+        match self {
+            Self::Inline(Scanner::Starting | Scanner::Scanning)
+            | Self::Overlay(Scanner::Starting | Scanner::Scanning) => true,
+            _ => false,
+        }
+    }
+
+    fn set_scanner(&mut self, next: Scanner) {
+        let current = std::mem::replace(self, Self::Closed);
+        *self = match current {
+            Self::Closed if matches!(&next, Scanner::Idle) => Self::Closed,
+            Self::Closed => Self::Inline(next),
+            Self::Inline(_) => Self::Inline(next),
+            Self::Overlay(_) => Self::Overlay(next),
+        };
+    }
+
+    /// Hides the overlay while keeping the scanner state.
+    fn hide_overlay(&mut self) {
+        let current = std::mem::replace(self, Self::Closed);
+        *self = match current {
+            Self::Overlay(scanner) => Self::Inline(scanner),
+            other => other,
+        };
+    }
+
+    fn close_overlay(&mut self) {
+        if matches!(self, Self::Overlay(_)) {
+            *self = Self::Closed;
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ChipKey {
+    item: ItemRef,
+    quantity: Quantity,
+}
+
+/// A chip is identified the way its label is shown: the raw amount still goes to the server.
+impl PartialEq for ChipKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.item == other.item && self.quantity.display() == other.quantity.display()
+    }
+}
+
+impl Eq for ChipKey {}
+
+#[derive(Debug, Default)]
+enum AddState {
+    #[default]
+    Idle,
+    Adding(ChipKey),
+    Added(ChipKey),
     Failed(String),
 }
 
@@ -84,16 +239,9 @@ pub struct Model {
     scope: Scope,
     search: SearchBox,
     results: Results,
-    barcode: String,
-    barcode_ticket: u32,
-    lookup: Option<Reply<()>>,
-    looking_up: bool,
-    scanner: Scanner,
-    overlay: bool,
-    searching: bool,
-    adding: Option<String>,
-    added: Option<String>,
-    add_error: Option<String>,
+    barcode: Barcode,
+    scanner: ScannerMode,
+    add: AddState,
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -251,28 +399,16 @@ impl Model {
             },
             search: SearchBox::default(),
             results: Results::Idle,
-            barcode: String::new(),
-            barcode_ticket: 0,
-            lookup: None,
-            looking_up: false,
-            scanner: Scanner::Idle,
-            overlay: false,
-            searching: false,
-            adding: None,
-            added: None,
-            add_error: None,
+            barcode: Barcode::default(),
+            scanner: ScannerMode::Closed,
+            add: AddState::Idle,
         }
     }
 
     pub fn retarget(&mut self, date: Option<LocalDate>, slot: Option<MealSlot>) {
         if (self.date, self.slot) != (date, slot) {
-            (
-                self.date,
-                self.slot,
-                self.adding,
-                self.added,
-                self.add_error,
-            ) = (date, slot, None, None, None);
+            (self.date, self.slot) = (date, slot);
+            self.add = AddState::Idle;
         }
     }
 
@@ -287,8 +423,8 @@ impl Model {
 
     /// Leaving the page gives up the camera.
     pub fn leave(&mut self) -> bool {
-        let scanning = matches!(self.scanner, Scanner::Starting | Scanner::Scanning);
-        (self.scanner, self.overlay) = (Scanner::Idle, false);
+        let scanning = self.scanner.is_scanning();
+        self.scanner = ScannerMode::Closed;
         scanning
     }
 
@@ -304,18 +440,18 @@ impl Model {
         if self.search.text.trim().is_empty() {
             return self.search_now(ctx);
         }
-        self.searching = true;
-        if !matches!(self.results, Results::Ready { .. }) {
+        if let Results::Ready { refreshing, .. } = &mut self.results {
+            *refreshing = true;
+        } else {
             self.results = Results::Loading;
         }
         self.search.debounce(Event::Elapsed)
     }
 
     fn search_now(&mut self, ctx: &Ctx) -> Cmd<Event> {
-        self.search.ticket += 1;
+        self.search.bump_ticket();
         let wanted = self.scope != Scope::Barcode
             && (self.scope.is_browsable() || !self.search.text.trim().is_empty());
-        self.searching = wanted;
         self.results = if wanted {
             Results::Loading
         } else {
@@ -329,7 +465,7 @@ impl Model {
     }
 
     fn request(&self, ctx: &Ctx, offset: u32) -> Cmd<Event> {
-        let ticket = self.search.ticket;
+        let ticket = self.search.ticket();
         ctx.api.search(
             self.search.text.trim(),
             self.scope.code(),
@@ -343,16 +479,18 @@ impl Model {
     }
 
     fn look_up(&mut self, ctx: &Ctx) -> Cmd<Event> {
-        self.barcode_ticket += 1;
-        self.lookup = None;
-        let ticket = self.barcode_ticket;
-        match non_blank(&self.barcode) {
+        let ticket = self.barcode.bump_ticket();
+        let raw = self.barcode.state.code().to_owned();
+        match non_blank(&raw) {
             Some(code) => {
-                self.looking_up = true;
+                self.barcode.state = BarcodeState::LookingUp(raw);
                 ctx.api
                     .barcode(&code, move |r| Event::BarcodeFound(ticket, r))
             }
-            None => Cmd::done(),
+            None => {
+                self.barcode.state = BarcodeState::entered(raw);
+                Cmd::done()
+            }
         }
     }
 
@@ -362,13 +500,13 @@ impl Model {
         }
         let leaving_barcode = self.scope == Scope::Barcode;
         self.scope = scope;
-        self.barcode_ticket += 1;
-        (self.lookup, self.looking_up) = (None, false);
+        self.barcode.bump_ticket();
+        self.barcode.state.clear_lookup();
         let search = self.search_now(ctx);
         if !leaving_barcode {
             return search;
         }
-        self.scanner = Scanner::Idle;
+        self.scanner.set_scanner(Scanner::Idle);
         search.and(shell(ShellOp::StopScanner))
     }
 
@@ -379,7 +517,7 @@ impl Model {
                 return self.set_query(self.search.completed(&completion), ctx);
             }
             Event::Submit => return self.search_now(ctx),
-            Event::Elapsed(ticket) if ticket == self.search.ticket => {
+            Event::Elapsed(ticket) if ticket == self.search.ticket() => {
                 return self
                     .request(ctx, 0)
                     .and(self.search.suggest(ctx, Event::Suggested));
@@ -387,16 +525,16 @@ impl Model {
             Event::Elapsed(_) => {}
             Event::Suggested(ticket, reply) => self.search.suggested(ctx, ticket, reply),
             Event::Scope(scope) => return self.set_scope(scope, ctx),
-            Event::Found { ticket, .. } if ticket != self.search.ticket => {}
+            Event::Found { ticket, .. } if ticket != self.search.ticket() => {}
             Event::Found {
                 offset: 0, reply, ..
             } => {
-                self.searching = false;
                 self.results = match reply {
                     Ok(page) => Results::Ready {
                         items: unique_by(page.items, SearchItem::item_ref),
                         next: page.next_offset,
                         more: More::Idle,
+                        refreshing: false,
                     },
                     Err(error) => {
                         ctx.failed(error.clone());
@@ -405,7 +543,10 @@ impl Model {
                 }
             }
             Event::Found { reply, .. } => {
-                if let Results::Ready { items, next, more } = &mut self.results {
+                if let Results::Ready {
+                    items, next, more, ..
+                } = &mut self.results
+                {
                     match reply {
                         Ok(page) => {
                             *next = page.next_offset.filter(|_| !page.items.is_empty());
@@ -444,9 +585,9 @@ impl Model {
                 slot: self.slot,
             }),
             Event::CreateAdHoc => {
-                let barcode = non_blank(&self.barcode)
-                    .filter(|_| self.overlay || self.scope == Scope::Barcode);
-                self.overlay = false;
+                let barcode = non_blank(self.barcode.state.code())
+                    .filter(|_| self.scanner.is_overlay() || self.scope == Scope::Barcode);
+                self.scanner.hide_overlay();
                 ctx.go(Route::AdHocLog {
                     date: self.date,
                     slot: self.slot,
@@ -455,84 +596,106 @@ impl Model {
             }
             Event::QuickAdd { key, quantity } => return self.quick_add(key, quantity, ctx),
             Event::Added(reply) => {
-                let key = self.adding.take();
+                let pending = std::mem::replace(&mut self.add, AddState::Idle);
+                let key = match pending {
+                    AddState::Adding(key) => Some(key),
+                    AddState::Failed(message) => {
+                        self.add = AddState::Failed(message);
+                        None
+                    }
+                    AddState::Idle | AddState::Added(_) => None,
+                };
                 match reply {
                     Ok(log) => {
                         let native = ctx.is_native();
                         ctx.store.log_saved(&log, native);
-                        self.added = key;
+                        if let Some(key) = key {
+                            self.add = AddState::Added(key);
+                        }
                         return after(ADDED_MS, || Event::AddedShown);
                     }
-                    Err(error) => self.add_error = Some(ctx.failed_create(error)),
+                    Err(error) => self.add = AddState::Failed(ctx.failed_create(error)),
                 }
             }
-            Event::AddedShown => self.added = None,
-            Event::Barcode(code) => (self.barcode, self.lookup) = (code, None),
+            Event::AddedShown => {
+                if matches!(self.add, AddState::Added(_)) {
+                    self.add = AddState::Idle;
+                }
+            }
+            Event::Barcode(code) => self.barcode.state = BarcodeState::entered(code),
             Event::LookUpBarcode => return self.look_up(ctx),
             Event::Scan => {
-                if matches!(self.scanner, Scanner::Idle | Scanner::Failed(_)) {
-                    self.scanner = Scanner::Starting;
-                    self.barcode_ticket += 1;
-                    (self.lookup, self.looking_up) = (None, false);
+                if matches!(self.scanner.scanner(), Scanner::Idle | Scanner::Failed(_)) {
+                    self.scanner.set_scanner(Scanner::Starting);
+                    self.barcode.bump_ticket();
+                    self.barcode.state.clear_lookup();
                     return shell(ShellOp::StartScanner);
                 }
             }
             Event::OpenScanner => {
-                (self.overlay, self.barcode, self.scanner) = (true, String::new(), Scanner::Idle);
+                self.barcode.state = BarcodeState::Idle;
+                self.scanner = ScannerMode::Overlay(Scanner::Idle);
                 return self.update(Event::Scan, ctx);
             }
             Event::CloseScanner => {
-                self.overlay = false;
-                self.barcode_ticket += 1;
-                (self.lookup, self.looking_up) = (None, false);
+                self.scanner.close_overlay();
+                self.barcode.bump_ticket();
+                self.barcode.state.clear_lookup();
                 return self.update(Event::CancelScan, ctx);
             }
             Event::CancelScan => {
-                self.scanner = Scanner::Idle;
+                self.scanner.set_scanner(Scanner::Idle);
                 return shell(ShellOp::StopScanner);
             }
             Event::Scanner(event) => return self.scanned(event, ctx),
-            Event::BarcodeFound(ticket, reply) if ticket == self.barcode_ticket => {
-                self.looking_up = false;
-                match reply {
-                    Ok(found) => {
-                        self.overlay = false;
-                        ctx.go(Route::Food {
-                            id: found.product.id.clone(),
-                            date: self.date,
-                            slot: self.slot,
-                            note: found.lookup.note,
-                        });
-                        ctx.store
-                            .foods
-                            .put(&found.product.id.clone(), found.product);
-                    }
-                    Err(error) => {
-                        ctx.failed(error.clone());
-                        self.lookup = Some(Err(error));
-                    }
+            Event::BarcodeFound(ticket, reply) if ticket == self.barcode.ticket => match reply {
+                Ok(found) => {
+                    self.barcode.state.clear_lookup();
+                    self.scanner.hide_overlay();
+                    ctx.go(Route::Food {
+                        id: found.product.id.clone(),
+                        date: self.date,
+                        slot: self.slot,
+                        note: found.lookup.note,
+                    });
+                    ctx.store
+                        .foods
+                        .put(&found.product.id.clone(), found.product);
                 }
-            }
+                Err(error) => {
+                    let code = self.barcode.state.code().to_owned();
+                    let status = error.status();
+                    ctx.failed(error.clone());
+                    self.barcode.state = if status == Some(404) {
+                        BarcodeState::NotFound(code)
+                    } else {
+                        BarcodeState::Failed { code, error }
+                    };
+                }
+            },
             Event::BarcodeFound(..) => {}
         }
         Cmd::done()
     }
 
     fn scanned(&mut self, event: ScannerEvent, ctx: &Ctx) -> Cmd<Event> {
-        self.scanner = match event {
-            ScannerEvent::Started => Scanner::Scanning,
-            ScannerEvent::Stopped => Scanner::Idle,
+        match event {
+            ScannerEvent::Started => self.scanner.set_scanner(Scanner::Scanning),
+            ScannerEvent::Stopped => self.scanner.set_scanner(Scanner::Idle),
             ScannerEvent::Failed(message) => {
-                Scanner::Failed(message.unwrap_or_else(|| ctx.t("FoodSearchErrorScannerStart")))
+                self.scanner.set_scanner(Scanner::Failed(
+                    message.unwrap_or_else(|| ctx.t("FoodSearchErrorScannerStart")),
+                ));
             }
             ScannerEvent::Detected(code) => {
                 let Some(code) = non_blank(&code) else {
                     return Cmd::done();
                 };
-                (self.barcode, self.scanner) = (code, Scanner::Idle);
+                self.barcode.state = BarcodeState::entered(code);
+                self.scanner.set_scanner(Scanner::Idle);
                 return self.look_up(ctx);
             }
-        };
+        }
         Cmd::done()
     }
 
@@ -542,12 +705,14 @@ impl Model {
             recents.and_then(|r| r.iter().find(|r| item_key(&r.item).as_ref() == Some(&key)));
         let Some(item) = item
             .and_then(|r| r.item.item_ref())
-            .filter(|_| self.adding.is_none())
+            .filter(|_| !matches!(self.add, AddState::Adding(_)))
         else {
             return Cmd::done();
         };
-        self.add_error = None;
-        self.adding = Some(format!("{key}:{}", quantity.display()));
+        self.add = AddState::Adding(ChipKey {
+            item: item.clone(),
+            quantity: quantity.clone(),
+        });
         let log = NewLog {
             log_date: self.date.unwrap_or(ctx.today),
             device_timezone: ctx.timezone(),
@@ -567,7 +732,7 @@ impl Model {
             Scope::Barcode => "FoodSearchEnterBarcode",
             _ => "FoodSearchPromptAll",
         };
-        let not_found = matches!(&self.lookup, Some(Err(e)) if e.status() == Some(404));
+        let not_found = self.barcode.state.not_found();
         View {
             query: self.search.text.clone(),
             prompt: ctx.t(prompt),
@@ -581,39 +746,35 @@ impl Model {
             completions: self.search.completions(),
             offers_ad_hoc: self.scope != Scope::Barcode || not_found,
             body,
-            searching: self.searching,
-            overlay: self.overlay.then(|| ScannerView {
-                code: self.barcode.clone(),
-                scanner: self.scanner.clone(),
-                looking_up: self.looking_up,
+            searching: self.results.searching(),
+            overlay: self.scanner.is_overlay().then(|| ScannerView {
+                code: self.barcode.state.code().to_owned(),
+                scanner: self.scanner.scanner(),
+                looking_up: self.barcode.state.is_looking_up(),
                 not_found,
-                problem: match &self.lookup {
-                    Some(Err(e)) if !not_found => Some(ctx.problem(e)),
-                    _ => None,
-                },
+                problem: self.barcode.state.failed().map(|e| ctx.problem(e)),
             }),
-            add_error: self.add_error.clone(),
+            add_error: match &self.add {
+                AddState::Failed(message) => Some(message.clone()),
+                _ => None,
+            },
         }
     }
 
     fn body(&self, ctx: &Ctx) -> Body {
         let none = |rows: usize, key| (rows == 0).then(|| ctx.t(key));
         if self.scope == Scope::Barcode {
-            let message = match &self.lookup {
-                Some(Err(e)) if e.status() == Some(404) => Some(ctx.t("FoodSearchBarcodeNotFound")),
-                Some(Err(e)) => Some(e.text(ctx.lang)),
-                _ => None,
+            let message = match &self.barcode.state {
+                BarcodeState::NotFound(_) => Some(ctx.t("FoodSearchBarcodeNotFound")),
+                BarcodeState::Failed { error, .. } => Some(error.text(ctx.lang)),
+                BarcodeState::Idle | BarcodeState::Entered(_) | BarcodeState::LookingUp(_) => None,
             };
-            let not_found = matches!(&self.lookup, Some(Err(e)) if e.status() == Some(404));
             return Body::Barcode {
-                not_found,
-                problem: match &self.lookup {
-                    Some(Err(e)) if !not_found => Some(ctx.problem(e)),
-                    _ => None,
-                },
-                code: self.barcode.clone(),
-                scanner: self.scanner.clone(),
-                looking_up: self.looking_up,
+                not_found: self.barcode.state.not_found(),
+                problem: self.barcode.state.failed().map(|e| ctx.problem(e)),
+                code: self.barcode.state.code().to_owned(),
+                scanner: self.scanner.scanner(),
+                looking_up: self.barcode.state.is_looking_up(),
                 message,
             };
         }
@@ -633,7 +794,9 @@ impl Model {
                     rows,
                 }
             }
-            Results::Ready { items, next, more } => Body::Results {
+            Results::Ready {
+                items, next, more, ..
+            } => Body::Results {
                 status: Status::Ready,
                 rows: items.iter().map(|i| result_view(ctx, i)).collect(),
                 empty: none(
@@ -669,14 +832,18 @@ impl Model {
 
     fn recent(&self, ctx: &Ctx, recent: &RecentItem) -> Option<RecentView> {
         let key = item_key(&recent.item)?;
+        let item = recent.item.item_ref()?;
         let chips = history(recent)
             .into_iter()
             .map(|quantity| {
-                let id = Some(format!("{key}:{}", quantity.display()));
-                let state = match () {
-                    _ if self.adding == id => ChipState::Adding,
-                    _ if self.adding.is_some() => ChipState::Blocked,
-                    _ if self.added == id => ChipState::Added,
+                let id = ChipKey {
+                    item: item.clone(),
+                    quantity: quantity.clone(),
+                };
+                let state = match &self.add {
+                    AddState::Adding(pending) if pending == &id => ChipState::Adding,
+                    AddState::Adding(_) => ChipState::Blocked,
+                    AddState::Added(done) if done == &id => ChipState::Added,
                     _ => ChipState::Ready,
                 };
                 ChipView {
@@ -691,7 +858,7 @@ impl Model {
             .energy_kcal
             .as_deref()
             .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)]));
-        let (product_id, meal_id) = match recent.item.item_ref()? {
+        let (product_id, meal_id) = match item {
             ItemRef::Product(id) => (Some(id.to_string()), None),
             ItemRef::Meal(id) => (None, Some(id.to_string())),
         };

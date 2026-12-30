@@ -42,14 +42,23 @@ fn category_value(query: &str) -> Option<(&'static str, String)> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchBox {
     pub text: String,
-    pub ticket: u32,
+    ticket: u32,
     suggestions: Vec<CategorySuggestion>,
 }
 
 impl SearchBox {
+    pub fn ticket(&self) -> u32 {
+        self.ticket
+    }
+
+    pub fn bump_ticket(&mut self) -> u32 {
+        self.ticket += 1;
+        self.ticket
+    }
+
     pub fn set(&mut self, text: String) {
         self.text = text;
-        self.ticket += 1;
+        self.bump_ticket();
         if category_value(&self.text).is_none() {
             self.suggestions.clear();
         }

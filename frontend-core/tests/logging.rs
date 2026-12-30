@@ -1,12 +1,13 @@
 mod support;
 use calco_core::{
     app::PageEvent,
+    ctx::ShellOp,
     form::{FormEvent, FormView},
     model::MealSlot,
     nutrition::Quantity,
     nutrition_view::{NutritionCompositionView, NutritionView},
     page::{food, log_entry, search::*},
-    scanner::ScannerEvent,
+    scanner::{Scanner, ScannerEvent},
 };
 use serde_json::{Value, json};
 use support::*;
@@ -568,6 +569,149 @@ fn a_recent_amount_logs_in_one_tap() {
     assert_eq!(chips(&shell), [ChipState::Added, ChipState::Ready]);
     shell.wait();
     assert_eq!(chips(&shell), [ChipState::Ready, ChipState::Ready]);
+}
+
+#[test]
+fn a_quick_add_matches_a_chip_by_its_displayed_amount_and_keeps_the_typed_amount() {
+    let mut shell = Shell::open_with("/search?meal_slot=lunch", |s| {
+        s.serve("GET /api/logs/recent-items", used("62.5", "g"))
+    });
+    let chips = |shell: &Shell| match shown!(shell, Search).body {
+        Body::Recents { rows, .. } => rows[0].chips.iter().map(|c| c.state).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    act(
+        &mut shell,
+        Event::QuickAdd {
+            key: "product:oats".into(),
+            quantity: Quantity::new("62.501", "g"),
+        },
+    );
+    assert_eq!(chips(&shell), [ChipState::Adding, ChipState::Blocked]);
+    assert_eq!(shell.body("POST /api/logs")["quantity"]["amount"], "62.501");
+    shell.reply("POST /api/logs", log("a", "lunch", "100", "5"));
+    assert_eq!(chips(&shell), [ChipState::Added, ChipState::Ready]);
+    shell.wait();
+    assert_eq!(chips(&shell), [ChipState::Ready, ChipState::Ready]);
+}
+
+#[test]
+fn a_failed_quick_add_clears_the_chip_and_can_be_retried() {
+    let mut shell = Shell::open_with("/search?meal_slot=lunch", |s| {
+        s.serve("GET /api/logs/recent-items", used("62.5", "g"))
+    });
+    let chips = |shell: &Shell| match shown!(shell, Search).body {
+        Body::Recents { rows, .. } => rows[0].chips.iter().map(|c| c.state).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    let add = Event::QuickAdd {
+        key: "product:oats".into(),
+        quantity: Quantity::new("62.5", "g"),
+    };
+    act(&mut shell, add.clone());
+    shell.fail("POST /api/logs", 500, "internal");
+    assert_eq!(chips(&shell), [ChipState::Ready, ChipState::Ready]);
+    assert_eq!(
+        shown!(shell, Search).add_error.as_deref(),
+        Some("server says internal")
+    );
+    act(&mut shell, add);
+    assert_eq!(chips(&shell), [ChipState::Adding, ChipState::Blocked]);
+    assert!(shown!(shell, Search).add_error.is_none());
+    shell.reply("POST /api/logs", log("a", "lunch", "100", "5"));
+    assert_eq!(chips(&shell), [ChipState::Added, ChipState::Ready]);
+    shell.wait();
+    assert_eq!(chips(&shell), [ChipState::Ready, ChipState::Ready]);
+}
+
+#[test]
+fn a_barcode_problem_is_not_not_found_and_keeps_the_typed_code() {
+    let mut shell = Shell::open_with("/search", |s| s.hold("GET /api/foods/barcode"));
+    act(&mut shell, Event::Scope(Scope::Barcode));
+    act(&mut shell, Event::Barcode(" 123 ".into()));
+    act(&mut shell, Event::LookUpBarcode);
+    match shown!(shell, Search).body {
+        Body::Barcode {
+            code,
+            looking_up,
+            message,
+            not_found,
+            problem,
+            ..
+        } => {
+            assert_eq!(code, " 123 ");
+            assert!(looking_up && !not_found && message.is_none() && problem.is_none());
+        }
+        other => panic!("{other:?}"),
+    }
+    shell.fail("GET /api/foods/barcode/123", 500, "internal");
+    let view = shown!(shell, Search);
+    assert!(!view.offers_ad_hoc);
+    match view.body {
+        Body::Barcode {
+            code,
+            looking_up,
+            message,
+            not_found,
+            problem,
+            ..
+        } => {
+            assert_eq!(code, " 123 ");
+            assert!(!looking_up && !not_found);
+            assert!(message.is_some() && problem.is_some());
+        }
+        other => panic!("{other:?}"),
+    }
+    act(&mut shell, Event::Barcode("456".into()));
+    match shown!(shell, Search).body {
+        Body::Barcode {
+            code,
+            message,
+            problem,
+            ..
+        } => {
+            assert_eq!(code, "456");
+            assert!(message.is_none() && problem.is_none());
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn closing_the_overlay_scanner_stops_the_camera_and_ignores_its_lookup() {
+    let mut shell = Shell::open_with("/search", |s| s.hold("GET /api/foods/barcode"));
+    act(&mut shell, Event::OpenScanner);
+    assert!(shell.told.contains(&ShellOp::StartScanner));
+    assert!(shown!(shell, Search).overlay.is_some());
+    act(&mut shell, Event::Scanner(ScannerEvent::Started));
+    let overlay = shown!(shell, Search).overlay.expect("overlay");
+    assert_eq!(overlay.scanner, Scanner::Scanning);
+    act(
+        &mut shell,
+        Event::Scanner(ScannerEvent::Detected(" 123 ".into())),
+    );
+    let overlay = shown!(shell, Search).overlay.expect("overlay");
+    assert_eq!(overlay.code, "123");
+    assert!(overlay.looking_up);
+    assert!(shell.is_waiting("GET /api/foods/barcode/123"));
+    shell.told.clear();
+    act(&mut shell, Event::CloseScanner);
+    let view = shown!(shell, Search);
+    assert!(view.overlay.is_none());
+    assert!(shell.told.contains(&ShellOp::StopScanner));
+    shell.fail("GET /api/foods/barcode/123", 404, "not_found");
+    assert_eq!(shell.path(), "/search");
+    assert!(shown!(shell, Search).overlay.is_none());
+    act(&mut shell, Event::Scope(Scope::Barcode));
+    match shown!(shell, Search).body {
+        Body::Barcode {
+            code, not_found, ..
+        } => {
+            assert_eq!(code, "123");
+            assert!(!not_found);
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

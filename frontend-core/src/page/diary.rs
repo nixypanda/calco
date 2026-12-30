@@ -12,26 +12,81 @@ use crate::{
 use facet::Facet;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 const CELEBRATION_MS: u64 = 2000;
 const HIGHLIGHT_MS: u64 = 2500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowBusy {
+    Moving,
+    Copying,
+    Deleting,
+}
+
+#[derive(Debug, Default)]
+enum Celebration {
+    #[default]
+    Idle,
+    Running,
+    Done,
+}
+
+#[derive(Debug, Default)]
+enum CopyState {
+    #[default]
+    Idle,
+    Copying(MealSlot),
+    Failed(String),
+}
+
+#[derive(Clone, Debug)]
+enum RowChange {
+    Move { id: LogId, slot: MealSlot },
+    CopyToToday(LogId),
+    Delete(LogId),
+}
+
+impl RowChange {
+    fn of(event: &Event) -> Option<Self> {
+        match event {
+            Event::MoveLog { id, slot } => Some(Self::Move {
+                id: id.as_str().into(),
+                slot: *slot,
+            }),
+            Event::CopyLogToToday(id) => Some(Self::CopyToToday(id.as_str().into())),
+            Event::DeleteLog(id) => Some(Self::Delete(id.as_str().into())),
+            _ => None,
+        }
+    }
+
+    fn event(&self) -> Event {
+        match self {
+            Self::Move { id, slot } => Event::MoveLog {
+                id: id.to_string(),
+                slot: *slot,
+            },
+            Self::CopyToToday(id) => Event::CopyLogToToday(id.to_string()),
+            Self::Delete(id) => Event::DeleteLog(id.to_string()),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Model {
     date: LocalDate,
     calendar: Option<Month>,
     percent: bool,
-    copying: Option<MealSlot>,
-    copy_error: Option<String>,
+    copy: CopyState,
     row_error: Option<String>,
-    busy: Vec<(LogId, bool)>,
+    busy: BTreeMap<LogId, RowBusy>,
     /// The row change to repeat if it failed.
-    last_change: Option<Event>,
+    last_change: Option<RowChange>,
     highlighted: Option<LogId>,
     /// Whether protein was short of its goal the last time today was fully loaded.
     protein_short: bool,
     revisited: bool,
-    celebrating: Option<bool>,
+    celebration: Celebration,
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -214,15 +269,14 @@ impl Model {
             date,
             calendar,
             percent: false,
-            copying: None,
-            copy_error: None,
+            copy: CopyState::Idle,
             row_error: None,
-            busy: Vec::new(),
+            busy: BTreeMap::new(),
             last_change: None,
             highlighted: None,
             protein_short: false,
             revisited: false,
-            celebrating: None,
+            celebration: Celebration::Idle,
         }
     }
 
@@ -287,13 +341,15 @@ impl Model {
         let protein = row_totals(&logs.iter().collect::<Vec<_>>()).protein;
         let protein_target = goal.targets.protein_target_g();
         let met = level::level(protein, protein_target) == Level::Met;
-        let crossed =
-            met && self.protein_short && self.date == ctx.today && self.celebrating.is_none();
+        let crossed = met
+            && self.protein_short
+            && self.date == ctx.today
+            && matches!(self.celebration, Celebration::Idle);
         self.protein_short = !met && !protein_target.is_zero();
         if !crossed {
             return Cmd::done();
         }
-        self.celebrating = Some(true);
+        self.celebration = Celebration::Running;
         after(CELEBRATION_MS, || Event::CelebrationEnded)
     }
 
@@ -307,7 +363,7 @@ impl Model {
     }
 
     fn log<'a>(&self, ctx: &'a Ctx, id: &LogId) -> Option<&'a FoodLog> {
-        let free = !self.busy.iter().any(|(busy, _)| busy == id);
+        let free = !self.busy.contains_key(id);
         ctx.store
             .days
             .get(&self.date)
@@ -317,8 +373,9 @@ impl Model {
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
-        if let Event::MoveLog { .. } | Event::CopyLogToToday(_) | Event::DeleteLog(_) = &event {
-            (self.last_change, self.row_error) = (Some(event.clone()), None);
+        if let Some(change) = RowChange::of(&event) {
+            self.last_change = Some(change);
+            self.row_error = None;
         }
         match event {
             Event::PreviousDay => self.open(ctx, self.date.add_days(-1)),
@@ -347,7 +404,7 @@ impl Model {
             }),
             Event::RetryRow => {
                 if let Some(change) = self.last_change.take() {
-                    return self.update(change, ctx);
+                    return self.update(change.event(), ctx);
                 }
             }
             Event::HighlightEnded(id) => {
@@ -356,8 +413,17 @@ impl Model {
                     .take()
                     .filter(|h| h.as_str() != id.as_str())
             }
-            Event::DismissError => (self.row_error, self.copy_error) = (None, None),
-            Event::CelebrationEnded => self.celebrating = self.celebrating.map(|_| false),
+            Event::DismissError => {
+                self.row_error = None;
+                if matches!(self.copy, CopyState::Failed(_)) {
+                    self.copy = CopyState::Idle;
+                }
+            }
+            Event::CelebrationEnded => {
+                if !matches!(self.celebration, Celebration::Idle) {
+                    self.celebration = Celebration::Done;
+                }
+            }
             Event::CopyLatest(slot) => {
                 let source = ctx
                     .store
@@ -369,13 +435,15 @@ impl Model {
                     .flat_map(|s| &s.items)
                     .filter_map(|l| again(l, self.date, Some(slot)))
                     .collect();
-                if self.copying.is_none() && !logs.is_empty() {
-                    (self.copying, self.copy_error) = (Some(slot), None);
+                if !matches!(self.copy, CopyState::Copying(_)) && !logs.is_empty() {
+                    self.copy = CopyState::Copying(slot);
                     return ctx.api.create_logs(&logs, Event::LatestCopied);
                 }
             }
             Event::LatestCopied(reply) => {
-                self.copying = None;
+                if matches!(self.copy, CopyState::Copying(_)) {
+                    self.copy = CopyState::Idle;
+                }
                 match reply {
                     Ok(created) => {
                         let native = ctx.is_native();
@@ -384,7 +452,7 @@ impl Model {
                             .iter()
                             .for_each(|log| ctx.store.log_saved(log, native));
                     }
-                    Err(error) => self.copy_error = Some(ctx.failed_create(error)),
+                    Err(error) => self.copy = CopyState::Failed(ctx.failed_create(error)),
                 }
             }
             Event::MoveLog { id, slot } => {
@@ -394,7 +462,7 @@ impl Model {
                     .is_some_and(|l| l.meal_slot != Some(slot))
                 {
                     let key = id.to_string();
-                    self.busy.push((id.clone(), false));
+                    self.busy.insert(id.clone(), RowBusy::Moving);
                     return ctx.api.move_log(id, slot, move |r| Event::RowSaved(key, r));
                 }
             }
@@ -405,7 +473,7 @@ impl Model {
                     .and_then(|l| again(l, ctx.today, l.meal_slot))
                 {
                     let key = id.to_string();
-                    self.busy.push((id, false));
+                    self.busy.insert(id, RowBusy::Copying);
                     return ctx.api.create_log(&log, move |r| Event::RowSaved(key, r));
                 }
             }
@@ -413,7 +481,7 @@ impl Model {
                 let id = LogId::from(id);
                 if self.log(ctx, &id).is_some() {
                     let key = id.to_string();
-                    self.busy.push((id.clone(), true));
+                    self.busy.insert(id.clone(), RowBusy::Deleting);
                     let date = self.date;
                     return ctx
                         .api
@@ -422,7 +490,7 @@ impl Model {
             }
             Event::RowSaved(id, reply) => {
                 let id = LogId::from(id);
-                self.busy.retain(|(busy, _)| *busy != id);
+                self.busy.remove(&id);
                 match reply {
                     Ok(log) => {
                         let native = ctx.is_native();
@@ -433,7 +501,7 @@ impl Model {
             }
             Event::RowDeleted(id, date, reply) => {
                 let id = LogId::from(id);
-                self.busy.retain(|(busy, _)| *busy != id);
+                self.busy.remove(&id);
                 match reply {
                     Err(error) if error.status() != Some(404) => self.row_failed(ctx, &id, error),
                     _ => {
@@ -448,9 +516,9 @@ impl Model {
 
     fn row_failed(&mut self, ctx: &mut Ctx, id: &LogId, error: crate::api::ApiError) {
         let reason = ctx.failed(error);
-        let key = match self.last_change {
-            Some(Event::MoveLog { .. }) => "RowMoveFailed",
-            Some(Event::CopyLogToToday(_)) => "RowCopyFailed",
+        let key = match &self.last_change {
+            Some(RowChange::Move { .. }) => "RowMoveFailed",
+            Some(RowChange::CopyToToday(_)) => "RowCopyFailed",
             _ => "RowDeleteFailed",
         };
         let name = self.log(ctx, id).map(|log| log.item.name().to_owned());
@@ -473,7 +541,7 @@ impl Model {
                 .collect(),
             is_today: self.date == ctx.today,
             percent: self.percent,
-            celebrating: self.celebrating == Some(true),
+            celebrating: matches!(self.celebration, Celebration::Running),
             slots: ctx
                 .store
                 .prefs
@@ -488,7 +556,10 @@ impl Model {
                 .collect(),
             highlighted: self.highlighted.as_ref().map(ToString::to_string),
             row_error: self.row_error.clone(),
-            error: self.copy_error.clone(),
+            error: match &self.copy {
+                CopyState::Failed(message) => Some(message.clone()),
+                _ => None,
+            },
         }
     }
 
@@ -506,7 +577,7 @@ impl Model {
         let shown: Vec<&FoodLog> = match logs {
             Load::Ready(logs) => logs
                 .iter()
-                .filter(|l| !self.busy.contains(&(l.id.clone(), true)))
+                .filter(|l| !matches!(self.busy.get(&l.id), Some(RowBusy::Deleting)))
                 .collect(),
             _ => Vec::new(),
         };
@@ -646,7 +717,9 @@ impl Model {
                     rows: logs.iter().map(|log| self.row(ctx, log)).collect(),
                     copy_label: source
                         .map(|s| ctx.tf("DiaryLogLatestFrom", &[&s.source_date.display(ctx.lang)])),
-                    copying: slot.is_some() && self.copying == slot,
+                    copying: slot.is_some_and(
+                        |slot| matches!(&self.copy, CopyState::Copying(copy) if *copy == slot),
+                    ),
                     latest: source.map(|s| latest_view(ctx, s)),
                 }
             })
@@ -663,7 +736,7 @@ impl Model {
             quantity: log.quantity.display(),
             kcal: ctx.tf("DiaryKcal", &[&amount::whole(totals.kcal)]),
             dominant: totals.dominant(),
-            busy: self.busy.iter().any(|(id, _)| *id == log.id),
+            busy: self.busy.contains_key(&log.id),
             can_copy: log.item.item_ref().is_some() && log.log_date != ctx.today,
         }
     }
