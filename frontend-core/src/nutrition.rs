@@ -2,6 +2,7 @@ use crate::{
     amount,
     ctx::Ctx,
     i18n::{Language, t},
+    model::FoodLog,
     text::unique_by,
 };
 use facet::Facet;
@@ -186,6 +187,10 @@ impl Totals {
             _ => Macro::Fat,
         })
     }
+}
+
+pub fn row_totals(logs: &[&FoodLog]) -> Totals {
+    Totals::of(logs.iter().map(|l| l.nutrients.as_slice()))
 }
 
 pub fn scale(nutrients: &[Nutrient], factor: Decimal) -> Vec<Nutrient> {

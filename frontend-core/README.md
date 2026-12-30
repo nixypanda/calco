@@ -12,6 +12,10 @@ SwiftUI or Elm page --PageEvent--> app.rs --> page/*.rs --> store.rs (server dat
 ```
 
 - `page/`: one model, `update` and view per page. `route.rs` maps paths to them.
+  Chat keeps its attachments and card editor under `page/chat/`.
+- Shared page helpers live in their own top-level modules: `form.rs`,
+  `nutrition_view.rs`, `food_view.rs`, `item_view.rs`, `meal_support.rs` and
+  `scanner.rs`. Pages don't import each other.
 - `store.rs`, `cache.rs`: what the server owns. A page asks for data in `sync`;
   only pages on screen load.
 - `ctx.rs`: the session, clock and language, and `ShellOp`, the device work a

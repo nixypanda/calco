@@ -1,15 +1,14 @@
-use super::{
-    log_form::{NutritionView, UnitView, amount_error, nutrition_view, summary_view, unit_choices},
-    meal::{component_name, find, need},
-    search::{ResultView, result_view},
-};
 use crate::{
     amount::{self, MAX_QUANTITY},
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status, after},
+    form::{UnitView, amount_error, unit_choices},
+    item_view::{ResultView, result_view},
+    meal_support::{component_name, find, need},
     model::*,
     nutrition::{self, Nutrient, Quantity},
+    nutrition_view::{NutritionView, nutrition_view, summary_view},
     query::{Completion, DEBOUNCE_MS, SearchBox},
     route::Route,
     text::non_blank,

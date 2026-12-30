@@ -1,16 +1,15 @@
 //! The user's own foods and meals, and one custom food.
-use super::{
-    food::{ServingView, serving_views},
-    log_form::{LogForm, NutritionView, UnitView, nutrition_view, unit_choices},
-    meal::usual_portion,
-};
 use crate::{
     amount,
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status},
+    food_view::{ServingView, serving_views},
+    form::{LogForm, UnitView, unit_choices},
+    meal_support::usual_portion,
     model::*,
     nutrition::{Macro, Quantity, Totals},
+    nutrition_view::{NutritionView, nutrition_view},
     route::Route,
     store::per_100g,
     text::{dot_separated, non_blank},

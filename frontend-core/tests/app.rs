@@ -3,7 +3,8 @@ use calco_core::{
     Event,
     app::{BlankPage, PageEvent, PageView, PaneRole, SettingsTarget},
     ctx::ShellOp,
-    page::{diary, food, goals, log_form::FormEvent, search, users},
+    form::FormEvent,
+    page::{diary, food, goals, search, users},
     route::{Route, Tab},
 };
 use serde_json::json;

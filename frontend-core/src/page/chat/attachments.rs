@@ -1,8 +1,8 @@
-use super::search::{Scanner, ScannerEvent};
 use crate::{
     api::{Cmd, Reply},
     ctx::{Ctx, ShellOp, ShellReply, ask, shell},
     model::BarcodeLookup,
+    scanner::{Scanner, ScannerEvent, digits, is_barcode},
 };
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -75,14 +75,6 @@ pub struct EntryView {
     pub text: String,
     pub error: Option<String>,
     pub scanner: Scanner,
-}
-
-pub fn digits(raw: &str) -> String {
-    raw.chars().filter(|c| !matches!(c, ' ' | '-')).collect()
-}
-
-pub fn is_barcode(code: &str) -> bool {
-    (4..=24).contains(&code.len()) && code.chars().all(|c| c.is_ascii_digit())
 }
 
 impl Attachments {

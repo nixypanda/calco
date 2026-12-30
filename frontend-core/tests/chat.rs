@@ -2,10 +2,10 @@ mod support;
 use calco_core::{
     app::PageEvent,
     ctx::{ShellOp, ShellReply},
-    page::{
-        chat::*, chat_attachments::Event as Attach, chat_editor::Event as Edit,
-        search::ScannerEvent,
-    },
+    page::chat::attachments::Event as Attach,
+    page::chat::editor::Event as Edit,
+    page::chat::*,
+    scanner::ScannerEvent,
 };
 use serde_json::{Value, json};
 use support::*;

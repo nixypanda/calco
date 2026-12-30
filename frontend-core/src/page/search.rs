@@ -1,14 +1,16 @@
-use super::log_form::history;
 use crate::{
     amount,
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Problem, ShellOp, Status, after, shell},
     date::LocalDate,
+    form::history,
+    item_view::{ResultView, result_view},
     model::*,
-    nutrition::{Macro, Quantity, Summary, Totals},
+    nutrition::Quantity,
     query::{Completion, SearchBox},
     route::Route,
+    scanner::{Scanner, ScannerEvent},
     text::{dot_separated, non_blank, unique_by},
 };
 use facet::Facet;
@@ -54,27 +56,6 @@ impl Scope {
     fn is_browsable(self) -> bool {
         matches!(self, Self::MyFoods | Self::MyMeals)
     }
-}
-
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[repr(C)]
-pub enum BarcodeScanner {
-    Idle,
-    Starting,
-    Scanning,
-    Failed(String),
-}
-
-/// Swift's Foundation already has a `Scanner`.
-pub type Scanner = BarcodeScanner;
-
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[repr(C)]
-pub enum ScannerEvent {
-    Started,
-    Stopped,
-    Detected(String),
-    Failed(Option<String>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -249,22 +230,6 @@ pub enum ChipState {
     Adding,
     Added,
     Blocked,
-}
-
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct ResultView {
-    pub id: String,
-    pub is_meal: bool,
-    pub name: String,
-    pub detail: String,
-    pub brand: Option<String>,
-    pub categories: Option<String>,
-    pub tags: Vec<String>,
-    pub barcode: Option<String>,
-    pub ingredients: Option<String>,
-    pub last_quantity: Option<String>,
-    pub kcal: Option<String>,
-    pub dominant: Option<Macro>,
 }
 
 fn item_key(item: &LogItem) -> Option<String> {
@@ -735,58 +700,5 @@ impl Model {
             meal_id,
             chips,
         })
-    }
-}
-
-pub fn result_view(ctx: &Ctx, item: &SearchItem) -> ResultView {
-    let per_100g = |s: &Summary| {
-        s.energy_kcal
-            .as_deref()
-            .map(|k| ctx.tf("SearchKcalPer100g", &[&amount::trimmed_text(k, 0)]))
-    };
-    let used = |last: &Option<LastUsed>| last.as_ref().map(|l| l.quantity.display());
-    match item {
-        SearchItem::Product { product, last_used } => ResultView {
-            id: product.id.clone(),
-            is_meal: false,
-            name: product.name.clone(),
-            detail: dot_separated([
-                product.brand.clone(),
-                non_blank(&product.categories.join(", ")),
-                used(last_used),
-            ]),
-            brand: product.brand.as_deref().and_then(non_blank),
-            categories: non_blank(&product.categories.join(", ")),
-            tags: product.categories.clone(),
-            barcode: product.barcode.clone(),
-            ingredients: None,
-            last_quantity: used(last_used),
-            kcal: per_100g(&product.nutrition_summary.per_100g),
-            dominant: Totals::of_summary(&product.nutrition_summary.per_100g).dominant(),
-        },
-        SearchItem::Meal { meal, last_used } => ResultView {
-            id: meal.id.clone(),
-            is_meal: true,
-            name: meal.name.clone(),
-            detail: dot_separated([
-                Some(ctx.tf("MealComponentsCount", &[&meal.component_count.to_string()])),
-                used(last_used),
-            ]),
-            brand: None,
-            categories: None,
-            tags: Vec::new(),
-            barcode: None,
-            ingredients: Some(ctx.tf("MealComponentsCount", &[&meal.component_count.to_string()])),
-            last_quantity: used(last_used),
-            kcal: meal
-                .nutrition_summary
-                .as_ref()
-                .and_then(|s| s.energy_kcal.as_deref())
-                .map(|k| ctx.tf("DiaryKcal", &[&amount::trimmed_text(k, 0)])),
-            dominant: meal
-                .nutrition_summary
-                .as_ref()
-                .and_then(|s| Totals::of_summary(s).dominant()),
-        },
     }
 }

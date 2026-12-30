@@ -1,8 +1,5 @@
-use super::{
-    chat_attachments::{self as attachments, Attachments, Barcode},
-    chat_editor::{self as editor, Editor, Outcome},
-    log_form::NutrientView,
-};
+pub mod attachments;
+pub mod editor;
 use crate::{
     amount,
     api::{Api, ApiError, Cmd, Reply},
@@ -12,8 +9,11 @@ use crate::{
     date::LocalDate,
     model::{Created, FoodLog, ItemRef, MealSlot, NewAdHocLog, NewLog},
     nutrition::{self, Nutrient, Totals},
+    nutrition_view::{NutrientView, fixed_display},
     text::{non_blank, unique_by},
 };
+use attachments::{Attachments, Barcode};
+use editor::{Editor, Outcome};
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
@@ -989,7 +989,7 @@ impl Model {
                     label: nutrition::label(ctx.lang, &n.code),
                     amount: format!("{} {}", shown(&n.amount), n.unit),
                     value: n.amount.clone(),
-                    display_value: crate::page::log_form::fixed_display(&n.amount),
+                    display_value: fixed_display(&n.amount),
                     unit: n.unit.clone(),
                 })
                 .collect::<Vec<_>>()

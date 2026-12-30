@@ -1,11 +1,12 @@
-use super::log_form::*;
 use crate::{
     api::{ApiError, Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status},
     date::LocalDate,
+    form::{FormEvent, FormView, LogForm, food_nutrients, history, last_used, quick_amounts},
     model::*,
     nutrition::{self, Macro, Quantity, Totals},
+    nutrition_view::{NutritionView, nutrition_view},
     route::Route,
     text::non_blank,
 };

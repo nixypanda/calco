@@ -6,7 +6,7 @@ use calco_core::{
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
     nutrition::{Macro, Nutrient, Quantity, Totals, macro_percents, rescale},
-    page::log_form::nutrition_view,
+    nutrition_view::nutrition_view,
     route::Route,
 };
 use proptest::prelude::*;

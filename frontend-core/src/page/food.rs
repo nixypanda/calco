@@ -1,11 +1,16 @@
-use super::log_form::*;
 use crate::{
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status},
     date::LocalDate,
+    food_view::{ServingView, serving_views},
+    form::{
+        FormEvent, FormView, LogForm, default_portion, food_nutrients, history, last_used,
+        quick_amounts,
+    },
     model::*,
     nutrition::{Macro, Quantity, Totals},
+    nutrition_view::{NutritionView, nutrition_view},
     route::Route,
     store::per_100g,
 };
@@ -52,22 +57,6 @@ pub struct FoodView {
     pub nutrition: Option<NutritionView>,
 }
 pub type View = FoodView;
-
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct ServingView {
-    pub unit: String,
-    pub grams: String,
-}
-
-pub fn serving_views(food: Option<&Product>) -> Vec<ServingView> {
-    food.iter()
-        .flat_map(|f| &f.servings)
-        .map(|s| ServingView {
-            unit: s.unit.clone(),
-            grams: s.grams_per_unit.clone(),
-        })
-        .collect()
-}
 
 impl Model {
     pub fn new(

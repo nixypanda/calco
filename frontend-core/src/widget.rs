@@ -2,8 +2,7 @@
 use crate::{
     api::Cmd,
     ctx::{Ctx, Session, ShellOp, shell},
-    nutrition::Totals,
-    page::diary::row_totals,
+    nutrition::{Totals, row_totals},
     store::CALENDAR_CHUNK,
 };
 use crux_core::Command;

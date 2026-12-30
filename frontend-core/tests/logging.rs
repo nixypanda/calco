@@ -1,13 +1,12 @@
 mod support;
 use calco_core::{
     app::PageEvent,
+    form::{FormEvent, FormView},
     model::MealSlot,
     nutrition::Quantity,
-    page::{
-        food, log_entry,
-        log_form::{FormEvent, NutritionCompositionView, NutritionView},
-        search::*,
-    },
+    nutrition_view::{NutritionCompositionView, NutritionView},
+    page::{food, log_entry, search::*},
+    scanner::ScannerEvent,
 };
 use serde_json::{Value, json};
 use support::*;
@@ -23,7 +22,7 @@ fn on_food(shell: &mut Shell, event: FormEvent) {
     shell.page(PageEvent::Food(food::Event::Form(event)));
 }
 
-fn form(shell: &Shell) -> calco_core::page::log_form::FormView {
+fn form(shell: &Shell) -> FormView {
     shown!(shell, Food).form.expect("a form")
 }
 

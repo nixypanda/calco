@@ -1,14 +1,12 @@
 //! Edits one row of the assistant's card.
-use super::{
-    chat_attachments::{digits, is_barcode},
-    log_form::{Choice, slot_choices},
-};
 use crate::{
     amount,
     chat::{CardFood, CardItem, CardLog, Draft, DraftNutrient, unit_of},
     ctx::Ctx,
+    form::{Choice, slot_choices},
     model::{MealSlot, Serving},
     nutrition::{self, CORE, Nutrient},
+    scanner::{digits, is_barcode},
     text::{categories, non_blank, unique_by},
 };
 use facet::Facet;

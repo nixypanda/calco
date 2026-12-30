@@ -6,7 +6,7 @@ use crate::{
     date::{LocalDate, Month},
     level::{self, CalorieStatus, Level, Pose},
     model::*,
-    nutrition::{Macro, Nutrient, Totals},
+    nutrition::{Macro, Nutrient, Totals, row_totals},
     route::Route,
 };
 use facet::Facet;
@@ -196,10 +196,6 @@ pub struct DiaryRowView {
     pub can_copy: bool,
 }
 pub type RowView = DiaryRowView;
-
-pub fn row_totals(logs: &[&FoodLog]) -> Totals {
-    Totals::of(logs.iter().map(|l| l.nutrients.as_slice()))
-}
 
 fn again(log: &FoodLog, date: LocalDate, slot: Option<MealSlot>) -> Option<NewLog> {
     Some(NewLog {

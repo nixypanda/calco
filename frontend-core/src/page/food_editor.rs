@@ -1,11 +1,11 @@
 //! Creating and editing a custom food, and logging a food by hand.
-use super::log_form::{Choice, UnitView, amount_error, slot_choices, unit_choices};
 use crate::{
     amount::{self, AmountError, MAX_NUTRIENT, MAX_QUANTITY},
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Problem, Status, after},
     date::LocalDate,
+    form::{Choice, UnitView, amount_error, slot_choices, unit_choices},
     model::*,
     nutrition::{self, CORE, Nutrient, Quantity},
     query::DEBOUNCE_MS,

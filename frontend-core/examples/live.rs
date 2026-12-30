@@ -4,11 +4,12 @@ use calco_core::{
     CalCo, Effect, Event, Model,
     app::{PageEvent, PageView, Start},
     ctx::Clock,
+    form::FormEvent,
     i18n::Language,
     model::{KeyScope, MealSlot},
     page::{
-        diary, food, food_editor, goals, library, log_entry, log_form::FormEvent, meal,
-        meal_editor, search, settings, users,
+        diary, food, food_editor, goals, library, log_entry, meal, meal_editor, search, settings,
+        users,
     },
 };
 use crux_core::App;
