@@ -17,14 +17,16 @@ is open.
 -}
 
 import Action exposing (Action(..))
+import Core.BlankPage as BlankPage exposing (BlankPage)
 import Core.Event as Event exposing (Event)
 import Core.LibraryKind as LibraryKind
 import Core.PageEvent as PageEvent exposing (PageEvent)
 import Core.PageView as PageView
+import Core.PaneRole as PaneRole exposing (PaneRole)
 import Core.PaneView exposing (PaneView)
 import Core.Status as Status exposing (Status)
 import Core.ViewModel exposing (ViewModel)
-import Data.Route as Route exposing (Route(..))
+import Data.Route as Route
 import Element exposing (Element)
 import I18n
 import Json.Decode as Decode
@@ -226,7 +228,7 @@ view env viewer panes model =
         (List.map
             (\pane ->
                 ( String.fromInt pane.id
-                , paneRole panes pane
+                , workspaceRole pane.role
                 , paneView env viewer model panes pane
                 )
             )
@@ -264,47 +266,14 @@ bootShell env =
         ]
 
 
-paneRole : List PaneView -> PaneView -> Workspace.PaneRole
-paneRole panes pane =
-    let
-        isDetail : Bool
-        isDetail =
-            if List.length panes > 1 then
-                List.head panes /= Just pane
+workspaceRole : PaneRole -> Workspace.PaneRole
+workspaceRole role =
+    case role of
+        PaneRole.Main ->
+            Workspace.MainPane
 
-            else
-                case pane.page of
-                    PageView.Food _ ->
-                        True
-
-                    PageView.LogEntry _ ->
-                        True
-
-                    PageView.Meal _ ->
-                        True
-
-                    PageView.CustomFood _ ->
-                        True
-
-                    PageView.Details _ ->
-                        True
-
-                    PageView.Search _ ->
-                        case Route.fromPath pane.path of
-                            FoodSearch (Just _) _ ->
-                                True
-
-                            _ ->
-                                False
-
-                    _ ->
-                        False
-    in
-    if isDetail then
-        Workspace.DetailPane
-
-    else
-        Workspace.MainPane
+        PaneRole.Detail ->
+            Workspace.DetailPane
 
 
 paneView : Env -> { isAdmin : Bool } -> Model -> List PaneView -> PaneView -> Element Msg
@@ -327,8 +296,8 @@ paneView env viewer model panes pane =
                     )
     in
     case pane.page of
-        PageView.Blank ->
-            blankView env viewer model pane
+        PageView.Blank blank ->
+            blankView env viewer model pane blank
 
         PageView.Search page ->
             on PageEvent.Search (Page.Food.Search.view env menu page)
@@ -353,14 +322,13 @@ paneView env viewer model panes pane =
             on PageEvent.CustomFood (Page.CustomFood.Show.view env page)
 
         PageView.FoodEditor page ->
-            on PageEvent.FoodEditor
-                (Page.FoodEditor.view env menu (Route.fromPath pane.path) page)
+            on PageEvent.FoodEditor (Page.FoodEditor.view env menu page)
 
         PageView.Meal page ->
             on PageEvent.Meal (Page.Meal.Show.view env menu page)
 
         PageView.MealEditor page ->
-            on PageEvent.MealEditor (Page.Meal.Editor.view env menu (Route.fromPath pane.path) page)
+            on PageEvent.MealEditor (Page.Meal.Editor.view env menu page)
 
         PageView.Diary page ->
             on PageEvent.Diary (Page.Diary.Day.contentView env page)
@@ -417,16 +385,16 @@ diaryDate =
 
 {-| Pages with nothing for the core to decide.
 -}
-blankView : Env -> { isAdmin : Bool } -> Model -> PaneView -> Element Msg
-blankView env viewer model pane =
-    case Route.fromPath pane.path of
-        Library ->
+blankView : Env -> { isAdmin : Bool } -> Model -> PaneView -> BlankPage -> Element Msg
+blankView env viewer model pane blank =
+    case blank of
+        BlankPage.Library ->
             Element.map (GotAction pane.id) (Page.Library.view env)
 
-        Settings ->
+        BlankPage.Settings ->
             Element.map GotSettingsMsg (Landing.view env viewer model.settings)
 
-        _ ->
+        BlankPage.NotFound ->
             Element.map (GotAction pane.id) (Page.NotFound.view env)
 
 

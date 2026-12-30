@@ -44,17 +44,24 @@ struct SettingsTab: View {
         .background(FamilyPalette.paper)
     }
 
-    private func isOpen(_ path: String) -> Bool {
-        panes.last?.path.hasPrefix(path) == true
+    private func isOpen(_ target: SettingsTarget) -> Bool {
+        guard let page = panes.last?.page else { return false }
+        switch (target, page) {
+        case (.goals, .goals(_)), (.mealSlots, .mealSlots(_)),
+             (.apiKeys, .apiKeys(_)), (.apiKeys, .newApiKey(_)):
+            return true
+        default:
+            return false
+        }
     }
 
     /// Beside its detail the list replaces the open page, but never one with unsaved changes.
-    private func open(_ path: String) {
-        guard !isOpen(path), !panes.contains(where: \.dirty) else { return }
+    private func open(_ target: SettingsTarget) {
+        guard !isOpen(target), !panes.contains(where: \.dirty) else { return }
         if panes.count > 1, let root = panes.first {
             core.send(.back(root.id))
         }
-        core.send(.navigated(path))
+        core.send(.openSettings(target))
     }
 
     private func list(isSidebar: Bool) -> some View {
@@ -66,28 +73,28 @@ struct SettingsTab: View {
             Section(String(localized: "tab.diary")) {
                 row(String(localized: "settings.goals.title"), icon: "target",
                     identifier: "settings.row.goals",
-                    isSelected: isSidebar && isOpen("/settings/goals"),
+                    isSelected: isSidebar && isOpen(.goals),
                     onSidebar: isSidebar,
                     showsChevron: !isSidebar)
                 {
-                    open("/settings/goals")
+                    open(.goals)
                 }
                 row(String(localized: "settings.slots.title"), icon: "list.bullet",
                     identifier: "settings.row.slots",
-                    isSelected: isSidebar && isOpen("/settings/diary"),
+                    isSelected: isSidebar && isOpen(.mealSlots),
                     onSidebar: isSidebar,
                     showsChevron: !isSidebar)
                 {
-                    open("/settings/diary")
+                    open(.mealSlots)
                 }
             }
             .listRowBackground(FamilyPalette.card)
             Section {
                 row(String(localized: "apiKeys.title"), icon: "key",
                     identifier: "settings.apiKeys.entry",
-                    isSelected: isSidebar && isOpen("/settings/api-keys"),
+                    isSelected: isSidebar && isOpen(.apiKeys),
                     onSidebar: isSidebar,
-                    showsChevron: !isSidebar) { open("/settings/api-keys") }
+                    showsChevron: !isSidebar) { open(.apiKeys) }
                 if let server = LoginServer.current {
                     LabeledContent(String(localized: "settings.server.connected"),
                                    value: server.absoluteString)

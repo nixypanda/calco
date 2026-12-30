@@ -54,8 +54,8 @@ struct DiaryTab: View {
     }
 
     private func logID(_ pane: PaneView) -> String? {
-        guard case .logEntry = pane.page else { return nil }
-        return pane.path.split(separator: "?").first?.split(separator: "/").last.map(String.init)
+        guard case let .logEntry(view) = pane.page else { return nil }
+        return view.id
     }
 
     /// Beside the day there is one place for what it opens, and unsaved changes keep it.
@@ -74,12 +74,12 @@ struct DiaryTab: View {
         core.send(pane.id, .diary(event))
     }
 
-    private func openSettings(_ path: String) {
+    private func openSettings(_ target: SettingsTarget) {
         core.select(.settings)
         let panes = core.stacks[.settings] ?? []
         guard !panes.contains(where: \.dirty), let root = panes.first else { return }
         core.send(.back(root.id))
-        core.send(.navigated(path))
+        core.send(.openSettings(target))
     }
 
     private func searchButton(_ pane: PaneView) -> some View {

@@ -131,6 +131,34 @@ fn servings_need_different_units_a_weight_and_a_portion_that_uses_one_of_them() 
 }
 
 #[test]
+fn food_editor_view_mode_names_create_edit_and_log() {
+    let create = Shell::open("/foods/custom/new");
+    assert_eq!(
+        shown!(create, FoodEditor).mode,
+        food_editor::FoodEditorMode::Create
+    );
+    let edit = editing(food("oats"));
+    assert_eq!(
+        shown!(edit, FoodEditor).mode,
+        food_editor::FoodEditorMode::Edit { id: "oats".into() }
+    );
+    let log = Shell::open("/logs/new/ad-hoc?date=2026-03-09&meal_slot=dinner");
+    let view = shown!(log, FoodEditor);
+    assert_eq!(view.mode, food_editor::FoodEditorMode::Log);
+    let fields = view.log.expect("log fields");
+    assert_eq!(
+        (
+            fields.date.as_str(),
+            fields.slot,
+            fields.amount.as_str(),
+            fields.unit.as_str(),
+            fields.keep_food,
+        ),
+        ("2026-03-09", Some(MealSlot::Dinner), "1", "serving", false)
+    );
+}
+
+#[test]
 fn removing_the_serving_a_portion_uses_clears_the_portion() {
     let mut shell = Shell::open("/foods/custom/new");
     edit(&mut shell, Event::AddServing);
@@ -324,6 +352,17 @@ fn the_library_filters_deletes_and_keeps_rows_it_could_not_delete() {
 }
 
 #[test]
+fn custom_food_and_meal_views_carry_their_entity_ids() {
+    let food_shell = Shell::open_with("/foods/custom/oats", |s| {
+        s.serve("GET /api/foods/oats", food("oats"));
+        s.serve("GET /api/foods/custom", json!({ "items": [] }));
+    });
+    assert_eq!(shown!(food_shell, CustomFood).id, "oats");
+    let meal_shell = Shell::open_with("/meals/m1", meals);
+    assert_eq!(shown!(meal_shell, Meal).id, "m1");
+}
+
+#[test]
 fn only_a_secure_source_page_is_linked() {
     let link = |url: &str| {
         let shell = Shell::open_with("/foods/custom/oats", |s| {
@@ -464,6 +503,14 @@ fn a_meal_quick_adds_its_whole_portion_and_a_deletion_waits_for_it() {
 
 fn on_meal(shell: &mut Shell, event: meal_editor::Event) {
     shell.page(PageEvent::MealEditor(event));
+}
+
+#[test]
+fn meal_editor_view_id_names_new_and_existing_meals() {
+    let new = Shell::open("/meals/new");
+    assert_eq!(shown!(new, MealEditor).id, None);
+    let edit = Shell::open_with("/meals/m1/edit", meals);
+    assert_eq!(shown!(edit, MealEditor).id.as_deref(), Some("m1"));
 }
 
 #[test]

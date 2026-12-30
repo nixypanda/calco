@@ -19,7 +19,10 @@ pub enum Route {
     },
     Calendar(Option<Month>),
     Details(Option<LocalDate>),
-    Goals(Option<LocalDate>),
+    Goals {
+        date: Option<LocalDate>,
+        calendar: Option<Month>,
+    },
     DiarySettings,
     Library,
     Settings,
@@ -97,7 +100,10 @@ impl Route {
             },
             ["calendar"] => Self::Calendar(month("month")),
             ["details"] => Self::Details(date()),
-            ["settings", "goals"] => Self::Goals(date()),
+            ["settings", "goals"] => Self::Goals {
+                date: date(),
+                calendar: month("calendar_month"),
+            },
             ["settings", "diary"] => Self::DiarySettings,
             ["library"] => Self::Library,
             ["settings"] => Self::Settings,
@@ -160,7 +166,13 @@ impl Route {
                 with_query("/calendar", [("month", month.map(|m| m.to_string()))])
             }
             Self::Details(date) => with_query("/details", [day(date)]),
-            Self::Goals(date) => with_query("/settings/goals", [day(date)]),
+            Self::Goals { date, calendar } => with_query(
+                "/settings/goals",
+                [
+                    day(date),
+                    ("calendar_month", calendar.map(|m| m.to_string())),
+                ],
+            ),
             Self::DiarySettings => "/settings/diary".into(),
             Self::Library => "/library".into(),
             Self::Settings => "/settings".into(),
@@ -286,7 +298,7 @@ impl Route {
             Self::AdminEditUser(_) => "TitleEditUser",
             Self::Calendar(_) => "TitleCalendar",
             Self::Details(_) => "TitleNutritionDetails",
-            Self::Goals(_) => "TitleGoals",
+            Self::Goals { .. } => "TitleGoals",
             Self::DiarySettings => "TitleDiarySettings",
             Self::Library => "TitleLibrary",
             Self::Settings => "TitleSettings",

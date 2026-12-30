@@ -28,10 +28,10 @@ import View.QuantityInput as QuantityInput
 import View.Search as SearchView
 
 
-view : Env -> Maybe String -> Route -> MealEditorView -> Element (Action MealEditorEvent)
-view env menu route page =
+view : Env -> Maybe String -> MealEditorView -> Element (Action MealEditorEvent)
+view env menu page =
     UiPage.pageContainer
-        (headerView env route page
+        (headerView env page
             :: (case page.status of
                     Status.Loading ->
                         [ Skeleton.busy
@@ -48,29 +48,30 @@ view env menu route page =
         )
 
 
-headerView : Env -> Route -> MealEditorView -> Element (Action event)
-headerView env route page =
+headerView : Env -> MealEditorView -> Element (Action event)
+headerView env page =
     UiPage.titledHeader env
-        { back = Just { title = I18n.t env.language TidNavBack, onPress = Open (backRoute route) }
+        { back = Just { title = I18n.t env.language TidNavBack, onPress = Open (backRoute page) }
         , title =
             I18n.t env.language
-                (if page.isNew then
-                    TidTitleCreateMeal
+                (case page.id of
+                    Nothing ->
+                        TidTitleCreateMeal
 
-                 else
-                    TidTitleEditMeal
+                    Just _ ->
+                        TidTitleEditMeal
                 )
         , actions = []
         }
 
 
-backRoute : Route -> Route
-backRoute route =
-    case route of
-        Route.MealEdit id ->
+backRoute : MealEditorView -> Route
+backRoute page =
+    case page.id of
+        Just id ->
             Route.MealShow id
 
-        _ ->
+        Nothing ->
             Route.MealList
 
 
@@ -79,22 +80,23 @@ formView env menu page =
     [ Feedback.maybeErrorBanner env.theme page.error
     , fieldsView env menu page
     ]
-        ++ (if page.isNew then
-                [ Button.textButton env.device
-                    env.theme
-                    (submitButton env page { label = TidTitleCreateMeal })
-                ]
+        ++ (case page.id of
+                Nothing ->
+                    [ Button.textButton env.device
+                        env.theme
+                        (submitButton env page { label = TidTitleCreateMeal })
+                    ]
 
-            else
-                [ Element.column
-                    [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-                    [ Nutrients.preview env page ]
-                , EditConflict.reloadButton env page.conflict (Send MealEditorEvent.Reload)
-                , Button.textButtonWithAttributes env.device
-                    env.theme
-                    [ UiCommon.testId "action-primary" ]
-                    (submitButton env page { label = TidMealUpdate })
-                ]
+                Just _ ->
+                    [ Element.column
+                        [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+                        [ Nutrients.preview env page ]
+                    , EditConflict.reloadButton env page.conflict (Send MealEditorEvent.Reload)
+                    , Button.textButtonWithAttributes env.device
+                        env.theme
+                        [ UiCommon.testId "action-primary" ]
+                        (submitButton env page { label = TidMealUpdate })
+                    ]
            )
 
 

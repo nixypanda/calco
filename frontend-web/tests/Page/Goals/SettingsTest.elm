@@ -59,6 +59,18 @@ tests =
                                 )
                     }
                     |> expectDisabled
+        , test "Back returns to the core's diary context" <|
+            \_ ->
+                let
+                    backPath : String
+                    backPath =
+                        "/home?date=2026-03-09&calendar_month=2026-03"
+                in
+                Settings.view env { baseGoals | backPath = backPath }
+                    |> Element.layout []
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "page-back") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "href" backPath) ]
         ]
 
 
@@ -75,6 +87,7 @@ baseGoals =
     , macroPercents = { protein = 20, carbs = 53, fat = 27 }
     , canSave = False
     , overspent = False
+    , backPath = "/home"
     , error = Nothing
     , busy = False
     }

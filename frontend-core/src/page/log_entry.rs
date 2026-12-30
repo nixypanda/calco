@@ -48,6 +48,7 @@ pub type Event = LogEntryEvent;
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LogEntryView {
     pub status: Status,
+    pub id: String,
     pub name: String,
     pub detail: String,
     pub brand: Option<String>,
@@ -237,6 +238,7 @@ impl Model {
                     _ => Status::Loading,
                 },
             },
+            id: self.id.clone(),
             name: log.map(|l| l.item.name().to_owned()).unwrap_or_default(),
             detail: log
                 .map(|l| {

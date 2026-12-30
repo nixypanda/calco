@@ -245,6 +245,15 @@ fn edit(shell: &mut Shell, event: FormEvent) {
 }
 
 #[test]
+fn a_log_entry_view_carries_its_log_id() {
+    let shell = Shell::open_with("/logs/log-7", |s| {
+        s.serve("GET /api/logs/log-7", log("log-7", "lunch", "200", "5"));
+        s.serve("GET /api/foods/oats", food("oats"));
+    });
+    assert_eq!(shown!(shell, LogEntry).id, "log-7");
+}
+
+#[test]
 fn editing_only_the_notes_keeps_the_exact_amount_and_version() {
     let exact = with(
         log("a", "lunch", "200", "5"),

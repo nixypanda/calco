@@ -76,7 +76,7 @@ struct DiaryDay: View {
     let isCovered: Bool
     /// The row open beside the day in the two-pane layout, if any.
     let selectedLogID: String?
-    let onOpenSettings: (String) -> Void
+    let onOpenSettings: (SettingsTarget) -> Void
     /// `nil` beside a pane that already shows nutrition.
     let onOpenNutrition: (() -> Void)?
     let send: @MainActor (DiaryEvent) -> Void
@@ -143,13 +143,13 @@ struct DiaryDay: View {
                     }
                     Menu {
                         Button {
-                            onOpenSettings("/settings/goals")
+                            onOpenSettings(.goals)
                         } label: {
                             Label(String(localized: "diary.editGoals"), systemImage: "target")
                         }
                         .accessibilityIdentifier("diary.editGoals")
                         Button {
-                            onOpenSettings("/settings/diary")
+                            onOpenSettings(.mealSlots)
                         } label: {
                             Label(String(localized: "diary.manageSlots"), systemImage: "list.bullet")
                         }

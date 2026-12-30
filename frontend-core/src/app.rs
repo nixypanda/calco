@@ -58,6 +58,8 @@ pub enum Event {
     Navigated(String),
     /// A native tab was chosen, named by its root's path.
     Select(String),
+    /// Opens one of the settings pages chosen by a typed target, not a path.
+    OpenSettings(SettingsTarget),
     /// The user went back to this pane.
     Back(u32),
     /// Leaves a server that can't be reached for the sign-in page.
@@ -118,6 +120,42 @@ pub struct TabView {
     pub path: String,
 }
 
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum PaneRole {
+    Main,
+    Detail,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BlankPage {
+    Library,
+    Settings,
+    NotFound,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum SettingsTarget {
+    Goals,
+    MealSlots,
+    ApiKeys,
+}
+
+impl SettingsTarget {
+    pub fn route(self) -> Route {
+        match self {
+            Self::Goals => Route::Goals {
+                date: None,
+                calendar: None,
+            },
+            Self::MealSlots => Route::DiarySettings,
+            Self::ApiKeys => Route::ApiKeys,
+        }
+    }
+}
+
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PaneView {
     pub id: u32,
@@ -125,13 +163,14 @@ pub struct PaneView {
     pub title: String,
     /// Leaving loses something the user typed.
     pub dirty: bool,
+    pub role: PaneRole,
     pub page: PageView,
 }
 
 macro_rules! pages {
     ($($name:ident: $model:ty, $event:ty, $view:ty;)+) => {
         enum Page {
-            Blank,
+            Blank(BlankPage),
             $($name($model),)+
         }
 
@@ -145,7 +184,7 @@ macro_rules! pages {
         #[repr(C)]
         #[allow(clippy::large_enum_variant)]
         pub enum PageView {
-            Blank,
+            Blank(BlankPage),
             $($name($view),)+
         }
     };
@@ -191,7 +230,9 @@ impl Page {
             }
             Route::Calendar(month) => Self::Calendar(calendar::Model::new(month, today)),
             Route::Details(date) => Self::Details(details::Model::new(past(date))),
-            Route::Goals(date) => Self::Goals(goals::Model::new(past(date))),
+            Route::Goals { date, calendar } => {
+                Self::Goals(goals::Model::new(date, calendar, today))
+            }
             Route::DiarySettings => Self::MealSlots(Default::default()),
             Route::ApiKeys => Self::ApiKeys(Default::default()),
             Route::ApiKeyCreate => Self::NewApiKey(Default::default()),
@@ -228,7 +269,9 @@ impl Page {
             Route::MealCreate => Self::MealEditor(meal_editor::Model::new(None)),
             Route::MealEdit(id) => Self::MealEditor(meal_editor::Model::new(Some(id))),
             Route::Meal { id, date, slot } => Self::Meal(meal::Model::new(id, date, slot)),
-            Route::Root | Route::Library | Route::Settings | Route::NotFound => Self::Blank,
+            Route::Library => Self::Blank(BlankPage::Library),
+            Route::Settings => Self::Blank(BlankPage::Settings),
+            Route::Root | Route::NotFound => Self::Blank(BlankPage::NotFound),
         }
     }
 
@@ -245,6 +288,9 @@ impl Page {
             }
             (page @ Self::Calendar(_), Route::Calendar(month)) => {
                 *page = Self::Calendar(calendar::Model::new(*month, today))
+            }
+            (Self::Goals(page), Route::Goals { date, calendar }) => {
+                page.retarget(*date, *calendar, today);
             }
             _ => return false,
         }
@@ -273,7 +319,7 @@ impl Page {
 
     fn sync(&mut self, ctx: &mut Ctx) -> Cmd<PageEvent> {
         match self {
-            Self::Blank | Self::SignIn(_) | Self::CreateUser(_) | Self::NewApiKey(_) => {}
+            Self::Blank(_) | Self::SignIn(_) | Self::CreateUser(_) | Self::NewApiKey(_) => {}
             Self::Users(()) => ctx.need_users(()),
             Self::EditUser(page) => page.sync(ctx),
             Self::Calendar(page) => return page.sync(ctx).map_event(PageEvent::Calendar),
@@ -317,7 +363,7 @@ impl Page {
         macro_rules! route {
             ($($name:ident),+) => {
                 match self {
-                    Self::Blank => PageView::Blank,
+                    Self::Blank(page) => PageView::Blank(*page),
                     Self::Users(()) => PageView::Users(users::view_users(ctx)),
                     Self::CreateUser(page) => PageView::CreateUser(page.view()),
                     $(Self::$name(page) => PageView::$name(page.view(ctx)),)+
@@ -551,6 +597,32 @@ impl Model {
         (last.route.is_detail() && first.route.stays_beside()).then_some(0)
     }
 
+    fn pane_role(&self, index: usize, side: Option<usize>) -> PaneRole {
+        if let Some(side) = side {
+            return if index == side {
+                PaneRole::Main
+            } else {
+                PaneRole::Detail
+            };
+        }
+        let detail = self.panes.get(index).is_some_and(|pane| {
+            matches!(
+                pane.route,
+                Route::Food { .. }
+                    | Route::LogEntry { .. }
+                    | Route::Meal { .. }
+                    | Route::CustomFood(_)
+                    | Route::Details(_)
+                    | Route::Search { date: Some(_), .. }
+            )
+        });
+        if detail {
+            PaneRole::Detail
+        } else {
+            PaneRole::Main
+        }
+    }
+
     /// Loads what the pages on screen lack. Pages underneath catch up when they return.
     fn sync(&mut self) -> Cmd<Event> {
         let side = self.side();
@@ -610,7 +682,11 @@ impl App for CalCo {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         if let (
             Some(ctx),
-            Event::Select(_) | Event::Back(_) | Event::Navigated(_) | Event::Page { .. },
+            Event::Select(_)
+            | Event::OpenSettings(_)
+            | Event::Back(_)
+            | Event::Navigated(_)
+            | Event::Page { .. },
         ) = (&mut model.ctx, &event)
         {
             ctx.notice = None;
@@ -644,6 +720,7 @@ impl App for CalCo {
                 Command::done()
             }
             Event::Select(path) => model.select(Route::parse(&path)),
+            Event::OpenSettings(target) => model.resolve(target.route(), false),
             Event::Back(pane) => model.back(pane),
             Event::ChangeServer => {
                 model.start_error = None;
@@ -791,6 +868,7 @@ impl App for CalCo {
                 .as_ref()
                 .map_or_else(|| l.identity.username.clone(), |p| p.display_name.clone())
         };
+        let side = model.side();
         ViewModel {
             loading: model.panes.is_empty() && model.start_error.is_none(),
             start_error: model.start_error.as_ref().map(|e| ctx.problem(e)),
@@ -808,15 +886,17 @@ impl App for CalCo {
             panes: model
                 .panes
                 .iter()
-                .map(|p| PaneView {
+                .enumerate()
+                .map(|(index, p)| PaneView {
                     id: p.id,
                     path: p.route.path(),
                     title: ctx.t(p.route.title_key()),
                     dirty: p.page.is_dirty(),
+                    role: model.pane_role(index, side),
                     page: p.page.view(ctx),
                 })
                 .collect(),
-            side: model.side().map(|i| model.panes[i].id),
+            side: side.map(|i| model.panes[i].id),
         }
     }
 }

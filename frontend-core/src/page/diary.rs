@@ -334,7 +334,10 @@ impl Model {
             }
             Event::OpenCalendar => ctx.go(Route::Calendar(Some(self.date.month()))),
             Event::OpenDetails => ctx.go(Route::Details(Some(self.date))),
-            Event::OpenGoals => ctx.go(Route::Goals(Some(self.date))),
+            Event::OpenGoals => ctx.go(Route::Goals {
+                date: Some(self.date),
+                calendar: self.calendar,
+            }),
             Event::OpenMealSlots => ctx.go(Route::DiarySettings),
             Event::ToggleMacroMode => self.percent = !self.percent,
             Event::AddFood(slot) => ctx.go(Route::Search {

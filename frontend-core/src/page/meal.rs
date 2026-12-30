@@ -66,6 +66,7 @@ pub type Event = MealEvent;
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MealView {
     pub status: Status,
+    pub id: String,
     pub name: String,
     pub notes: Option<String>,
     pub total: Option<String>,
@@ -322,6 +323,7 @@ impl Model {
             .collect();
         View {
             status,
+            id: self.id.clone(),
             name: meal.map(|m| m.name.clone()).unwrap_or_default(),
             notes: meal.and_then(|m| m.notes.clone()),
             total: meal

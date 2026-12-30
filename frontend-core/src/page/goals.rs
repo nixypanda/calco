@@ -3,7 +3,7 @@ use crate::{
     api::{Cmd, Reply},
     cache::Load,
     ctx::{Ctx, Status},
-    date::LocalDate,
+    date::{LocalDate, Month},
     model::*,
     nutrition::{self, CARBS_KCAL, FAT_KCAL, PROTEIN_KCAL},
     route::Route,
@@ -26,6 +26,9 @@ pub type Field = GoalField;
 #[derive(Debug)]
 pub struct Model {
     date: LocalDate,
+    /// The diary date the user came from, for Back and native save returns.
+    context_date: Option<LocalDate>,
+    calendar: Option<Month>,
     fields: [String; 3],
     edited: bool,
     busy: bool,
@@ -67,6 +70,8 @@ pub struct GoalsView {
     pub can_save: bool,
     /// Protein and fat already use more than the calories.
     pub overspent: bool,
+    /// Where the Back control returns to, from the diary context in the route.
+    pub back_path: String,
     pub error: Option<String>,
     pub busy: bool,
 }
@@ -83,13 +88,30 @@ fn limit_fraction(raw: String) -> String {
 }
 
 impl Model {
-    pub fn new(date: LocalDate) -> Self {
+    pub fn new(context_date: Option<LocalDate>, calendar: Option<Month>, today: LocalDate) -> Self {
         Self {
-            date,
+            date: context_date.unwrap_or(today).min(today),
+            context_date,
+            calendar,
             fields: Default::default(),
             edited: false,
             busy: false,
             error: None,
+        }
+    }
+
+    pub fn retarget(
+        &mut self,
+        context_date: Option<LocalDate>,
+        calendar: Option<Month>,
+        today: LocalDate,
+    ) {
+        let date = context_date.unwrap_or(today).min(today);
+        if date != self.date {
+            *self = Self::new(context_date, calendar, today);
+        } else {
+            self.context_date = context_date;
+            self.calendar = calendar;
         }
     }
 
@@ -144,7 +166,7 @@ impl Model {
                     ctx.notice = Some(ctx.t("DiarySettingsSaved"));
                     ctx.replace(Route::Diary {
                         date: Some(self.date),
-                        calendar: None,
+                        calendar: self.calendar,
                     });
                 }
             }
@@ -253,6 +275,11 @@ impl Model {
                 }),
             shares: shares.unwrap_or_default(),
             overspent: overspent.is_some(),
+            back_path: Route::Diary {
+                date: self.context_date,
+                calendar: self.calendar,
+            }
+            .path(),
             error: overspent.or_else(|| self.error.clone()),
             busy: self.busy,
         }

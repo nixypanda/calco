@@ -78,9 +78,19 @@ struct LibraryTab: View {
     }
 
     private func itemID(_ pane: PaneView) -> String? {
-        let parts = pane.path.split(separator: "?")[0].split(separator: "/")
-        let index = segment == .meals ? 1 : 2
-        return parts.count > index ? String(parts[index]) : nil
+        switch pane.page {
+        case let .meal(view):
+            return view.id
+        case let .mealEditor(view):
+            return view.id
+        case let .customFood(view):
+            return view.id
+        case let .foodEditor(view):
+            guard case let .edit(id) = view.mode else { return nil }
+            return id
+        default:
+            return nil
+        }
     }
 
     /// Beside its detail the list replaces the open page, and asks first if that loses changes.

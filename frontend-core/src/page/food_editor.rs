@@ -151,8 +151,17 @@ pub enum FoodEditorEvent {
 pub type Event = FoodEditorEvent;
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub enum FoodEditorMode {
+    Create,
+    Edit { id: String },
+    Log,
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct FoodEditorView {
     pub status: Status,
+    pub mode: FoodEditorMode,
     pub name: String,
     pub brand: String,
     pub categories: Vec<String>,
@@ -847,6 +856,11 @@ impl Model {
         .map(|(code, label)| Choice { code, label });
         View {
             status,
+            mode: match &self.mode {
+                Mode::Create => FoodEditorMode::Create,
+                Mode::Edit { id, .. } => FoodEditorMode::Edit { id: id.clone() },
+                Mode::Log(_) => FoodEditorMode::Log,
+            },
             name: form.name.clone(),
             brand: form.brand.clone(),
             categories: form.categories.clone(),

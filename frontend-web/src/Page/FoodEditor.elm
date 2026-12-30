@@ -4,6 +4,7 @@ import Action exposing (Action(..))
 import Component.FoodLogForm as FoodLogForm
 import Core.Choice exposing (Choice)
 import Core.FoodEditorEvent as FoodEditorEvent exposing (FoodEditorEvent)
+import Core.FoodEditorMode as FoodEditorMode
 import Core.FoodEditorRowView exposing (FoodEditorRowView)
 import Core.FoodEditorView exposing (FoodEditorView)
 import Core.LogView exposing (LogView)
@@ -37,22 +38,20 @@ type NutrientBasis
     | PerLoggedPortion
 
 
-{-| Creating or editing a food, or logging one by hand: which one is in the path.
+{-| Creating or editing a food, or logging one by hand: the core names the mode.
 -}
-view : Env -> Maybe String -> Route -> FoodEditorView -> Element (Action FoodEditorEvent)
-view env menu route page =
+view : Env -> Maybe String -> FoodEditorView -> Element (Action FoodEditorEvent)
+view env menu page =
     UiPage.pageContainer
-        (case page.log of
-            Just log ->
+        (case ( page.mode, page.log ) of
+            ( FoodEditorMode.Edit data, _ ) ->
+                editView env menu data.id page
+
+            ( FoodEditorMode.Log, Just log ) ->
                 logView env menu page log
 
-            Nothing ->
-                case route of
-                    Route.CustomFoodEdit id ->
-                        editView env menu id page
-
-                    _ ->
-                        createView env menu page
+            _ ->
+                createView env menu page
         )
 
 

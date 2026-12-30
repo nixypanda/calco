@@ -1,10 +1,10 @@
 mod support;
 use calco_core::{
     Event,
-    app::{PageEvent, PageView},
+    app::{BlankPage, PageEvent, PageView, PaneRole, SettingsTarget},
     ctx::ShellOp,
     page::{diary, food, goals, log_form::FormEvent, search, users},
-    route::Tab,
+    route::{Route, Tab},
 };
 use serde_json::json;
 use support::*;
@@ -104,7 +104,193 @@ fn admin_pages_are_closed_to_users_and_sign_in_pages_to_anyone_signed_in() {
     for path in ["/admin", "/admin/users/new", "/login", "/setup", "/"] {
         assert_eq!(Shell::open(path).path(), "/home", "{path}");
     }
-    assert_eq!(Shell::open("/nowhere").shown(), PageView::Blank);
+    assert_eq!(
+        Shell::open("/nowhere").shown(),
+        PageView::Blank(BlankPage::NotFound)
+    );
+}
+
+#[test]
+fn blank_pages_keep_their_identity() {
+    assert_eq!(
+        Shell::open("/library").shown(),
+        PageView::Blank(BlankPage::Library)
+    );
+    assert_eq!(
+        Shell::open("/settings").shown(),
+        PageView::Blank(BlankPage::Settings)
+    );
+    assert_eq!(
+        Shell::open("/nowhere").shown(),
+        PageView::Blank(BlankPage::NotFound)
+    );
+}
+
+#[test]
+fn pane_roles_mark_detail_pages_and_side_by_side_context() {
+    let roles = |shell: &Shell| -> Vec<PaneRole> {
+        shell
+            .view()
+            .panes
+            .into_iter()
+            .map(|pane| pane.role)
+            .collect()
+    };
+    for path in [
+        "/home",
+        "/settings",
+        "/settings/goals",
+        "/search",
+        "/library",
+    ] {
+        assert_eq!(roles(&Shell::open(path)), [PaneRole::Main], "{path}");
+    }
+    for path in ["/foods/oats", "/logs/a"] {
+        assert_eq!(roles(&Shell::open(path)), [PaneRole::Detail], "{path}");
+    }
+    for path in ["/meals/m1", "/foods/custom/oats", "/details"] {
+        assert_eq!(
+            roles(&Shell::open_native(path, |_| {})),
+            [PaneRole::Detail],
+            "{path}"
+        );
+    }
+    for path in [
+        "/search?date=2026-03-09",
+        "/foods/oats?date=2026-03-09",
+        "/meals/m1",
+    ] {
+        let shell = Shell::open(path);
+        assert_eq!(
+            (shell.view().panes.len(), shell.view().side),
+            (2, Some(shell.view().panes[0].id)),
+            "{path}"
+        );
+        assert_eq!(roles(&shell), [PaneRole::Main, PaneRole::Detail], "{path}");
+    }
+}
+
+#[test]
+fn goals_route_keeps_diary_context_for_back_and_native_saves() {
+    let route = Route::parse("/settings/goals?date=2026-03-09&calendar_month=2026-03");
+    assert_eq!(
+        route,
+        Route::Goals {
+            date: "2026-03-09".parse().ok(),
+            calendar: "2026-03".parse().ok(),
+        }
+    );
+    assert_eq!(
+        route.path(),
+        "/settings/goals?date=2026-03-09&calendar_month=2026-03"
+    );
+    let plain = Shell::open("/settings/goals");
+    assert_eq!(plain.path(), "/settings/goals");
+    assert_eq!(shown!(plain, Goals).back_path, "/home");
+    let mut shell = Shell::open("/settings/goals?date=2026-03-09&calendar_month=2026-03");
+    assert_eq!(
+        shell.path(),
+        "/settings/goals?date=2026-03-09&calendar_month=2026-03"
+    );
+    assert_eq!(
+        shown!(shell, Goals).back_path,
+        "/home?date=2026-03-09&calendar_month=2026-03"
+    );
+    shell.go("/settings/goals?date=2026-03-09&calendar_month=2026-04");
+    assert_eq!(
+        shell.paths(),
+        ["/settings/goals?date=2026-03-09&calendar_month=2026-04"]
+    );
+    assert_eq!(
+        shown!(shell, Goals).back_path,
+        "/home?date=2026-03-09&calendar_month=2026-04"
+    );
+    let mut shell = Shell::open_native("/home?date=2026-03-09&calendar_month=2026-03", |_| {});
+    shell.page(PageEvent::Diary(diary::Event::OpenGoals));
+    assert_eq!(
+        shell.path(),
+        "/settings/goals?date=2026-03-09&calendar_month=2026-03"
+    );
+    assert_eq!(
+        shown!(shell, Goals).back_path,
+        "/home?date=2026-03-09&calendar_month=2026-03"
+    );
+    shell.page(PageEvent::Goals(goals::Event::Submit));
+    shell.reply(
+        "PUT /api/goal",
+        goal(TODAY, "2000", "100", "250", "66.666666"),
+    );
+    assert_eq!(shell.path(), "/home?date=2026-03-09&calendar_month=2026-03");
+}
+
+#[test]
+fn changing_the_goals_diary_date_reloads_that_day_and_keeps_the_new_context() {
+    let mut shell = Shell::open_with(
+        "/settings/goals?date=2026-03-09&calendar_month=2026-03",
+        |s| {
+            s.serve(
+                "GET /api/goal?date=2026-03-08",
+                goal("2026-03-08", "1750", "90", "200", "60"),
+            );
+        },
+    );
+    shell.page(PageEvent::Goals(goals::Event::Set {
+        field: goals::Field::Calories,
+        value: "1800".into(),
+    }));
+    assert_eq!(shown!(shell, Goals).calories, "1800");
+    shell.go("/settings/goals?date=2026-03-08&calendar_month=2026-04");
+    assert_eq!(
+        shell.paths(),
+        ["/settings/goals?date=2026-03-08&calendar_month=2026-04"]
+    );
+    let view = shown!(shell, Goals);
+    assert_eq!(view.calories, "1750");
+    assert_eq!(
+        view.back_path,
+        "/home?date=2026-03-08&calendar_month=2026-04"
+    );
+    assert!(!shell.view().panes[0].dirty);
+}
+
+#[test]
+fn a_late_goal_save_after_retarget_returns_to_the_new_diary_context() {
+    let mut shell = Shell::open_native(
+        "/settings/goals?date=2026-03-09&calendar_month=2026-03",
+        |_| {},
+    );
+    shell.page(PageEvent::Goals(goals::Event::Submit));
+    assert!(shell.is_waiting("PUT /api/goal"));
+    shell.go("/settings/goals?date=2026-03-08&calendar_month=2026-04");
+    assert_eq!(
+        shell.paths(),
+        ["/settings/goals?date=2026-03-08&calendar_month=2026-04"]
+    );
+    shell.reply(
+        "PUT /api/goal",
+        goal(TODAY, "2000", "100", "250", "66.666666"),
+    );
+    assert_eq!(
+        shell.paths(),
+        ["/home?date=2026-03-08&calendar_month=2026-04"]
+    );
+}
+
+#[test]
+fn typed_settings_navigation_opens_each_target() {
+    for (target, path) in [
+        (SettingsTarget::Goals, "/settings/goals"),
+        (SettingsTarget::MealSlots, "/settings/diary"),
+        (SettingsTarget::ApiKeys, "/settings/api-keys"),
+    ] {
+        let mut shell = Shell::open("/home");
+        shell.send(Event::OpenSettings(target));
+        assert_eq!(shell.path(), path);
+    }
+    let mut shell = Shell::open_native("/settings", |_| {});
+    shell.send(Event::OpenSettings(SettingsTarget::Goals));
+    assert_eq!(shell.paths(), ["/settings", "/settings/goals"]);
+    assert_eq!(shown!(shell, Goals).back_path, "/home");
 }
 
 #[test]

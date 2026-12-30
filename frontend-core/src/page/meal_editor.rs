@@ -115,7 +115,7 @@ pub type Event = MealEditorEvent;
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MealEditorView {
     pub status: Status,
-    pub is_new: bool,
+    pub id: Option<String>,
     pub name: String,
     pub notes: String,
     pub total_amount: String,
@@ -443,7 +443,7 @@ impl Model {
         };
         View {
             status,
-            is_new: self.id.is_none(),
+            id: self.id.clone(),
             name: self.name.clone(),
             notes: self.notes.clone(),
             total_amount: self.total.amount.clone(),

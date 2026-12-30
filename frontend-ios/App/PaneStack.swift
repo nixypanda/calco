@@ -70,7 +70,11 @@ private extension PaneView {
     var isEditor: Bool {
         switch page {
         case .logEntry, .mealEditor: true
-        case let .foodEditor(view): view.log == nil
+        case let .foodEditor(view):
+            switch view.mode {
+            case .log: false
+            case .create, .edit: true
+            }
         default: false
         }
     }
@@ -130,9 +134,12 @@ struct PageHost: View {
         case let .logEntry(view):
             FoodLogEntry(view: view, page: context, send: sending(PageEvent.logEntry))
         case let .foodEditor(view):
-            if let log = view.log {
-                FoodLogCreateAdHoc(view: view, log: log, page: context, send: sending(PageEvent.foodEditor))
-            } else {
+            switch view.mode {
+            case .log:
+                if let log = view.log {
+                    FoodLogCreateAdHoc(view: view, log: log, page: context, send: sending(PageEvent.foodEditor))
+                }
+            case .create, .edit:
                 FoodEditor(view: view, title: pane.title, page: context, send: sending(PageEvent.foodEditor))
             }
         case let .customFood(view):

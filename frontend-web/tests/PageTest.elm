@@ -5,7 +5,9 @@ wider screen the page does.
 -}
 
 import Chrome
-import Core.PageView as PageView
+import Core.BlankPage as BlankPage
+import Core.PageView as PageView exposing (PageView)
+import Core.PaneRole as PaneRole
 import Data.Account exposing (Account)
 import Data.Route as Route exposing (Route(..))
 import Element exposing (DeviceClass(..))
@@ -47,7 +49,8 @@ hasOneHeading device class route =
                       , path = Route.routeToPath route
                       , title = ""
                       , dirty = False
-                      , page = PageView.Blank
+                      , role = PaneRole.Main
+                      , page = blankPage route
                       }
                     ]
                     Page.init
@@ -58,6 +61,19 @@ hasOneHeading device class route =
                 |> Query.fromHtml
                 |> Query.findAll [ Selector.tag "h1" ]
                 |> Query.count (Expect.equal 1)
+
+
+blankPage : Route -> PageView
+blankPage route =
+    case route of
+        Library ->
+            PageView.Blank BlankPage.Library
+
+        Settings ->
+            PageView.Blank BlankPage.Settings
+
+        _ ->
+            PageView.Blank BlankPage.NotFound
 
 
 user : Account

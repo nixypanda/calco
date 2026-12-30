@@ -5,7 +5,6 @@ import Core.GoalField as GoalField exposing (GoalField)
 import Core.GoalsEvent as GoalsEvent exposing (GoalsEvent)
 import Core.GoalsView exposing (GoalsView)
 import Core.Status as Status
-import Data.Route as Route
 import Element exposing (Element)
 import Element.Font as Font
 import I18n
@@ -27,7 +26,7 @@ import View.Problem as Problem
 view : Env -> GoalsView -> Element (Action GoalsEvent)
 view env page =
     UiPage.pageContainer
-        (header env
+        (header env page
             :: (case page.status of
                     Status.Loading ->
                         [ Skeleton.busy
@@ -225,10 +224,10 @@ fieldStepper env size field value =
         }
 
 
-header : Env -> Element msg
-header env =
+header : Env -> GoalsView -> Element msg
+header env page =
     UiPage.titledHeaderLink env
-        { backHref = Route.routeToPath (Route.DiaryDay Nothing Nothing)
+        { backHref = page.backPath
         , backTitle = I18n.t env.language TidNavBack
         , title = I18n.t env.language TidTitleGoals
         , actions = []

@@ -304,6 +304,7 @@ pub type FoodEvent = CustomFoodEvent;
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CustomFoodView {
     pub status: Status,
+    pub id: String,
     pub name: String,
     pub detail: String,
     pub servings: Vec<String>,
@@ -380,6 +381,7 @@ impl Food {
         let (source_url, source_label) = source.unzip();
         FoodView {
             status,
+            id: self.id.clone(),
             name: food.map(|f| f.name.clone()).unwrap_or_default(),
             detail: food
                 .map(|f| dot_separated([f.brand.clone(), non_blank(&f.categories.join(", "))]))
