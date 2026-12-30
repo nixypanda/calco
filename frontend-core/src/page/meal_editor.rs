@@ -32,6 +32,7 @@ pub struct Model {
     conflict: bool,
     /// The saved recipe per 100 g, which only the web shows.
     preview: Preview,
+    preview_ticket: u32,
 }
 
 #[derive(Debug)]
@@ -181,7 +182,7 @@ pub enum MealEditorEvent {
     },
     #[serde(skip)]
     #[facet(skip)]
-    Previewed(#[facet(opaque)] Reply<MealNutrition>),
+    Previewed(u32, #[facet(opaque)] Reply<MealNutrition>),
     #[serde(skip)]
     #[facet(skip)]
     Saved(#[facet(opaque)] Reply<Meal>),
@@ -242,6 +243,7 @@ impl Model {
             error: None,
             conflict: false,
             preview: Preview::None,
+            preview_ticket: 0,
         };
         model.add_row(None, Quantity::new("100", "g"));
         model
@@ -275,8 +277,12 @@ impl Model {
                 let meal = meal.clone();
                 self.fill(id.clone(), meal);
                 if !ctx.is_native() {
+                    self.preview_ticket += 1;
+                    let ticket = self.preview_ticket;
                     self.preview = Preview::Loading;
-                    return ctx.api.meal_nutrients(id, "100", "g", Event::Previewed);
+                    return ctx.api.meal_nutrients(id, "100", "g", move |reply| {
+                        Event::Previewed(ticket, reply)
+                    });
                 }
             }
         }
@@ -308,8 +314,11 @@ impl Model {
     }
 
     pub fn update(&mut self, event: Event, ctx: &mut Ctx) -> Cmd<Event> {
-        if let Event::Previewed(reply) = event {
-            if matches!(self.preview, Preview::Loading) && !self.dirty {
+        if let Event::Previewed(ticket, reply) = event {
+            if ticket == self.preview_ticket
+                && matches!(self.preview, Preview::Loading)
+                && !self.dirty
+            {
                 self.preview = match reply {
                     Ok(found) => Preview::Ready(found.nutrients),
                     Err(error) => Preview::Failed(ctx.failed(error)),
@@ -326,6 +335,7 @@ impl Model {
         ) {
             self.error = None;
             self.dirty = true;
+            self.preview_ticket += 1;
             self.preview = Preview::None;
         }
         match event {
@@ -435,7 +445,7 @@ impl Model {
                     row.search.suggested(ctx, ticket, reply);
                 }
             }
-            Event::Previewed(_) => {}
+            Event::Previewed(..) => {}
             Event::ClearPick(key) => {
                 if let Some(row) = self.row(key) {
                     row.item = None;
@@ -446,7 +456,9 @@ impl Model {
             Event::Reload => {
                 if let Some(id) = self.mode.id().cloned() {
                     ctx.store.meal.remove(&id);
+                    let ticket = self.preview_ticket;
                     *self = Self::new(Some(id));
+                    self.preview_ticket = ticket;
                 }
             }
             Event::Submit => return self.submit(ctx),

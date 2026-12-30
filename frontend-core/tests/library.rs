@@ -734,6 +734,40 @@ fn editing_a_meal_clears_its_stale_preview_until_reloaded() {
 }
 
 #[test]
+fn an_older_meal_editor_preview_does_not_replace_a_reloaded_one() {
+    let mut shell = Shell::open_with("/meals/m1/edit", |s| {
+        meals(s);
+        s.hold("GET /api/meals/m1/nutrients");
+    });
+    on_meal(&mut shell, meal_editor::MealEditorEvent::Reload);
+    assert_eq!(
+        shell
+            .waiting()
+            .iter()
+            .filter(|line| line.starts_with("GET /api/meals/m1/nutrients"))
+            .count(),
+        2
+    );
+    shell.reply(
+        "GET /api/meals/m1/nutrients",
+        json!({ "nutrients": nutrients("420", "14", "62", "9") }),
+    );
+    let view = shown!(shell, MealEditor);
+    assert!(
+        view.nutrition_loading && view.nutrition.is_none(),
+        "{view:?}"
+    );
+    shell.reply(
+        "GET /api/meals/m1/nutrients",
+        json!({ "nutrients": nutrients("500", "16", "70", "11") }),
+    );
+    assert_eq!(
+        shown!(shell, MealEditor).nutrition.expect("preview").kcal,
+        "500 kcal"
+    );
+}
+
+#[test]
 fn renaming_a_meal_keeps_amounts_too_small_to_show_and_its_version() {
     use meal_editor::MealEditorEvent::*;
     let mut shell = Shell::open_with("/meals/m1/edit", meals);
