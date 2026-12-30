@@ -7,8 +7,8 @@ use calco_core::{
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
     model::{
-        DiaryPrefs, Goal, GoalTargets, LoginSession, MealSlot, MealSlotSet, ProductNutrient,
-        Serving, Targets,
+        Coverage, DetailNutrient, DiaryPrefs, Goal, GoalTargets, Guidance, LoginSession, MealSlot,
+        MealSlotSet, NutrientStatus, ProductNutrient, Serving, Targets,
     },
     nutrition::{
         Macro, MacroPercents, Nutrient, Quantity, Summary, Totals, macro_percents, rescale,
@@ -284,6 +284,389 @@ fn serving_and_product_nutrient_wire_amounts_are_string_decimals() {
             "code": "PROTEIN_G", "amount_per_100g": "nope", "unit": "g"
         }))
         .is_err()
+    );
+}
+
+fn detail_nutrient(
+    known: serde_json::Value,
+    reference: serde_json::Value,
+    guidance: &str,
+    coverage: &str,
+    status: &str,
+) -> serde_json::Value {
+    json!({
+        "code": "FIBER_G",
+        "name": "Dietary Fiber",
+        "section": "carbohydrates",
+        "known_amount": known,
+        "unit": "g",
+        "reference_amount": reference,
+        "guidance_kind": guidance,
+        "coverage": coverage,
+        "status": status,
+    })
+}
+
+#[test]
+fn detail_nutrients_validate_relationships_and_derive_every_status() {
+    let cases = [
+        (
+            json!(null),
+            json!(null),
+            "informational",
+            "none",
+            "no_data",
+            Coverage::None,
+            Guidance::Informational,
+            NutrientStatus::NoData,
+            None,
+            None,
+        ),
+        (
+            json!(null),
+            json!("28"),
+            "adequacy",
+            "none",
+            "no_data",
+            Coverage::None,
+            Guidance::Adequacy,
+            NutrientStatus::NoData,
+            None,
+            Some(dec!(28)),
+        ),
+        (
+            json!("5"),
+            json!(null),
+            "informational",
+            "partial",
+            "partial_data",
+            Coverage::Partial,
+            Guidance::Informational,
+            NutrientStatus::PartialData,
+            Some(dec!(5)),
+            None,
+        ),
+        (
+            json!("10"),
+            json!("28"),
+            "adequacy",
+            "partial",
+            "partial_data",
+            Coverage::Partial,
+            Guidance::Adequacy,
+            NutrientStatus::PartialData,
+            Some(dec!(10)),
+            Some(dec!(28)),
+        ),
+        (
+            json!("28"),
+            json!("28"),
+            "adequacy",
+            "partial",
+            "met_reference",
+            Coverage::Partial,
+            Guidance::Adequacy,
+            NutrientStatus::MetReference,
+            Some(dec!(28)),
+            Some(dec!(28)),
+        ),
+        (
+            json!("5"),
+            json!(null),
+            "informational",
+            "complete",
+            "available",
+            Coverage::Complete,
+            Guidance::Informational,
+            NutrientStatus::Available,
+            Some(dec!(5)),
+            None,
+        ),
+        (
+            json!("20"),
+            json!("28"),
+            "adequacy",
+            "complete",
+            "below_reference",
+            Coverage::Complete,
+            Guidance::Adequacy,
+            NutrientStatus::BelowReference,
+            Some(dec!(20)),
+            Some(dec!(28)),
+        ),
+        (
+            json!("28"),
+            json!("28"),
+            "adequacy",
+            "complete",
+            "met_reference",
+            Coverage::Complete,
+            Guidance::Adequacy,
+            NutrientStatus::MetReference,
+            Some(dec!(28)),
+            Some(dec!(28)),
+        ),
+        (
+            json!("10"),
+            json!("50"),
+            "maximum",
+            "partial",
+            "partial_data",
+            Coverage::Partial,
+            Guidance::Maximum,
+            NutrientStatus::PartialData,
+            Some(dec!(10)),
+            Some(dec!(50)),
+        ),
+        (
+            json!("50"),
+            json!("50"),
+            "maximum",
+            "partial",
+            "partial_data",
+            Coverage::Partial,
+            Guidance::Maximum,
+            NutrientStatus::PartialData,
+            Some(dec!(50)),
+            Some(dec!(50)),
+        ),
+        (
+            json!("51"),
+            json!("50"),
+            "maximum",
+            "partial",
+            "over_limit",
+            Coverage::Partial,
+            Guidance::Maximum,
+            NutrientStatus::OverLimit,
+            Some(dec!(51)),
+            Some(dec!(50)),
+        ),
+        (
+            json!("50"),
+            json!("50"),
+            "maximum",
+            "complete",
+            "within_limit",
+            Coverage::Complete,
+            Guidance::Maximum,
+            NutrientStatus::WithinLimit,
+            Some(dec!(50)),
+            Some(dec!(50)),
+        ),
+        (
+            json!("51"),
+            json!("50"),
+            "maximum",
+            "complete",
+            "over_limit",
+            Coverage::Complete,
+            Guidance::Maximum,
+            NutrientStatus::OverLimit,
+            Some(dec!(51)),
+            Some(dec!(50)),
+        ),
+    ];
+    for (
+        known,
+        reference,
+        guidance_kind,
+        coverage,
+        status,
+        want_coverage,
+        want_guidance,
+        want_status,
+        want_known,
+        want_reference,
+    ) in cases
+    {
+        let raw = detail_nutrient(known, reference, guidance_kind, coverage, status);
+        let nutrient: DetailNutrient =
+            serde_json::from_value(raw).expect("a valid nutrient detail");
+        assert_eq!(
+            nutrient.coverage(),
+            want_coverage,
+            "{guidance_kind} {coverage}"
+        );
+        assert_eq!(nutrient.guidance_kind(), want_guidance);
+        assert_eq!(nutrient.status(), want_status);
+        assert_eq!(nutrient.known_amount(), want_known);
+        assert_eq!(nutrient.reference_amount(), want_reference);
+    }
+}
+
+#[test]
+fn detail_nutrients_reject_impossible_combinations() {
+    for bad in [
+        // No data cannot report an amount, and known coverage cannot omit one.
+        detail_nutrient(json!("5"), json!(null), "informational", "none", "no_data"),
+        detail_nutrient(json!("5"), json!("28"), "adequacy", "none", "no_data"),
+        detail_nutrient(
+            json!(null),
+            json!(null),
+            "informational",
+            "complete",
+            "available",
+        ),
+        detail_nutrient(
+            json!(null),
+            json!("28"),
+            "adequacy",
+            "partial",
+            "partial_data",
+        ),
+        detail_nutrient(
+            json!(null),
+            json!("28"),
+            "adequacy",
+            "complete",
+            "below_reference",
+        ),
+        // Reference guidance needs a positive reference; informational has none.
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "adequacy",
+            "complete",
+            "below_reference",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "maximum",
+            "complete",
+            "within_limit",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!("0"),
+            "maximum",
+            "complete",
+            "within_limit",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!("-1"),
+            "adequacy",
+            "complete",
+            "below_reference",
+        ),
+        detail_nutrient(
+            json!("-1"),
+            json!("28"),
+            "adequacy",
+            "complete",
+            "below_reference",
+        ),
+        // Status must agree with the guidance branch and coverage.
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "informational",
+            "complete",
+            "over_limit",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "informational",
+            "complete",
+            "within_limit",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "informational",
+            "complete",
+            "met_reference",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!(null),
+            "informational",
+            "partial",
+            "available",
+        ),
+        detail_nutrient(
+            json!("5"),
+            json!("28"),
+            "adequacy",
+            "complete",
+            "partial_data",
+        ),
+        // Partial maximum coverage must derive partial_data, never within_limit.
+        detail_nutrient(
+            json!("10"),
+            json!("50"),
+            "maximum",
+            "partial",
+            "within_limit",
+        ),
+    ] {
+        assert!(serde_json::from_value::<DetailNutrient>(bad).is_err());
+    }
+}
+
+#[test]
+fn detail_nutrients_use_canonical_precision_and_classify_legacy_payloads() {
+    let rounded: DetailNutrient = serde_json::from_value(detail_nutrient(
+        json!("27.999999999999996"),
+        json!("28"),
+        "adequacy",
+        "complete",
+        "met_reference",
+    ))
+    .expect("a rounded total still meets the reference");
+    assert_eq!(rounded.status(), NutrientStatus::MetReference);
+
+    let mut limit = detail_nutrient(
+        json!("2300.0000004"),
+        json!("2300"),
+        "maximum",
+        "complete",
+        "within_limit",
+    );
+    assert_eq!(
+        serde_json::from_value::<DetailNutrient>(limit.clone())
+            .expect("a rounded total stays within the limit")
+            .status(),
+        NutrientStatus::WithinLimit
+    );
+    limit["status"] = json!("over_limit");
+    assert!(serde_json::from_value::<DetailNutrient>(limit).is_err());
+
+    let energy = serde_json::from_value::<DetailNutrient>(detail_nutrient(
+        json!("800"),
+        json!("2000"),
+        "informational",
+        "complete",
+        "available",
+    ))
+    .expect("an informational reference is ignored");
+    assert_eq!(energy.guidance_kind(), Guidance::Informational);
+    assert_eq!(energy.reference_amount(), None);
+    assert_eq!(energy.status(), NutrientStatus::Available);
+
+    let protein = serde_json::from_value::<DetailNutrient>(detail_nutrient(
+        json!("8"),
+        json!("50"),
+        "adequacy",
+        "partial",
+        "below_reference",
+    ))
+    .expect("a partial below-reference status classifies as partial data");
+    assert_eq!(protein.status(), NutrientStatus::PartialData);
+
+    let partial_within_limit = detail_nutrient(
+        json!("10"),
+        json!("50"),
+        "maximum",
+        "partial",
+        "within_limit",
+    );
+    assert!(
+        serde_json::from_value::<DetailNutrient>(partial_within_limit).is_err(),
+        "partial maximum within_limit is impossible and must be rejected"
     );
 }
 

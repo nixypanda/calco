@@ -154,7 +154,7 @@ impl Model {
                 .filter(move |n| n.section == section)
                 .map(|n| self.nutrient(ctx, n))
         };
-        let has = |coverage| nutrients.iter().any(|n| n.coverage == coverage);
+        let has = |coverage| nutrients.iter().any(|n| n.coverage() == coverage);
         let notices = [
             (
                 has(Coverage::Partial),
@@ -215,43 +215,117 @@ impl Model {
     }
 
     fn nutrient(&self, ctx: &Ctx, n: &DetailNutrient) -> NutrientView {
-        let known = n.known_amount.map(|a| amount(a, &n.unit));
-        let shown = match (n.guidance_kind, n.known_amount, n.reference_amount) {
-            (Guidance::Informational, ..) | (_, _, None) => {
-                known.clone().unwrap_or_else(|| "—".into())
+        let status = n.status();
+        let reached = matches!(
+            status,
+            NutrientStatus::MetReference | NutrientStatus::WithinLimit
+        );
+        let (shown, known, coverage, is_partial, progress, summary, is_good) = match n.state() {
+            DetailNutrientState::NoData(guidance) => {
+                let shown = match guidance {
+                    DetailGuidance::Informational => "—".into(),
+                    DetailGuidance::Adequacy(reference) | DetailGuidance::Maximum(reference) => ctx
+                        .tf(
+                            "NutritionDetailsUnknownOfAmount",
+                            &[&amount(*reference, &n.unit)],
+                        ),
+                };
+                (
+                    shown,
+                    "—".into(),
+                    Some("NutritionDetailsNoData"),
+                    false,
+                    None,
+                    ctx.t("NutritionDetailsNoData"),
+                    false,
+                )
             }
-            (_, Some(a), Some(r)) => format!("{} / {}", amount::trimmed(a, 2), amount(r, &n.unit)),
-            (_, None, Some(r)) => ctx.tf("NutritionDetailsUnknownOfAmount", &[&amount(r, &n.unit)]),
-        };
-        let coverage = match n.coverage {
-            Coverage::None => Some("NutritionDetailsNoData"),
-            Coverage::Partial => Some("NutritionDetailsKnownMinimum"),
-            Coverage::Complete => None,
+            DetailNutrientState::Partial { known, guidance } => {
+                let known_text = amount(*known, &n.unit);
+                let shown = match guidance {
+                    DetailGuidance::Informational => known_text.clone(),
+                    DetailGuidance::Adequacy(reference) | DetailGuidance::Maximum(reference) => {
+                        format!(
+                            "{} / {}",
+                            amount::trimmed(*known, 2),
+                            amount(*reference, &n.unit)
+                        )
+                    }
+                };
+                let progress = guidance
+                    .reference_amount()
+                    .map(|reference| amount::fraction(*known, reference));
+                let summary = ctx.tf("NutritionDetailsKnownMinimumAmount", &[&known_text]);
+                (
+                    shown,
+                    known_text,
+                    Some("NutritionDetailsKnownMinimum"),
+                    true,
+                    progress,
+                    summary,
+                    false,
+                )
+            }
+            DetailNutrientState::Complete { known, guidance } => {
+                let known_text = amount(*known, &n.unit);
+                let shown = match guidance {
+                    DetailGuidance::Informational => known_text.clone(),
+                    DetailGuidance::Adequacy(reference) | DetailGuidance::Maximum(reference) => {
+                        format!(
+                            "{} / {}",
+                            amount::trimmed(*known, 2),
+                            amount(*reference, &n.unit)
+                        )
+                    }
+                };
+                let progress = guidance
+                    .reference_amount()
+                    .map(|reference| amount::fraction(*known, reference));
+                let summary = match guidance {
+                    DetailGuidance::Informational => ctx.t("NutritionDetailsNoDailyReference"),
+                    DetailGuidance::Adequacy(reference) => {
+                        if status == NutrientStatus::MetReference {
+                            ctx.t("NutritionDetailsDailyReferenceReached")
+                        } else {
+                            ctx.tf(
+                                "NutritionDetailsToDailyReference",
+                                &[&amount(*reference - *known, &n.unit)],
+                            )
+                        }
+                    }
+                    DetailGuidance::Maximum(reference) => {
+                        if status == NutrientStatus::OverLimit {
+                            ctx.tf(
+                                "NutritionDetailsOverDailyLimit",
+                                &[&amount(*known - *reference, &n.unit)],
+                            )
+                        } else {
+                            ctx.tf(
+                                "NutritionDetailsRemaining",
+                                &[&amount(*reference - *known, &n.unit)],
+                            )
+                        }
+                    }
+                };
+                (shown, known_text, None, false, progress, summary, reached)
+            }
         };
         let advice = ADVICE
             .iter()
             .find(|(code, _)| *code == n.code)
             .map_or("Default", |(_, key)| key);
-        let progress = n
-            .known_amount
-            .zip(n.reference_amount)
-            .filter(|_| n.guidance_kind != Guidance::Informational);
-        let reached = matches!(
-            n.status,
-            NutrientStatus::MetReference | NutrientStatus::WithinLimit
-        );
         NutrientView {
             code: n.code.clone(),
             label: nutrition::name(ctx, &n.code, &n.name),
             amount: shown,
-            known: known.clone().unwrap_or_else(|| "—".into()),
+            known,
             unit: n.unit.clone(),
-            is_partial: n.coverage == Coverage::Partial,
-            summary: summary(ctx, n, known),
+            is_partial,
+            summary,
             coverage: coverage.map(|key| ctx.t(key)),
-            progress: progress.map(|(a, r)| amount::fraction(a, r)),
-            is_danger: n.status == NutrientStatus::OverLimit,
-            is_good: n.coverage == Coverage::Complete && reached,
+            progress,
+            is_danger: status == NutrientStatus::OverLimit,
+            is_good,
             reached,
             advice: self
                 .open
@@ -259,36 +333,4 @@ impl Model {
                 .then(|| ctx.t(&format!("NutritionDetailsAdvice{advice}"))),
         }
     }
-}
-
-fn summary(ctx: &Ctx, n: &DetailNutrient, known: Option<String>) -> String {
-    let key = match (
-        n.coverage,
-        n.guidance_kind,
-        n.known_amount,
-        n.reference_amount,
-    ) {
-        (Coverage::None, ..) => "NutritionDetailsNoData",
-        (Coverage::Partial, ..) => match known {
-            Some(known) => return ctx.tf("NutritionDetailsKnownMinimumAmount", &[&known]),
-            None => "NutritionDetailsNoKnownAmount",
-        },
-        (_, Guidance::Adequacy, Some(a), Some(r)) if a >= r => {
-            "NutritionDetailsDailyReferenceReached"
-        }
-        (_, Guidance::Adequacy, Some(a), Some(r)) => {
-            return ctx.tf(
-                "NutritionDetailsToDailyReference",
-                &[&amount(r - a, &n.unit)],
-            );
-        }
-        (_, Guidance::Maximum, Some(a), Some(r)) if a > r => {
-            return ctx.tf("NutritionDetailsOverDailyLimit", &[&amount(a - r, &n.unit)]);
-        }
-        (_, Guidance::Maximum, Some(a), Some(r)) => {
-            return ctx.tf("NutritionDetailsRemaining", &[&amount(r - a, &n.unit)]);
-        }
-        _ => "NutritionDetailsNoDailyReference",
-    };
-    ctx.t(key)
 }

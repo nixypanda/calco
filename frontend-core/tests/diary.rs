@@ -428,3 +428,118 @@ fn nutrition_details_say_how_each_amount_compares() {
     shell.page(PageEvent::Details(details::Event::NextDay));
     assert_eq!(shell.path(), "/details");
 }
+
+#[test]
+fn nutrition_details_show_available_met_and_within_limit_nutrients_and_advice() {
+    let report = json!({
+        "reference": { "name": "DV", "authority": "FDA", "jurisdiction": "US", "population_label": "adults", "source_url": "http://plain.example" },
+        "logged_items": 1,
+        "nutrients": [
+            nutrient("ENERGY_KCAL", "overview", json!("800"), json!("2000"), "informational", "complete", "available"),
+            nutrient("FIBER_G", "carbohydrates", json!("28"), json!("28"), "adequacy", "complete", "met_reference"),
+            nutrient("ADDED_SUGAR_G", "carbohydrates", json!("25"), json!("50"), "maximum", "complete", "within_limit"),
+            nutrient("SUGAR_G", "carbohydrates", json!("5"), json!(null), "informational", "partial", "partial_data"),
+            nutrient("IRON_MG", "vitamins_minerals", json!(null), json!("18"), "adequacy", "none", "no_data"),
+            nutrient("SODIUM_MG", "limits", json!("3000"), json!("2300"), "maximum", "complete", "over_limit"),
+        ],
+    });
+    let mut shell = Shell::open_with("/details", |s| {
+        s.serve("GET /api/nutrition/details?date=2026-03-10", report)
+    });
+    let view = shown!(shell, Details);
+    let energy = &view.overview[0];
+    assert_eq!(
+        (
+            energy.amount.as_str(),
+            energy.known.as_str(),
+            energy.summary.as_str(),
+            energy.coverage.as_deref(),
+            energy.progress,
+            energy.reached,
+            energy.is_good,
+        ),
+        (
+            "800 g",
+            "800 g",
+            "No daily reference",
+            None,
+            None,
+            false,
+            false,
+        )
+    );
+    let carbs = &view.sections[0].nutrients;
+    let fiber = &carbs[0];
+    assert_eq!(
+        (
+            fiber.amount.as_str(),
+            fiber.summary.as_str(),
+            fiber.progress,
+            fiber.reached,
+            fiber.is_good,
+            fiber.is_danger,
+        ),
+        (
+            "28 / 28 g",
+            "Daily reference reached",
+            Some(1.0),
+            true,
+            true,
+            false,
+        )
+    );
+    let added_sugar = &carbs[1];
+    assert_eq!(
+        (
+            added_sugar.summary.as_str(),
+            added_sugar.progress,
+            added_sugar.reached,
+            added_sugar.is_good,
+        ),
+        ("25 g remaining", Some(0.5), true, true)
+    );
+    let sugar = &carbs[2];
+    assert_eq!(
+        (
+            sugar.amount.as_str(),
+            sugar.summary.as_str(),
+            sugar.coverage.as_deref(),
+            sugar.is_partial,
+            sugar.progress,
+        ),
+        (
+            "5 g",
+            "5 g is a known minimum",
+            Some("Known minimum"),
+            true,
+            None,
+        )
+    );
+    let sodium = &view.sections[2].nutrients[0];
+    assert_eq!(
+        (sodium.summary.as_str(), sodium.is_danger, sodium.is_good),
+        ("700 g over daily limit", true, false)
+    );
+    let iron = &view.sections[3].nutrients[0];
+    assert_eq!(
+        (
+            iron.amount.as_str(),
+            iron.known.as_str(),
+            iron.summary.as_str(),
+            iron.coverage.as_deref(),
+        ),
+        ("— of 18 g", "—", "No data", Some("No data"))
+    );
+    assert_eq!(view.notices.len(), 2);
+
+    shell.page(PageEvent::Details(details::Event::ToggleAdvice(
+        "FIBER_G".into(),
+    )));
+    let opened = shown!(shell, Details);
+    assert!(
+        opened.sections[0].nutrients[0]
+            .advice
+            .as_deref()
+            .is_some_and(|advice| advice.contains("Fiber supports"))
+    );
+}

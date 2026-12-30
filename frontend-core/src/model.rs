@@ -1137,20 +1137,246 @@ pub enum NutrientStatus {
     OverLimit,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A nutrient's guidance and the reference amount it compares against. The
+/// reference exists only for guidance kinds that use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailGuidance {
+    Informational,
+    Adequacy(Decimal),
+    Maximum(Decimal),
+}
+
+impl DetailGuidance {
+    pub fn kind(self) -> Guidance {
+        match self {
+            Self::Informational => Guidance::Informational,
+            Self::Adequacy(_) => Guidance::Adequacy,
+            Self::Maximum(_) => Guidance::Maximum,
+        }
+    }
+
+    pub fn reference_amount(self) -> Option<Decimal> {
+        match self {
+            Self::Informational => None,
+            Self::Adequacy(reference) | Self::Maximum(reference) => Some(reference),
+        }
+    }
+}
+
+/// How much of the logged day reported a nutrient. A known amount exists
+/// exactly for partial and complete coverage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailNutrientState {
+    NoData(DetailGuidance),
+    Partial {
+        known: Decimal,
+        guidance: DetailGuidance,
+    },
+    Complete {
+        known: Decimal,
+        guidance: DetailGuidance,
+    },
+}
+
+impl DetailNutrientState {
+    pub fn coverage(&self) -> Coverage {
+        match self {
+            Self::NoData(_) => Coverage::None,
+            Self::Partial { .. } => Coverage::Partial,
+            Self::Complete { .. } => Coverage::Complete,
+        }
+    }
+
+    pub fn known_amount(&self) -> Option<Decimal> {
+        match self {
+            Self::NoData(_) => None,
+            Self::Partial { known, .. } | Self::Complete { known, .. } => Some(*known),
+        }
+    }
+
+    pub fn guidance(&self) -> DetailGuidance {
+        match self {
+            Self::NoData(guidance)
+            | Self::Partial { guidance, .. }
+            | Self::Complete { guidance, .. } => *guidance,
+        }
+    }
+
+    pub fn reference_amount(&self) -> Option<Decimal> {
+        self.guidance().reference_amount()
+    }
+
+    /// Mirrors the backend status rules, including its canonical 6dp
+    /// threshold comparisons.
+    pub fn status(&self) -> NutrientStatus {
+        match self {
+            Self::NoData(_) => NutrientStatus::NoData,
+            Self::Partial { known, guidance } => match guidance {
+                DetailGuidance::Informational => NutrientStatus::PartialData,
+                DetailGuidance::Adequacy(reference) if meets_reference(*known, *reference) => {
+                    NutrientStatus::MetReference
+                }
+                DetailGuidance::Adequacy(_) => NutrientStatus::PartialData,
+                DetailGuidance::Maximum(reference) if over_limit(*known, *reference) => {
+                    NutrientStatus::OverLimit
+                }
+                DetailGuidance::Maximum(_) => NutrientStatus::PartialData,
+            },
+            Self::Complete { known, guidance } => match guidance {
+                DetailGuidance::Informational => NutrientStatus::Available,
+                DetailGuidance::Adequacy(reference) if meets_reference(*known, *reference) => {
+                    NutrientStatus::MetReference
+                }
+                DetailGuidance::Adequacy(_) => NutrientStatus::BelowReference,
+                DetailGuidance::Maximum(reference) if over_limit(*known, *reference) => {
+                    NutrientStatus::OverLimit
+                }
+                DetailGuidance::Maximum(_) => NutrientStatus::WithinLimit,
+            },
+        }
+    }
+}
+
+fn meets_reference(known: Decimal, reference: Decimal) -> bool {
+    known.round_dp(6) >= reference.round_dp(6)
+}
+
+fn over_limit(known: Decimal, reference: Decimal) -> bool {
+    known.round_dp(6) > reference.round_dp(6)
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct DetailNutrient {
     pub code: String,
-    #[serde(default)]
     pub name: String,
     pub section: Section,
-    #[serde(deserialize_with = "optional_decimal")]
-    pub known_amount: Option<Decimal>,
     pub unit: String,
+    state: DetailNutrientState,
+}
+
+impl DetailNutrient {
+    pub fn state(&self) -> &DetailNutrientState {
+        &self.state
+    }
+
+    pub fn coverage(&self) -> Coverage {
+        self.state.coverage()
+    }
+
+    pub fn known_amount(&self) -> Option<Decimal> {
+        self.state.known_amount()
+    }
+
+    pub fn reference_amount(&self) -> Option<Decimal> {
+        self.state.reference_amount()
+    }
+
+    pub fn guidance_kind(&self) -> Guidance {
+        self.state.guidance().kind()
+    }
+
+    pub fn status(&self) -> NutrientStatus {
+        self.state.status()
+    }
+}
+
+#[derive(Deserialize)]
+struct DetailNutrientWire {
+    code: String,
+    #[serde(default)]
+    name: String,
+    section: Section,
     #[serde(deserialize_with = "optional_decimal")]
-    pub reference_amount: Option<Decimal>,
-    pub guidance_kind: Guidance,
-    pub coverage: Coverage,
-    pub status: NutrientStatus,
+    known_amount: Option<Decimal>,
+    unit: String,
+    #[serde(deserialize_with = "optional_decimal")]
+    reference_amount: Option<Decimal>,
+    guidance_kind: Guidance,
+    coverage: Coverage,
+    status: NutrientStatus,
+}
+
+impl DetailNutrient {
+    fn from_wire(wire: DetailNutrientWire) -> Result<Self, String> {
+        let guidance = match (wire.guidance_kind, wire.reference_amount) {
+            // Informational guidance never compares against a reference. Older
+            // payloads that sent one were always displayed without it.
+            (Guidance::Informational, _) => DetailGuidance::Informational,
+            (Guidance::Adequacy, Some(reference)) if reference > Decimal::ZERO => {
+                DetailGuidance::Adequacy(reference)
+            }
+            (Guidance::Maximum, Some(reference)) if reference > Decimal::ZERO => {
+                DetailGuidance::Maximum(reference)
+            }
+            (Guidance::Adequacy, _) => {
+                return Err("adequacy guidance requires a positive reference amount".into());
+            }
+            (Guidance::Maximum, _) => {
+                return Err("maximum guidance requires a positive reference amount".into());
+            }
+        };
+        let state = match (wire.coverage, wire.known_amount) {
+            (Coverage::None, None) => DetailNutrientState::NoData(guidance),
+            (Coverage::None, Some(_)) => {
+                return Err("no-data coverage cannot have a known amount".into());
+            }
+            (Coverage::Partial, Some(known)) if known >= Decimal::ZERO => {
+                DetailNutrientState::Partial { known, guidance }
+            }
+            (Coverage::Partial, None) => {
+                return Err("partial coverage requires a known amount".into());
+            }
+            (Coverage::Partial, Some(_)) => {
+                return Err("known amount cannot be negative".into());
+            }
+            (Coverage::Complete, Some(known)) if known >= Decimal::ZERO => {
+                DetailNutrientState::Complete { known, guidance }
+            }
+            (Coverage::Complete, None) => {
+                return Err("complete coverage requires a known amount".into());
+            }
+            (Coverage::Complete, Some(_)) => {
+                return Err("known amount cannot be negative".into());
+            }
+        };
+        if !status_matches(wire.status, &state) {
+            return Err("status is inconsistent with nutrient guidance and coverage".into());
+        }
+        Ok(Self {
+            code: wire.code,
+            name: wire.name,
+            section: wire.section,
+            unit: wire.unit,
+            state,
+        })
+    }
+}
+
+/// Older payloads sometimes paired partial adequacy coverage with the
+/// complete-coverage below-reference status; both mean not reached and not
+/// dangerous in the view, so normalise to the derived partial status. Any
+/// other mismatch is rejected.
+fn status_matches(status: NutrientStatus, state: &DetailNutrientState) -> bool {
+    let derived = state.status();
+    status == derived
+        || matches!(
+            (state, status, derived),
+            (
+                DetailNutrientState::Partial {
+                    guidance: DetailGuidance::Adequacy(_),
+                    ..
+                },
+                NutrientStatus::BelowReference,
+                NutrientStatus::PartialData,
+            )
+        )
+}
+
+impl<'de> Deserialize<'de> for DetailNutrient {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::from_wire(DetailNutrientWire::deserialize(deserializer)?)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 /// Only an https page is shown as a source, by its host without `www.`.
