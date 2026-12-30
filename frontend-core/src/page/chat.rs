@@ -989,6 +989,7 @@ impl Model {
                     label: nutrition::label(ctx.lang, &n.code),
                     amount: format!("{} {}", shown(&n.amount), n.unit),
                     value: n.amount.clone(),
+                    display_value: crate::page::log_form::fixed_display(&n.amount),
                     unit: n.unit.clone(),
                 })
                 .collect::<Vec<_>>()

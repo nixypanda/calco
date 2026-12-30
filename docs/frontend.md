@@ -186,8 +186,10 @@ destination in the navigation.
 
 Users set calories, protein and fat; carbs are read-only and take the calories
 those leave, so a goal always adds up. The exact carbs are saved and shown
-rounded to a gram. When protein and fat already use more than the calories, the
-page says so and Save is disabled. `Ui.Stepper` renders each −/+ number field.
+rounded to a gram. Save is enabled only for valid edits, with positive calories
+and enough calories for protein and fat; it stays disabled for clean, invalid or
+overspent goals. When protein and fat already use more than the calories, the
+page says so. `Ui.Stepper` renders each −/+ number field.
 
 ### Library
 

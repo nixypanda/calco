@@ -5,7 +5,7 @@ use crate::{
     text::unique_by,
 };
 use facet::Facet;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 
 pub const ENERGY: &str = "ENERGY_KCAL";
@@ -46,6 +46,63 @@ pub enum Macro {
     Protein,
     Carbs,
     Fat,
+}
+
+/// Whole percentages of macro calories. They add up to 100 unless there are none.
+#[derive(Facet, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroPercents {
+    pub protein: u8,
+    pub carbs: u8,
+    pub fat: u8,
+}
+
+/// Whole percentages of macro calories: protein rounded, carbs clamped to what
+/// protein leaves, fat the remainder.
+pub fn macro_percents(protein: Decimal, carbs: Decimal, fat: Decimal) -> MacroPercents {
+    percents_of([
+        protein.max(Decimal::ZERO).saturating_mul(PROTEIN_KCAL),
+        carbs.max(Decimal::ZERO).saturating_mul(CARBS_KCAL),
+        fat.max(Decimal::ZERO).saturating_mul(FAT_KCAL),
+    ])
+}
+
+/// The same from three macro calorie shares.
+pub fn macro_percents_of(
+    protein_kcal: Decimal,
+    carbs_kcal: Decimal,
+    fat_kcal: Decimal,
+) -> MacroPercents {
+    percents_of([
+        protein_kcal.max(Decimal::ZERO),
+        carbs_kcal.max(Decimal::ZERO),
+        fat_kcal.max(Decimal::ZERO),
+    ])
+}
+
+fn percents_of(parts: [Decimal; 3]) -> MacroPercents {
+    let total = parts
+        .iter()
+        .fold(Decimal::ZERO, |sum, part| sum.saturating_add(*part));
+    if total.is_zero() {
+        return MacroPercents::default();
+    }
+    let whole = |part: Decimal| {
+        let percent = part
+            .checked_div(total)
+            .unwrap_or_default()
+            .saturating_mul(Decimal::ONE_HUNDRED);
+        amount::round(percent, 0)
+            .to_u8()
+            .unwrap_or_default()
+            .min(100)
+    };
+    let protein = whole(parts[0]);
+    let carbs = whole(parts[1]).min(100 - protein);
+    MacroPercents {
+        protein,
+        carbs,
+        fat: 100 - protein - carbs,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

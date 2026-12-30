@@ -64,11 +64,14 @@ saveButton env page =
         , onPress = Send GoalsEvent.Submit
         , submitState =
             Just
-                (if page.overspent then
-                    Button.Disabled
+                (if page.busy then
+                    Button.Submitting
+
+                 else if page.canSave then
+                    Button.Idle
 
                  else
-                    Button.submittingOrIdle page.busy
+                    Button.Disabled
                 )
         , submittingLabel = Just (I18n.t env.language TidCommonSaving)
         , trailing = Nothing
@@ -102,16 +105,10 @@ macrosCard env page =
     let
         percents : { proteinPct : Int, carbsPct : Int, fatPct : Int }
         percents =
-            if page.overspent then
-                Nutrients.macroPercents
-                    { protein = grams page.protein, carbs = 0, fat = grams page.fat }
-
-            else
-                Nutrients.sharePercents page.macroShares
-
-        grams : String -> Float
-        grams =
-            String.toFloat >> Maybe.withDefault 0
+            { proteinPct = page.macroPercents.protein
+            , carbsPct = page.macroPercents.carbs
+            , fatPct = page.macroPercents.fat
+            }
 
         ofCalories : Int -> String
         ofCalories percent =

@@ -94,9 +94,10 @@ against the code before starting it. Paths are relative to `frontend-web/src/` (
 - [ ] Idempotency keys on log creation and handling of uncertain outcomes
   (iOS: `Api/LogCreateRequestBuilder.swift`, `Store/LogSubmissionService.swift`;
   web `Api/Logs.elm:222-229` sends none).
-- [ ] Settings forms (goals, meal slots): Save enabled only when dirty,
-  discard-changes guard on leave, ambiguous-save reconciliation
-  (iOS: `Page/Settings/GoalSettings.swift`, `Page/Settings/MealSlotSettings.swift`).
+- [ ] Meal slots form: Save enabled only when dirty.
+- [ ] Settings forms: discard-changes guard on leave, ambiguous-save
+  reconciliation (iOS: `Page/Settings/GoalSettings.swift`,
+  `Page/Settings/MealSlotSettings.swift`).
 - [ ] Goals validation: exact decimal arithmetic, max 6 fraction digits and
   1e9 magnitude, instead of float with 0.0001 tolerance
   (web: `Page/Goals/Settings.elm:267-309`; iOS: `Data/DiarySettingsModels.swift:94-230`).

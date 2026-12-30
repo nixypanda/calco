@@ -617,6 +617,57 @@ fn carbs_fill_the_calories_that_protein_and_fat_leave() {
 }
 
 #[test]
+fn goal_macro_percents_round_to_whole_calories_and_overspent_uses_protein_and_fat() {
+    use goals::{GoalField::*, GoalsEvent::*};
+    let mut shell = Shell::open_with("/settings/goals", |s| {
+        s.serve(
+            "GET /api/goal",
+            goal(TODAY, "2000", "100", "250", "66.666666"),
+        )
+    });
+    assert!(!shown!(shell, Goals).can_save);
+    let percents = shown!(shell, Goals).macro_percents;
+    assert_eq!(
+        (percents.protein, percents.carbs, percents.fat),
+        (20, 50, 30)
+    );
+    on_goals(
+        &mut shell,
+        Set {
+            field: Protein,
+            value: "300".into(),
+        },
+    );
+    let view = shown!(shell, Goals);
+    assert!(view.can_save);
+    assert_eq!(
+        (
+            view.macro_percents.protein,
+            view.macro_percents.carbs,
+            view.macro_percents.fat,
+        ),
+        (60, 10, 30)
+    );
+    on_goals(
+        &mut shell,
+        Set {
+            field: Protein,
+            value: "400".into(),
+        },
+    );
+    let view = shown!(shell, Goals);
+    assert!(view.overspent && !view.can_save);
+    assert_eq!(
+        (
+            view.macro_percents.protein,
+            view.macro_percents.carbs,
+            view.macro_percents.fat,
+        ),
+        (73, 0, 27)
+    );
+}
+
+#[test]
 fn a_goal_that_does_not_add_up_is_not_sent() {
     use goals::{GoalField::*, GoalsEvent::*};
     let mut shell = Shell::open("/settings/goals");
@@ -655,6 +706,7 @@ fn a_goal_that_does_not_add_up_is_not_sent() {
             .expect("an error")
             .contains("greater than 0")
     );
+    assert!(!shown!(shell, Goals).can_save);
     on_goals(
         &mut shell,
         Step {

@@ -84,6 +84,17 @@ pub fn trimmed(value: Decimal, digits: u32) -> String {
     round(value, digits).normalize().to_string()
 }
 
+/// Rounds to `digits` decimals and keeps trailing zeros, e.g. `2.5` -> `"2.50"`.
+pub fn fixed(value: Decimal, digits: u32) -> String {
+    let rounded = round(value, digits);
+    let rounded = if rounded.is_zero() {
+        Decimal::ZERO
+    } else {
+        rounded
+    };
+    format!("{:.*}", digits as usize, rounded)
+}
+
 pub fn trimmed_text(raw: &str, digits: u32) -> String {
     raw.parse()
         .map_or_else(|_| raw.to_owned(), |v| trimmed(v, digits))

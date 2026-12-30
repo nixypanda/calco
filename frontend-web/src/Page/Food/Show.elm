@@ -56,7 +56,18 @@ loadedView env menu page form =
         nutrition =
             page.nutrition
                 |> Maybe.withDefault
-                    { kcal = "", dominant = Nothing, macroShares = [], rows = [] }
+                    { kcal = ""
+                    , dominant = Nothing
+                    , macroShares = []
+                    , rows = []
+                    , composition =
+                        { known = False
+                        , energy = Nothing
+                        , protein = { grams = Nothing, percent = Nothing }
+                        , carbs = { grams = Nothing, percent = Nothing }
+                        , fat = { grams = Nothing, percent = Nothing }
+                        }
+                    }
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
         [ page.note

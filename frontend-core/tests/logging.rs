@@ -3,7 +3,11 @@ use calco_core::{
     app::PageEvent,
     model::MealSlot,
     nutrition::Quantity,
-    page::{food, log_entry, log_form::FormEvent, search::*},
+    page::{
+        food, log_entry,
+        log_form::{FormEvent, NutritionCompositionView, NutritionView},
+        search::*,
+    },
 };
 use serde_json::{Value, json};
 use support::*;
@@ -135,6 +139,98 @@ fn the_preview_follows_the_amount_and_the_serving_weight() {
     assert_eq!(kcal(&shell).as_deref(), Some("760 kcal"));
     on_food(&mut shell, FormEvent::Amount("abc".into()));
     assert_eq!(kcal(&shell), None);
+}
+
+fn nutrition_for(nutrients: Value) -> NutritionView {
+    let shell = food_page(
+        with(
+            food("oats"),
+            json!({
+                "default_quantity": "100",
+                "default_unit": "g",
+                "nutrients": nutrients,
+            }),
+        ),
+        |_| {},
+    );
+    shown!(shell, Food).nutrition.expect("a preview")
+}
+
+fn composition_for(nutrients: Value) -> NutritionCompositionView {
+    nutrition_for(nutrients).composition
+}
+
+#[test]
+fn the_composition_carries_core_formatted_values_and_the_unknown_state() {
+    let shell = food_page(food("oats"), |_| {});
+    let nutrition = shown!(shell, Food).nutrition.expect("a preview");
+    let composition = nutrition.composition;
+    assert!(composition.known);
+    assert_eq!(composition.energy.as_deref(), Some("152"));
+    assert_eq!(composition.protein.grams.as_deref(), Some("5.2"));
+    assert_eq!(composition.protein.percent, Some(15));
+    assert_eq!(composition.carbs.grams.as_deref(), Some("24.1"));
+    assert_eq!(composition.carbs.percent, Some(68));
+    assert_eq!(composition.fat.grams.as_deref(), Some("2.8"));
+    assert_eq!(composition.fat.percent, Some(17));
+
+    let empty = food_page(with(food("oats"), json!({ "nutrients": [] })), |_| {});
+    let empty = shown!(empty, Food)
+        .nutrition
+        .expect("a preview")
+        .composition;
+    assert!(!empty.known);
+    assert_eq!(empty.energy, None);
+    assert_eq!((empty.protein.grams, empty.protein.percent), (None, None));
+}
+
+#[test]
+fn the_composition_pins_zero_and_missing_values() {
+    let zeros = composition_for(json!([
+        { "code": "ENERGY_KCAL", "amount_per_100g": "0", "unit": "kcal" },
+        { "code": "PROTEIN_G", "amount_per_100g": "0", "unit": "g" },
+        { "code": "CARBS_G", "amount_per_100g": "0", "unit": "g" },
+        { "code": "FAT_G", "amount_per_100g": "0", "unit": "g" },
+    ]));
+    assert!(zeros.known);
+    assert_eq!(zeros.energy.as_deref(), Some("0"));
+    assert_eq!(zeros.protein.grams.as_deref(), Some("0"));
+    assert_eq!(zeros.carbs.grams.as_deref(), Some("0"));
+    assert_eq!(zeros.fat.grams.as_deref(), Some("0"));
+    assert_eq!(
+        (
+            zeros.protein.percent,
+            zeros.carbs.percent,
+            zeros.fat.percent
+        ),
+        (None, None, None)
+    );
+
+    let missing = composition_for(json!([
+        { "code": "PROTEIN_G", "amount_per_100g": "13", "unit": "g" },
+    ]));
+    assert!(missing.known);
+    assert_eq!(missing.energy, None);
+    assert_eq!(missing.protein.grams.as_deref(), Some("13"));
+}
+
+#[test]
+fn nutrient_rows_carry_two_decimal_display_values() {
+    let view = nutrition_for(json!([
+        { "code": "ENERGY_KCAL", "amount_per_100g": "100", "unit": "kcal" },
+        { "code": "PROTEIN_G", "amount_per_100g": "2.345", "unit": "g" },
+        { "code": "CARBS_G", "amount_per_100g": "2.5", "unit": "g" },
+    ]));
+    let row = |code: &str| {
+        view.rows
+            .iter()
+            .find(|row| row.code == code)
+            .expect("a row")
+    };
+    assert_eq!(row("ENERGY_KCAL").display_value, "100.00");
+    assert_eq!(row("PROTEIN_G").display_value, "2.35");
+    assert_eq!(row("CARBS_G").display_value, "2.50");
+    assert_eq!(row("CARBS_G").value, "2.5");
 }
 
 fn entry(logged: Value) -> Shell {

@@ -5,7 +5,7 @@ use crate::{
     ctx::{Ctx, Status},
     date::LocalDate,
     model::*,
-    nutrition::{CARBS_KCAL, FAT_KCAL, PROTEIN_KCAL},
+    nutrition::{self, CARBS_KCAL, FAT_KCAL, PROTEIN_KCAL},
     route::Route,
 };
 use facet::Facet;
@@ -62,6 +62,8 @@ pub struct GoalsView {
     pub shares: Vec<String>,
     /// The same shares as fractions, empty until every field is a number.
     pub macro_shares: Vec<f64>,
+    /// Whole shares of the macro calories for the bar and labels.
+    pub macro_percents: nutrition::MacroPercents,
     pub can_save: bool,
     /// Protein and fat already use more than the calories.
     pub overspent: bool,
@@ -237,6 +239,13 @@ impl Model {
                 .map(|t| amount::trimmed(t.carbs_target_g.max(Decimal::ZERO), 0))
                 .unwrap_or_default(),
             macro_shares: targets.map(|t| shares_of(&t)).unwrap_or_default(),
+            macro_percents: match targets {
+                Some(t) if overspent.is_some() => {
+                    nutrition::macro_percents(t.protein_target_g, Decimal::ZERO, t.fat_target_g)
+                }
+                Some(t) => goal_percents(&t),
+                None => nutrition::MacroPercents::default(),
+            },
             can_save: self.edited
                 && !self.busy
                 && targets.is_some_and(|t| {
@@ -264,6 +273,24 @@ fn shares_of(targets: &Targets) -> Vec<f64> {
             .unwrap_or_default()
     })
     .into()
+}
+
+fn goal_percents(targets: &Targets) -> nutrition::MacroPercents {
+    let share = |g: Decimal, kcal: Decimal| {
+        if targets.calorie_target > Decimal::ZERO {
+            g.saturating_mul(kcal)
+                .checked_div(targets.calorie_target)
+                .unwrap_or_default()
+                .clamp(Decimal::ZERO, Decimal::ONE)
+        } else {
+            Decimal::ZERO
+        }
+    };
+    nutrition::macro_percents_of(
+        share(targets.protein_target_g, PROTEIN_KCAL),
+        share(targets.carbs_target_g, CARBS_KCAL),
+        share(targets.fat_target_g, FAT_KCAL),
+    )
 }
 
 fn source_message(ctx: &Ctx, goal: &Goal) -> String {

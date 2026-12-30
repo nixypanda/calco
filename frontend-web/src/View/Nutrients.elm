@@ -1,23 +1,22 @@
 module View.Nutrients exposing
-    ( MacroPercents
-    , compositionCard
+    ( compositionCard
     , compositionSkeletonCard
     , legendDot
     , macroBar
     , macroColor
     , macroDot
     , macroDotSmall
-    , macroPercents
     , nutritionCard
     , otherNutrientsCard
     , preview
-    , sharePercents
     , skeletonCard
     , unavailableCard
     )
 
 import Core.Macro as Macro exposing (Macro)
 import Core.NutrientAmountView exposing (NutrientAmountView)
+import Core.NutritionCompositionView exposing (NutritionCompositionView)
+import Core.NutritionMacroView exposing (NutritionMacroView)
 import Core.NutritionView exposing (NutritionView)
 import Element exposing (Element)
 import Element.Background as Background
@@ -25,7 +24,6 @@ import Element.Border as Border
 import Element.Font as Font
 import Html.Attributes
 import I18n
-import Lib.Number as Number
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Common as UiCommon
@@ -195,38 +193,43 @@ grams of each macro. Every screen that shows a food uses this same block.
 composition : Env -> NutritionView -> Element msg
 composition env nutrition =
     let
-        -- Nothing is known without a valid amount, which is not the same as zero.
-        known : a -> Maybe a
-        known value =
-            if List.isEmpty nutrition.rows then
-                Nothing
+        shown : NutritionCompositionView
+        shown =
+            nutrition.composition
+
+        percents : { proteinPct : Int, carbsPct : Int, fatPct : Int }
+        percents =
+            if shown.known then
+                { proteinPct = Maybe.withDefault 0 shown.protein.percent
+                , carbsPct = Maybe.withDefault 0 shown.carbs.percent
+                , fatPct = Maybe.withDefault 0 shown.fat.percent
+                }
 
             else
-                Just value
+                { proteinPct = 0, carbsPct = 0, fatPct = 0 }
 
-        grams : String -> Float
-        grams code =
-            nutrition.rows
-                |> List.filter (\row -> row.code == code)
-                |> List.head
-                |> Maybe.andThen (String.toFloat << .value)
-                |> Maybe.withDefault 0
+        energy : String
+        energy =
+            if shown.known then
+                Maybe.withDefault "0" shown.energy
 
-        macros : { protein : Float, carbs : Float, fat : Float }
-        macros =
-            { protein = grams "PROTEIN_G", carbs = grams "CARBS_G", fat = grams "FAT_G" }
+            else
+                "–"
 
-        percents : MacroPercents
-        percents =
-            macroPercents macros
+        amounts : NutritionMacroView -> Maybe ( Int, String )
+        amounts macro =
+            if shown.known then
+                Just
+                    ( Maybe.withDefault 0 macro.percent
+                    , Maybe.withDefault "0" macro.grams
+                    )
+
+            else
+                Nothing
     in
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
         [ Element.row [ Element.spacing DesignTokens.space4 ]
-            [ Typography.secondaryNumeral env.theme
-                (known (grams "ENERGY_KCAL")
-                    |> Maybe.map (Number.toFixedTrimmed 0)
-                    |> Maybe.withDefault "–"
-                )
+            [ Typography.secondaryNumeral env.theme energy
             , Element.el [ Typography.body, Font.color env.theme.muted, Element.alignBottom ]
                 (Element.text "kcal")
             ]
@@ -235,17 +238,17 @@ composition env nutrition =
             [ macroColumn env
                 { color = env.theme.protein
                 , name = TidNutrientProtein
-                , amounts = known ( percents.proteinPct, macros.protein )
+                , amounts = amounts shown.protein
                 }
             , macroColumn env
                 { color = env.theme.carbs
                 , name = TidNutrientCarbs
-                , amounts = known ( percents.carbsPct, macros.carbs )
+                , amounts = amounts shown.carbs
                 }
             , macroColumn env
                 { color = env.theme.fat
                 , name = TidNutrientFat
-                , amounts = known ( percents.fatPct, macros.fat )
+                , amounts = amounts shown.fat
                 }
             ]
         ]
@@ -253,14 +256,14 @@ composition env nutrition =
 
 macroColumn :
     Env
-    -> { color : Element.Color, name : TranslationId, amounts : Maybe ( Int, Float ) }
+    -> { color : Element.Color, name : TranslationId, amounts : Maybe ( Int, String ) }
     -> Element msg
 macroColumn env macro =
     let
         ( share, grams ) =
             case macro.amounts of
                 Just ( pct, value ) ->
-                    ( " " ++ String.fromInt pct ++ "%", Number.toFixedTrimmed 1 value ++ " g" )
+                    ( " " ++ String.fromInt pct ++ "%", value ++ " g" )
 
                 Nothing ->
                     ( "", "–" )
@@ -279,55 +282,6 @@ macroColumn env macro =
         , Element.el (Font.semiBold :: Typography.numeral Typography.sizeBody)
             (Element.text grams)
         ]
-
-
-type alias MacroPercents =
-    { proteinPct : Int, carbsPct : Int, fatPct : Int }
-
-
-{-| Whole shares of the macro calories. They add up to 100, or are all 0 when
-there are no macros.
--}
-macroPercents : { macros | protein : Float, carbs : Float, fat : Float } -> MacroPercents
-macroPercents grams =
-    let
-        kcal : { protein : Float, carbs : Float, fat : Float }
-        kcal =
-            { protein = max 0 grams.protein * 4
-            , carbs = max 0 grams.carbs * 4
-            , fat = max 0 grams.fat * 9
-            }
-
-        total : Float
-        total =
-            kcal.protein + kcal.carbs + kcal.fat
-    in
-    if total > 0 then
-        let
-            protein : Int
-            protein =
-                round (kcal.protein / total * 100)
-
-            carbs : Int
-            carbs =
-                min (100 - protein) (round (kcal.carbs / total * 100))
-        in
-        { proteinPct = protein, carbsPct = carbs, fatPct = 100 - protein - carbs }
-
-    else
-        { proteinPct = 0, carbsPct = 0, fatPct = 0 }
-
-
-{-| The same from fractions of the calories: protein, carbs and fat.
--}
-sharePercents : List Float -> MacroPercents
-sharePercents shares =
-    case shares of
-        [ protein, carbs, fat ] ->
-            macroPercents { protein = protein / 4, carbs = carbs / 4, fat = fat / 9 }
-
-        _ ->
-            macroPercents { protein = 0, carbs = 0, fat = 0 }
 
 
 macroBar :
@@ -413,7 +367,7 @@ nutrientsTableInner env nutrients =
                                 , right = DesignTokens.space8
                                 }
                             ]
-                            (Typography.decimalNumber (formatAmount n.value))
+                            (Typography.decimalNumber n.displayValue)
               }
             , { header =
                     Element.el
@@ -529,16 +483,6 @@ macroColor theme m =
 
         Macro.Fat ->
             theme.fat
-
-
-formatAmount : String -> String
-formatAmount raw =
-    case String.toFloat raw of
-        Just value ->
-            Number.toFixed 2 value
-
-        Nothing ->
-            raw
 
 
 {-| Nutrition the server works out, which may still be loading or have failed.

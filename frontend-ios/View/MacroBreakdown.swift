@@ -19,22 +19,23 @@ struct MacroBreakdown: View {
         let columns = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s))
+        let composition = nutrition?.composition
         VStack(alignment: .leading, spacing: Spacing.s) {
             if showsCalories {
                 calories
             }
             MacroSplitBar(shares: nutrition?.macroShares ?? [])
             columns {
-                macro(.protein, "PROTEIN_G", percent: percents?[0])
-                macro(.carbs, "CARBS_G", percent: percents?[1])
-                macro(.fat, "FAT_G", percent: percents?[2])
+                macro(.protein, composition?.protein)
+                macro(.carbs, composition?.carbs)
+                macro(.fat, composition?.fat)
             }
         }
         .accessibilityElement(children: .contain)
     }
 
     private var calories: some View {
-        let value = rounded(amount("ENERGY_KCAL"), scale: 0) ?? "—"
+        let value = nutrition?.composition.energy ?? "—"
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             SecondaryNumeral(value)
                 .accessibilityLabel("\(String(localized: "meals.nutrient.energy")), \(value) kcal")
@@ -45,32 +46,13 @@ struct MacroBreakdown: View {
         }
     }
 
-    private func amount(_ code: String) -> String? {
-        nutrition?.rows.first { $0.code == code }?.value
-    }
-
-    /// Whole percents that always add up to 100.
-    private var percents: [Int]? {
-        guard let shares = nutrition?.macroShares, shares.contains(where: { $0 > 0 }) else { return nil }
-        let protein = Int((shares[0] * 100).rounded())
-        let carbs = min(100 - protein, Int((shares[1] * 100).rounded()))
-        return [protein, carbs, 100 - protein - carbs]
-    }
-
-    private func rounded(_ raw: String?, scale: Int) -> String? {
-        guard let raw, let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-              value.isFinite else { return nil }
-        return DisplayNumberFormat.trimmedDecimal(Decimal(value), scale: scale)
-    }
-
     private func macro(
         _ kind: WidgetMacro,
-        _ code: String,
-        percent: Int?,
+        _ amount: NutritionMacroView?,
     ) -> some View {
         let name = kind.name
-        let grams = rounded(amount(code), scale: 1).map { "\($0) g" } ?? "—"
-        let share = percent.map { "\($0)%" }
+        let grams = (amount?.grams).map { "\($0) g" } ?? "—"
+        let share = (amount?.percent).map { "\($0)%" }
         return VStack(alignment: .leading, spacing: Spacing.xxs) {
             HStack(spacing: Spacing.xs) {
                 MacroDot(color: MacroPalette.color(kind))

@@ -1,9 +1,12 @@
 use calco_core::{
     amount::{self, AmountError, MAX_QUANTITY},
+    api::Api,
+    ctx::{Clock, Ctx},
     date::{LocalDate, Month},
     i18n::{self, Language},
     level::{CalorieStatus, Level, calorie_status, level},
-    nutrition::{Macro, Nutrient, Quantity, Totals, rescale},
+    nutrition::{Macro, Nutrient, Quantity, Totals, macro_percents, rescale},
+    page::log_form::nutrition_view,
     route::Route,
 };
 use proptest::prelude::*;
@@ -43,6 +46,10 @@ fn shown_amounts_round_half_up_and_group_thousands() {
     assert_eq!(amount::whole(dec!(1234567.5)), "1,234,568");
     assert_eq!(amount::compact(dec!(1250)), "1.25k");
     assert_eq!(amount::compact(dec!(999)), "999");
+    assert_eq!(amount::fixed(dec!(2.5), 2), "2.50");
+    assert_eq!(amount::fixed(dec!(2.345), 2), "2.35");
+    assert_eq!(amount::fixed(dec!(-1.2), 2), "-1.20");
+    assert_eq!(amount::fixed(dec!(-0.004), 2), "0.00");
 }
 
 #[test]
@@ -91,6 +98,127 @@ fn the_dominant_macro_is_by_calories_and_ties_go_to_protein() {
         Some(Macro::Protein)
     );
     assert_eq!(totals(dec!(0), dec!(0), dec!(0)).dominant(), None);
+}
+
+#[test]
+fn macro_percents_round_protein_clamp_carbs_and_fill_fat() {
+    let percents = macro_percents(dec!(10), dec!(10), dec!(10));
+    assert_eq!(
+        (percents.protein, percents.carbs, percents.fat),
+        (24, 24, 52)
+    );
+    let empty = macro_percents(dec!(0), dec!(0), dec!(0));
+    assert_eq!((empty.protein, empty.carbs, empty.fat), (0, 0, 0));
+    let clamped = macro_percents(dec!(-10), dec!(10), dec!(-5));
+    assert_eq!((clamped.protein, clamped.carbs, clamped.fat), (0, 100, 0));
+}
+
+fn core_ctx() -> Ctx {
+    Ctx::new(
+        Api::nowhere(),
+        Language::English,
+        Clock {
+            today: "2026-10-27".into(),
+            local_time: "12:00".into(),
+            timezone: "UTC".into(),
+            country: None,
+        },
+        date("2026-10-27"),
+    )
+}
+
+#[test]
+fn a_nutrient_display_value_keeps_unreadable_text() {
+    let nutrients = [Nutrient {
+        code: "FAT_G".into(),
+        amount: "not-a-number".into(),
+        unit: "g".into(),
+    }];
+    let view = nutrition_view(&core_ctx(), &nutrients);
+    assert_eq!(view.rows[0].value, "not-a-number");
+    assert_eq!(view.rows[0].display_value, "not-a-number");
+}
+
+#[test]
+fn nutrient_composition_handles_missing_and_malformed_rows() {
+    let malformed = [
+        Nutrient {
+            code: "ENERGY_KCAL".into(),
+            amount: "not-a-number".into(),
+            unit: "kcal".into(),
+        },
+        Nutrient {
+            code: "PROTEIN_G".into(),
+            amount: "13".into(),
+            unit: "g".into(),
+        },
+        Nutrient {
+            code: "FAT_G".into(),
+            amount: "nope".into(),
+            unit: "g".into(),
+        },
+    ];
+    let composition = nutrition_view(&core_ctx(), &malformed).composition;
+    assert!(composition.known);
+    assert_eq!(composition.energy, None);
+    assert_eq!(composition.protein.grams.as_deref(), Some("13"));
+    assert_eq!(composition.protein.percent, Some(100));
+    assert_eq!(composition.carbs.grams, None);
+    assert_eq!(composition.carbs.percent, Some(0));
+    assert_eq!(composition.fat.grams, None);
+    assert_eq!(composition.fat.percent, Some(0));
+
+    let missing = nutrition_view(
+        &core_ctx(),
+        &[Nutrient {
+            code: "PROTEIN_G".into(),
+            amount: "13".into(),
+            unit: "g".into(),
+        }],
+    )
+    .composition;
+    assert!(missing.known);
+    assert_eq!(missing.energy, None);
+
+    let negative = [
+        Nutrient {
+            code: "ENERGY_KCAL".into(),
+            amount: "100".into(),
+            unit: "kcal".into(),
+        },
+        Nutrient {
+            code: "PROTEIN_G".into(),
+            amount: "-10".into(),
+            unit: "g".into(),
+        },
+        Nutrient {
+            code: "CARBS_G".into(),
+            amount: "20".into(),
+            unit: "g".into(),
+        },
+        Nutrient {
+            code: "FAT_G".into(),
+            amount: "-5".into(),
+            unit: "g".into(),
+        },
+    ];
+    let view = nutrition_view(&core_ctx(), &negative);
+    let composition = view.composition;
+    assert_eq!(composition.energy.as_deref(), Some("100"));
+    assert_eq!(composition.protein.grams.as_deref(), Some("-10"));
+    assert_eq!(composition.protein.percent, Some(0));
+    assert_eq!(composition.carbs.grams.as_deref(), Some("20"));
+    assert_eq!(composition.carbs.percent, Some(100));
+    assert_eq!(composition.fat.grams.as_deref(), Some("-5"));
+    assert_eq!(composition.fat.percent, Some(0));
+    let row = |code: &str| {
+        view.rows
+            .iter()
+            .find(|row| row.code == code)
+            .expect("a row")
+    };
+    assert_eq!(row("PROTEIN_G").display_value, "-10.00");
+    assert_eq!(row("CARBS_G").display_value, "20.00");
 }
 
 #[test]
@@ -256,6 +384,22 @@ proptest! {
         let _ = amount::parse_input(&raw, MAX_QUANTITY);
         let _ = Route::parse(&raw);
         let _ = amount::stored(&raw);
+    }
+
+    #[test]
+    fn macro_percents_add_up_to_100_unless_there_are_no_macros(
+        protein in 0i64..50_001,
+        carbs in 0i64..50_001,
+        fat in 0i64..50_001,
+    ) {
+        let protein = Decimal::new(protein, 2);
+        let carbs = Decimal::new(carbs, 2);
+        let fat = Decimal::new(fat, 2);
+        let percents = macro_percents(protein, carbs, fat);
+        let values = [percents.protein, percents.carbs, percents.fat];
+        let total: u16 = values.iter().map(|v| u16::from(*v)).sum();
+        prop_assert_eq!(total, if protein + carbs + fat > Decimal::ZERO { 100 } else { 0 });
+        prop_assert!(values.into_iter().all(|v| v <= 100));
     }
 }
 

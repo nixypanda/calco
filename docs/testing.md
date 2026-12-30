@@ -54,12 +54,18 @@ requests and effects in memory. Page rules, navigation, caching, validation and
 request bodies are tested here, once for both apps: `Shell::open` is the web,
 `Shell::open_native` is iOS.
 
+### Mutation sanity checks
+
+Before calling core test work done, break each of these and see a test fail:
+
+- change the macro factors in `src/nutrition.rs` (`macro_percents`);
+- change the two-decimal formatting in `src/amount.rs` (`fixed`).
+
 ## Web
 
 Elm only draws, so its tests cover what it still decides: `Lib.*`, dates and
 the calendar grid, `Main`'s screen classes and focus rules, menus in `Chrome` and
-`Page.Settings.Landing`, `View.Chrome`, `View.Nutrients` percentages, one heading
-per page, and `Ui.*`.
+`Page.Settings.Landing`, `View.Chrome`, one heading per page, and `Ui.*`.
 
 - `Data.Route.Route` roundtrips: `fromPath (routeToPath route) == route`, except
   `/`, which is the core's path for its not-found page.
@@ -76,7 +82,6 @@ Before calling web test work done, break each of these and see a test fail:
 - change `Ui.MonthCalendar.monthRows` to six rows or `List.take 4` (the
   calendar partition property must fail);
 - change `Data.Route.fromPath` so an unknown path is not `NotFound`;
-- change the macro factors in `View.Nutrients.macroPercents`;
 - change `Ui.Workspace.paneLimit`;
 - change the `Ui.CategoryTag` overflow count.
 
